@@ -23,8 +23,8 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, quick_answer, router,
-                       step_lines, stm, stops, tool_groups, tools, tools_browser,
+from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, quick_answer, refusals,
+                       router, step_lines, stm, stops, tool_groups, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
@@ -114,7 +114,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             # Once something is held the reply is ours, so nothing of the model's is streamed.
             shown = None if held or on_text is None else _after(said, on_text)
             with turn_timing.step("model"):
-                reply = complete(messages, turn.specs, on_text=shown)
+                reply = refusals.step(complete, messages, turn.specs, shown, first=not step)
             if reply is None:
                 if held is not None:
                     return _settled(replies, held, used)
@@ -142,7 +142,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 text = reply.text or ("" if quiet else lang.say("gave_up"))
                 if reply.cut and reply.text:
                     text = f"{text}\n\n{lang.say('reply_cut')}"
-                return {"text": _joined_line(said, text), "pending": None, "tools": used}
+                return {"text": _joined_line(said, text), "pending": None, "tools": used, "alone": bool(reply.refused)}
             if not step and on_text is not None and reply.text and \
                     all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
                 said = reply.text
@@ -532,7 +532,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
     shown = None
     # Three reads that need nothing of one another, side by side as `context.build_system`'s:
     # the stream's `done` waits for one round trip after the last word, not three.
-    whole = not (outcome.get("error") or outcome.get("stopped"))
+    whole = not (outcome.get("error") or outcome.get("stopped") or outcome.get("alone"))
     with turn_timing.step("after_reads"):
         taken, due_read, undo_read = at_once(
             lambda: stops.take(user_id, thread_id, since=began),
@@ -711,7 +711,7 @@ def _with_suggestion(outcome: Dict[str, Any], ctx: TurnCtx, message: str,
     summary's day, which carries them. With his day's brief on (`features/day_brief`), only on
     the greeting that gave it, on the ``summary`` channel."""
     from app.features import suggestions_store, weekly_summary
-    if ctx.source != "chat" or any(outcome.get(k) for k in ("pending", "error", "stopped", "quiet")):
+    if ctx.source != "chat" or any(outcome.get(k) for k in ("pending", "error", "stopped", "quiet", "alone")):
         return outcome
     # With his day's brief on, a suggestion is its last line: on the greeting that gave one only.
     briefed = day_brief.offered(ctx.user_id)

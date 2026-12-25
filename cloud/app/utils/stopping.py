@@ -16,7 +16,7 @@ import os
 import signal
 import threading
 import time
-from typing import Any, Callable, Set
+from typing import Any, Callable, List, Set
 
 STOPPING = threading.Event()
 # From the stop signal, how long the turns may take: under gunicorn's `--graceful-timeout` (25 s,
@@ -24,6 +24,7 @@ STOPPING = threading.Event()
 TURNS_WAIT_S = 21.0
 _stopping_at = 0.0
 _turns: Set[threading.Thread] = set()
+_at_end: List[Callable[[], None]] = []
 
 
 def in_a_turn(fn: Callable[..., Any], *args: Any) -> None:
@@ -38,10 +39,19 @@ def in_a_turn(fn: Callable[..., Any], *args: Any) -> None:
     thread.start()
 
 
+def when_ending(stop: Callable[[], None]) -> None:
+    """``stop`` runs as the worker ends, before the turns are waited for: what starts work by
+    itself (the schedulers) starts none that would be cut."""
+    if stop not in _at_end:
+        _at_end.append(stop)
+
+
 def finish_turns() -> int:
-    """Wait for the turns still going, until `TURNS_WAIT_S` past the stop signal; how many were
+    """What starts work by itself stops first (`when_ending`). Then wait for the turns still going, until `TURNS_WAIT_S` past the stop signal; how many were
     left. Before the interpreter's own exit, after which no pool takes work."""
     until = (_stopping_at or time.monotonic()) + TURNS_WAIT_S
+    for stop in _at_end:
+        stop()
     for thread in list(_turns):
         thread.join(max(0.0, until - time.monotonic()))
     return len(_turns)

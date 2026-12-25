@@ -9,6 +9,8 @@ import threading
 import time
 from typing import List
 
+from simple_websocket import ConnectionClosed
+
 from app.api.voice_ws import calls
 from app.api.voice_ws._config import logger
 from app.api.voice_ws.device_reader import _send_json
@@ -71,6 +73,8 @@ def _voice_stream(ws) -> None:
                     _unpaired_call.release()
             else:
                 _send_json(ws, {"type": "error", "msg": "server_busy"})
+    except ConnectionClosed:
+        logger.info("[voice_ws] %s left before its hello was answered", remote)
     except Exception as exc:
         logger.warning("[voice_ws] session error (%s): %s", remote, exc)
     finally:

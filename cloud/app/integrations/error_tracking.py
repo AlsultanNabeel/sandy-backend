@@ -15,6 +15,14 @@ logger = logging.getLogger(__name__)
 
 _started = False
 
+# The browser library's own lines about the page it is on (a step tried again, a tab gone, a slow
+# click). What became of the job is our own line and his reply; a name per session here made a new
+# issue of each. They stay in the server's log.
+_LIBRARY_LOGGERS = ("browser_use*", "bubus*", "cdp_use*")
+# The SDK reports a provider's failure from inside its client as «unhandled», before our code
+# catches it, goes to the next model and logs it.
+_PROVIDER_MECHANISMS = ("openai", "google_genai")
+
 # Matched as case-insensitive substrings of header/field names.
 _SENSITIVE = (
     "authorization", "cookie", "token", "secret", "password", "passwd",
@@ -68,8 +76,29 @@ def _drop_frame_vars(event: Dict[str, Any]) -> None:
                     frame.pop("vars", None)
 
 
+def _is_a_socket_ending(value: Dict[str, Any]) -> bool:
+    """flask-sock ends every WebSocket under gunicorn by raising StopIteration, which gunicorn
+    takes as «already answered»: a call that ended well, not an error."""
+    frames = (value.get("stacktrace") or {}).get("frames") or [{}]
+    return value.get("type") == "StopIteration" and frames[-1].get("module") == "flask_sock"
+
+
+def _provider_said_no(value: Dict[str, Any]) -> bool:
+    """Marks a model provider's failure as the handled thing it is; True when it is a content
+    filter's, whose text says what kind of thing a person wrote about."""
+    mechanism = value.get("mechanism") or {}
+    if mechanism.get("type") not in _PROVIDER_MECHANISMS:
+        return False
+    mechanism["handled"] = True
+    return "content_filter" in str(value.get("value") or "")
+
+
 def _before_send(event: Dict[str, Any], hint: Any) -> Optional[Dict[str, Any]]:
     try:
+        raised = event.get("exception")
+        values = (raised.get("values") if isinstance(raised, dict) else None) or []
+        if any([_is_a_socket_ending(v) or _provider_said_no(v) for v in values if isinstance(v, dict)]):
+            return None
         _drop_frame_vars(event)
         # Request bodies are users' journals and messages; never send them.
         request = event.get("request")
@@ -133,7 +162,7 @@ def init_error_tracking() -> bool:
     try:
         import sentry_sdk
         from sentry_sdk.integrations.flask import FlaskIntegration
-        from sentry_sdk.integrations.logging import LoggingIntegration
+        from sentry_sdk.integrations.logging import LoggingIntegration, ignore_logger
     except ImportError:
         logger.warning(
             "[errors] SENTRY_DSN is set but sentry-sdk is not installed — "
@@ -158,6 +187,8 @@ def init_error_tracking() -> bool:
             traces_sample_rate=_float(SENTRY_TRACES_RATE, 0.1),
             max_breadcrumbs=50,
         )
+        for name in _LIBRARY_LOGGERS:
+            ignore_logger(name)
         _started = True
         logger.info("[errors] error reporting on (env=%s)", APP_ENV)
         return True

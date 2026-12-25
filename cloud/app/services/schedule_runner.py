@@ -48,6 +48,7 @@ from app.blocks import _base, schedules
 from app.features import notify_prefs, push_tokens_store
 from app.brain import lang
 from app.services import apns
+from app.utils import stopping
 from app.utils.time import USER_TZ, as_utc, zone_for
 from app.utils.user_profiles import active_user_profile_context, as_user
 
@@ -381,10 +382,11 @@ def take_off_face(schedule_id: str) -> None:
 def _later(when: datetime, fn, *args: Any) -> None:
     """A one-off job on the runner's own scheduler; without it (a worker that is not the
     leader) the line just stays, as it did before."""
-    if _scheduler is None:
+    scheduler = _scheduler
+    if scheduler is None:
         logger.debug("[schedules] no scheduler for a later job; skipped")
         return
-    _scheduler.add_job(fn, "date", run_date=when, args=list(args), misfire_grace_time=60)
+    scheduler.add_job(fn, "date", run_date=when, args=list(args), misfire_grace_time=60)
 
 
 def _face_done(uid: str, name: str, payload: str) -> None:
@@ -627,6 +629,7 @@ def start_schedule_runner(mongo_db) -> bool:
             replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600,
         )
         _scheduler.start()
+        stopping.when_ending(stop)
         _started = True
         _ticked.update(dict.fromkeys(STALE_AFTER_S, time.monotonic()))
         logger.info("[schedules] started — checking sandy_schedules every minute")
@@ -634,3 +637,12 @@ def start_schedule_runner(mongo_db) -> bool:
     except Exception as exc:  # noqa: BLE001
         logger.error("[schedules] failed to start: %s", exc)
         return False
+
+
+def stop() -> None:
+    """The worker is ending: no job starts from here on (one due now runs on the next worker's
+    first tick). Left running, it handed jobs to a pool the interpreter had already closed."""
+    global _started, _scheduler
+    if _scheduler is not None and _scheduler.running:
+        _scheduler.shutdown(wait=False)
+    _started, _scheduler = False, None

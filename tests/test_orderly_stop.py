@@ -135,3 +135,31 @@ def test_the_turn_that_answered_still_writes_when_the_worker_is_stopped(tmp_path
     finally:
         server.kill()
     assert (tmp_path / "written").exists(), server.stdout.read().decode()[-1500:]
+
+
+@pytest.mark.parametrize("name", ["schedule_runner", "nudge_scheduler"])
+def test_no_scheduled_job_starts_once_the_worker_is_ending(monkeypatch, name):
+    """A tick due while the worker ended was handed to a pool the interpreter had closed:
+    «cannot schedule new futures after shutdown» (25 Dec 2026's error list)."""
+    import importlib
+
+    from app.features import browser_sessions, monitor
+    runner = importlib.import_module(f"app.services.{name}")
+    ran = []
+    for job in ("run_all_due", "run_due_tasks", "run_due_reminders", "run_daily_send"):
+        monkeypatch.setattr(runner, job, lambda *_a: ran.append(1), raising=False)
+    monkeypatch.setattr(browser_sessions, "sweep", lambda: None)
+    monkeypatch.setattr(monitor, "tick", lambda: None)
+    monkeypatch.setattr(stopping, "_at_end", [])
+    if name == "schedule_runner":
+        monkeypatch.setattr(runner, "_ticked", dict(runner._ticked))
+        monkeypatch.setattr(runner, "_started", False)
+        assert runner.start_schedule_runner(object())
+    else:
+        monkeypatch.setattr(runner, "_started", False)
+        monkeypatch.setattr(runner.apns, "is_configured", lambda: True)
+        assert runner.start_nudge_scheduler(None)
+    scheduler = runner._scheduler
+    assert scheduler.running
+    stopping.finish_turns()
+    assert not scheduler.running and runner._scheduler is None and ran == []

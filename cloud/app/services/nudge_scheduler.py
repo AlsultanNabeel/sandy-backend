@@ -14,6 +14,7 @@ from typing import Optional
 
 from app.brain import lang
 from app.services import apns
+from app.utils import stopping
 from app.utils.time import USER_TZ
 from app.utils.user_profiles import active_user_profile_context, as_user
 
@@ -115,9 +116,19 @@ def start_nudge_scheduler(mongo_db) -> bool:
             misfire_grace_time=600, coalesce=True, max_instances=1,
         )
         _scheduler.start()
+        stopping.when_ending(stop)
         _started = True
         logger.info("[nudge_sched] started — morning push at %02d:00 on each user's clock", _SEND_HOUR)
         return True
     except Exception as exc:  # noqa: BLE001
         logger.error("[nudge_sched] failed to start: %s", exc)
         return False
+
+
+def stop() -> None:
+    """The worker is ending: no job starts from here on (one due now runs on the next worker's
+    first tick). Left running, it handed jobs to a pool the interpreter had already closed."""
+    global _started, _scheduler
+    if _scheduler is not None and _scheduler.running:
+        _scheduler.shutdown(wait=False)
+    _started, _scheduler = False, None

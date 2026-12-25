@@ -69,7 +69,10 @@ def _blocks(n):
 # Put back, the bugs these tests were written for fail them: a link read to its end (no
 # `LINK_NODES`) grows 13 times for four, items looked for at any depth (no `ITEMS_DEPTH`) cost
 # minutes for 300 blocks.
-GROWS, AGAINST_PLAIN = 8, 25
+# On GitHub's shared machines the quarter now and then ran twice as fast as the page beside it, best
+# of three or not (8.28 and 8.49 for a read that grows 4). So a page over a limit is measured again:
+# noise passes, a slow read is over it every time.
+GROWS, AGAINST_PLAIN, TRIES = 10, 25, 4
 
 
 def _plain(length):
@@ -78,6 +81,15 @@ def _plain(length):
 
 
 def _shape(build, n):
+    """`_measured`, again while it is over a limit, `TRIES` times at most."""
+    for _ in range(TRIES):
+        out, grows, against = _measured(build, n)
+        if grows < GROWS and against < AGAINST_PLAIN:
+            break
+    return out, grows, against
+
+
+def _measured(build, n):
     """The page of ``n``, how much more four times it costs than a quarter of it, and how much
     more it costs than a plain page as long."""
     page, quarter, plain = build(n), build(n // 4), _plain(len(build(n)))
@@ -90,6 +102,15 @@ def _shape(build, n):
                 out = read
     best = {name: max(min(c), 1e-4) for name, c in costs.items()}
     return out, best["page"] / best["quarter"], best["page"] / best["plain"]
+
+
+@pytest.mark.parametrize("quarters, passes", [([0.5, 1.0], True), ([0.5] * TRIES, False)])
+def test_one_noisy_measure_does_not_decide_and_a_slow_read_still_fails(monkeypatch, quarters, passes):
+    """``quarters``: what a quarter costs in each measure, of a page that costs 6."""
+    tries = iter(quarters)
+    monkeypatch.setitem(globals(), "_measured", lambda build, n: ({}, 6 / next(tries), 1))
+    _, grows, _ = _shape(None, 0)
+    assert (grows < GROWS) is passes
 
 
 def test_a_page_of_many_blocks_is_read_at_once():

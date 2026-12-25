@@ -280,9 +280,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 await listening.begin_listening(lis)
             if user_text and sandy_text and not _HAS_LETTERS.search(user_text):
                 # التفريغ رجع نقط: ما منحفظ النقط كأنها سؤاله.
-                logger.warning("[voice_ws] the transcript of the question came "
-                               "back with no words (%d chars) — saved as unheard",
-                               len(user_text))
+                logger.info("[voice_ws] the transcript of the question came "
+                            "back with no words (%d chars) — saved as unheard",
+                            len(user_text))
                 user_text = _UNHEARD_QUESTION
 
             # Save the turn for shared memory; never re-inject history into the live
@@ -312,17 +312,17 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
             _lang_cut["again"] = redone
             if redone:
                 # Cut as it started: she answers his words again, and his words wait for it.
-                logger.warning("[voice_ws] her reply started in a third language and was cut "
-                               "(%d chars); asking her again in %s", len(sandy_text), spoken)
+                logger.info("[voice_ws] her reply started in a third language and was cut "
+                            "(%d chars); asking her again in %s", len(sandy_text), spoken)
                 fix = None
                 await turn.tell(speech_lang.redo(spoken), True, "language redo")
             elif speech_lang.is_foreign(sandy_text) and not _is_listening(live_state):
                 # She answered in neither Arabic nor English: her next turn is told his.
                 # A yes or no about his words, never the words, goes in the log.
                 heard_too = "too" if speech_lang.is_foreign(user_text) else "was not"
-                logger.warning("[voice_ws] her reply was in a third language (%d chars; what "
-                               "was heard %s) — steering the next turn to %s", len(sandy_text),
-                               heard_too, spoken)
+                logger.info("[voice_ws] her reply was in a third language (%d chars; what "
+                            "was heard %s) — steering the next turn to %s", len(sandy_text),
+                            heard_too, spoken)
                 await turn.tell(speech_lang.steer(spoken), False, "language note")
             turn.user_buf.clear()
             turn.sandy_buf.clear()

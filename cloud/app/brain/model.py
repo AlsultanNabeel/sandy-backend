@@ -78,6 +78,23 @@ class Reply:
     items: List[Dict[str, Any]] = field(default_factory=list)
     # The answer stopped at the output limit, in the middle of what she was saying.
     cut: bool = False
+    # Every model refused to read the turn, and what a content filter saw in it (`refused_for`).
+    refused: str = ""
+
+
+SELF_HARM = "self_harm"
+OTHER = "other"
+
+
+def refused_for(exc: Optional[BaseException]) -> str:
+    """What a provider's content filter refused the messages for: SELF_HARM, OTHER, or "" when
+    the failure is no filter's."""
+    if getattr(exc, "code", None) != "content_filter":
+        return ""
+    body = getattr(exc, "body", None)
+    inner = (body.get("innererror") if isinstance(body, dict) else None) or {}
+    saw = (inner.get("content_filter_result") or {}).get(SELF_HARM) or {}
+    return SELF_HARM if saw.get("filtered") else OTHER
 
 
 # In a call's arguments when they came broken (cut at the output limit): `tools.execute` runs
@@ -271,7 +288,8 @@ def primary(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
 def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
              on_text: Optional[Callable[[str], None]] = None, *,
              deadline: Optional[float] = None) -> Optional[Reply]:
-    """One model step, or None when every provider failed. ``deadline`` (`time.monotonic`)
+    """One model step, or None when every provider failed (an empty reply that says so when it was
+    a content filter that refused the messages, `Reply.refused`). ``deadline`` (`time.monotonic`)
     bounds the whole chain: each provider waits only what is left, none starts past it."""
     try:
         return primary(messages, tools, on_text, deadline=deadline)
@@ -280,19 +298,30 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
         if not openai_client.azure_is_primary():
             logger.error("[brain] model failed (OpenAI direct is the primary, no fallback): %s",
                          exc)
-            return None
+            return _refusal(exc)
+        first = exc
         logger.warning("[brain] primary model failed, trying the fallback deployment: %s", exc)
     messages = _sendable(messages)
     # The larger Azure deployment streams as the primary did; OpenAI direct answers whole.
     streamed = on_text is not None
-    reply, _failure = _first((
+    reply, failure = _first((
         ("fallback deployment", lambda: _parsed(
             _azure_fallback(messages, tools, streamed, **_within(deadline, {})), on_text)),
         ("OpenAI direct", lambda: _parsed(
             _openai_direct(messages, tools, **_within(deadline, {})), None))))
     if reply is None:
-        logger.error("[brain] every model failed")
+        reply = _refusal(first, failure)
+        if reply is None:
+            logger.error("[brain] every model failed")
+        else:
+            logger.info("[brain] a content filter refused the turn and no other model took it")
     return reply
+
+
+def _refusal(*failures: Optional[BaseException]) -> Optional[Reply]:
+    """The reply of a turn no model would read, None when that is not why they failed."""
+    why = [w for w in map(refused_for, failures) if w]
+    return Reply(refused=SELF_HARM if SELF_HARM in why else OTHER) if why else None
 
 
 def answer(messages: List[Dict[str, Any]], *, max_tokens: int, temperature: float,

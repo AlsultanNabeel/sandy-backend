@@ -365,7 +365,7 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                         quietest = min(quietest, min(r for _, r in room))
                         if not unstuck:
                             unstuck = True
-                            logger.warning(
+                            logger.info(
                                 "[voice_ws] %.0fs of audio and the gate never "
                                 "opened — refloored from %.0f to %.0f "
                                 "(loudest frame %.0f)",

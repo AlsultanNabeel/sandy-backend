@@ -11,6 +11,8 @@ So the scrubber is tested harder than the reporting is.
 
 import os
 
+import pytest
+
 os.environ.setdefault("JWT_SECRET", "test-secret-for-errors")
 
 from app.integrations import error_tracking as et  # noqa: E402
@@ -152,6 +154,7 @@ def test_reporting_starts_without_locals_and_scrubs_traces(monkeypatch):
     flask.FlaskIntegration = lambda: None
     logging_mod = types.ModuleType("sentry_sdk.integrations.logging")
     logging_mod.LoggingIntegration = lambda **_k: None
+    logging_mod.ignore_logger = lambda _name: None
     for name, mod in (("sentry_sdk", fake), ("sentry_sdk.integrations", integrations),
                       ("sentry_sdk.integrations.flask", flask),
                       ("sentry_sdk.integrations.logging", logging_mod)):
@@ -166,3 +169,100 @@ def test_reporting_starts_without_locals_and_scrubs_traces(monkeypatch):
         {"type": "transaction", "request": {"url": "https://x/api/entries",
                                              "query_string": "q=مصروفي"}}, None)
     assert "query_string" not in trace["request"]
+
+
+# ── What is not a fault is not reported as one (25 Dec 2026: 1,439 events in two weeks) ──
+
+@pytest.fixture
+def sent(monkeypatch):
+    """What reaches Sentry, through the real SDK set up as the server sets it up."""
+    import sentry_sdk
+    from sentry_sdk.transport import Transport
+
+    from app import config
+    events = []
+
+    class _Kept(Transport):
+        def capture_envelope(self, envelope):
+            events.extend(i.payload.json for i in envelope.items if i.type == "event")
+
+    real = sentry_sdk.init
+    monkeypatch.setattr(sentry_sdk, "init", lambda **kw: real(**kw, transport=_Kept))
+    monkeypatch.setattr(config, "SENTRY_DSN", "https://k@example.invalid/1")
+    monkeypatch.setattr(et, "_started", False)
+    assert et.init_error_tracking() is True
+    yield events
+    real()   # no DSN: nothing is sent after this test
+
+
+def test_a_socket_that_ended_well_is_not_an_error(sent, monkeypatch):
+    """flask-sock ends each socket under gunicorn with a StopIteration: every call and robot
+    link was an «unhandled» error."""
+    import flask_sock
+    from flask import Flask
+    from werkzeug.test import EnvironBuilder
+
+    class _Ws:
+        mode = "gunicorn"
+
+        def close(self, *_a):
+            pass
+
+    monkeypatch.setattr(flask_sock.Server, "accept", staticmethod(lambda *_a, **_k: _Ws()))
+    app = Flask(__name__)
+
+    @app.route("/broken")
+    def broken():
+        return next(iter(()))   # a StopIteration of our own is still a fault
+
+    said = []
+    flask_sock.Sock(app).route("/voice")(said.append)
+    env = EnvironBuilder("/voice", base_url="http://x",
+                         headers={"Upgrade": "websocket", "Connection": "Upgrade"}).get_environ()
+    env["wsgi.url_scheme"] = "ws"
+    with pytest.raises(StopIteration):
+        app(env, lambda *_a: None)
+    assert said and sent == []
+
+    app.test_client().get("/broken")
+    assert [e["exception"]["values"][-1]["type"] for e in sent] == ["StopIteration"]
+
+
+def test_the_browser_librarys_own_lines_stay_in_the_log(sent):
+    import logging
+    logging.getLogger("browser_use.Agent🅰 9e18 ⇢ 🅑 ed65").warning("Step 4 timed out")
+    logging.getLogger("bubus").warning("slow handler")
+    logging.getLogger("cdp_use.client").warning("duplicate response")
+    assert sent == []
+    logging.getLogger("app.features.browser_job").warning("[browser] ours")
+    assert len(sent) == 1
+
+
+def _provider_event(text):
+    return {"exception": {"values": [{"type": "BadRequestError", "value": text,
+                                      "mechanism": {"type": "openai", "handled": False}}]}}
+
+
+def test_what_a_content_filter_said_of_a_person_never_leaves():
+    """Its text names what they wrote about (self-harm and how severe)."""
+    said = "Error code: 400 - {'code': 'content_filter', 'self_harm': {'filtered': True}}"
+    assert et._before_send(_provider_event(said), None) is None
+
+
+def test_a_providers_failure_is_reported_as_the_handled_one_it_is():
+    out = et._before_send(_provider_event("Error code: 429 - insufficient_quota"), None)
+    assert out["exception"]["values"][0]["mechanism"]["handled"] is True
+
+
+def test_a_device_that_left_during_its_hello_is_no_warning(monkeypatch, caplog):
+    from simple_websocket import ConnectionClosed
+
+    from app.api.voice_ws import routes
+
+    def left(*_a):
+        raise ConnectionClosed()
+    monkeypatch.setattr(routes, "_authenticate", left)
+    with caplog.at_level("INFO"):
+        routes._voice_stream(object())
+    assert "left before its hello" in caplog.text
+    assert not [r for r in caplog.records if r.levelname != "INFO"]

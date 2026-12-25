@@ -148,6 +148,7 @@ def test_a_robot_turn_reads_his_print_once(brain_db, monkeypatch):  # noqa: F811
             reads.append(self.name)
         return real(self, *a, **k)
     monkeypatch.setattr(type(brain_db["x"]), "find_one", counted)
+    monkeypatch.setattr(speaker_id, "can_save", lambda: True)
     monkeypatch.setattr(speaker_id, "get_db", lambda: brain_db)
     monkeypatch.setattr(speaker, "_stm_chat_id", lambda: "u1")
 
