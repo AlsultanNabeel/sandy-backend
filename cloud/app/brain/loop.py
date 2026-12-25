@@ -25,7 +25,7 @@ from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
 from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, past_turns, quick_answer,
                        refusals, router, self_answer, step_lines, stm, stops, tool_groups, tools, tools_browser,
-                       tools_skills)
+                       tools_connections, tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
 from app.features import day_brief, jobs, trace_store, users_store
@@ -601,6 +601,7 @@ def _parts(ctx: TurnCtx, outcome: Dict[str, Any], text: str, undo: Optional[Dict
         return []
     held = outcome.get("pending") if not outcome.get("quiet") else None
     try:
+        tools_connections.mentioned(text, ctx)
         return parts.build(ctx, text, pending=held, undo=undo)
     except (TypeError, ValueError, KeyError, AttributeError):
         # The reply is whole without them: a result of an unexpected shape gives no part.

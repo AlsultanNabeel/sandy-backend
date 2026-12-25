@@ -3,6 +3,7 @@ in both languages: a part of `lang.PHRASES`."""
 
 PHRASES = {
     "connect_where": {"ar": "من شاشة الخدمات: sandy://connections", "en": "from the Services screen: sandy://connections"},
+    "connect_where_button": {"ar": "من الزر تحت", "en": "with the button below"},
     # The card under her reply: its button, and what it sends as his once connected.
     "connect_button": {"ar": "اربط {service}", "en": "Connect {service}"},
     "connect_button_no": {"ar": "لا", "en": "No"},

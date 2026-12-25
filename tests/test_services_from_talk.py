@@ -24,7 +24,7 @@ EVENT = {"summary": "دكتور الأسنان", "startTime": "2027-01-05T16:00:
 @pytest.fixture
 def net(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setenv("SANDY_LTM_KEY", "k" * 40)
-    monkeypatch.setenv("SANDY_FLAGS", '{"connections": ["userA"], "browser": ["userA"]}')
+    monkeypatch.setenv("SANDY_FLAGS", '{"connections": ["userA"], "chat_parts": ["userA"], "browser": ["userA"]}')
     monkeypatch.setattr(config, "SANDY_PUBLIC_URL", "https://sandy.example.com")
     monkeypatch.setattr(config, "CONNECT_KEYS", {"GITHUB": ("i", "s"), "GOOGLE": ("i", "s"), "BUFFER": ("", "")})
     out = Internet(monkeypatch)
@@ -273,7 +273,7 @@ def test_a_bad_call_is_refused_and_nothing_goes(net, args):
 
 
 def test_connecting_leads_him_to_the_screen_and_disconnecting_waits_for_a_yes(net):
-    assert "sandy://connections" in run("services", action="connect", service="github")["reply"]
+    assert "sandy://connections" in run("services", action="connect")["reply"]
     assert "sandy://" not in run("services", ctx(source="voice"), action="connect")["reply"]
     assert run("services", action="disconnect", service="notes.example.com")["needs_confirmation"]
     assert C.find("notes.example.com")
@@ -394,3 +394,47 @@ def test_a_button_of_a_bad_service_is_dropped():
     assert parts.clean([good]) == [good]
     for bad in ({"service": "https://evil.example"}, {"service": 5}, {"text": ""}):
         assert parts.clean([{**good, **bad}]) == []
+
+
+HIS = "جيت هب مش موصول عندي يا نبيل، عشان هيك ما بقدر أشوف مشاريعك. تقدر تربطه من شاشة الخدمات"
+
+
+def _buttons(out):
+    return [p["service"] for p in out["parts"] if p.get("do") == "connect"]
+
+
+@pytest.mark.parametrize("message, reply, key", [
+    ("شو عندي مشاريع ع جيت هب", HIS, "github"),
+    ("طب شو المفتوح منهم؟", HIS, "github"),
+    ("شو كاتب بملاحظاتي بنوشن", "نوشن مش مربوط عندي، بدك أربطه؟", "notion"),
+    ("شو عندي بالكليك اب", "كليك أب مش موصول لسا", "clickup"),
+    ("what are my open issues on GitHub?", "GitHub isn't connected yet, so I can't see them.", "github")])
+def test_saying_a_service_is_not_connected_brings_its_button_without_a_tool(net, message, reply, key):
+    out = turn(message, text_reply(reply))
+    assert _buttons(out) == [key]
+
+
+@pytest.mark.parametrize("message, reply", [
+    ("لا ما بدي جيت هب", "تمام، ما بربط جيت هب"), ("no, not GitHub", "Okay, I won't connect GitHub."),
+    ("افصلي جيت هاب", "جيت هاب مش موصول أصلاً"), ("شو هو جيت هاب؟", "موقع بيحفظ مشاريع البرمجة"),
+    ("is my lamp on?", "Make sure the lamp is connected first."), ("make the lamp blue", "Make sure it is connected."),
+    ("وصلت الطلبية؟", "لسا ما وصلت"), ("رد على ريم", "رديت عليها، وصلها الرد")])
+def test_no_button_after_a_no_or_when_nothing_is_missing(net, message, reply):
+    assert _buttons(turn(message, text_reply(reply), text_reply(reply), text_reply(reply))) == []
+
+
+def test_no_button_for_one_connected_or_not_ready(net):
+    _known(net, "github")
+    assert _buttons(turn("شو عندي مشاريع ع جيت هب", text_reply("جيت هب موصول، وما فيه مشاريع"))) == []
+    assert _buttons(turn("انشري ببفر", text_reply("بفر مش موصول"))) == []
+
+
+def test_one_he_brings_up_himself_is_offered_again_and_points_at_the_button(net):
+    assert C.offer("notion")
+    assert run("services", ctx("شو في جديد"), action="offer", service="notion")["offered"] is False
+    t = ctx("دوري بنوشن")
+    assert run("services", t, action="offer", service="notion")["offered"] and t.artifacts["connect"]["key"] == "notion"
+    t = ctx("اربطي جيت هب")
+    with lang.using("ar"):
+        said = run("services", t, action="connect", service="جيت هب")["reply"]
+    assert t.artifacts["connect"]["key"] == "github" and "الزر" in said and "sandy://" not in said

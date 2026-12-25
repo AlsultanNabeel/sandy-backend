@@ -1263,6 +1263,9 @@ client of the Model Context Protocol for all, not an integration each. Switch `c
   §2.9); on a call she says it, and it waits in the app (`left`: the Services screen and the hub). The row keeps
   `offered_at` through his no, connecting and disconnecting (`remove` leaves that alone), so she never offers it twice.
   Connecting is always his own sign-in, never hers.
+  When she only says a service is not connected, with no tool called, the code puts the button under the reply
+  itself (`mentioned`, from the names in his message and hers, `connections_list.named`, «جيت هب» as «جيت هاب»); not
+  after his no. A service he names himself gets its button however often.
 - *Any service by its address.* One that gives ids on the spot needs nothing set up on this server. A lasting sign-in
   (`offline_access`) is asked for when its door offers one. A tool with very many fields is kept lighter (`_shape`),
   and read one at a time (`services` with `tool`). An id in the question is followed by the name the service gave

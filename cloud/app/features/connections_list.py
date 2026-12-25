@@ -80,6 +80,22 @@ def _forms(word: str) -> List[str]:
     return [*heads, *(re.sub(r"(?<=\w{3})(?:ي|ك|نا)$", "", h) for h in heads)]
 
 
+def _bare(text: str) -> str:
+    """A name as it is compared: one word, and an Arabic one without its long vowels (جيت هب، جيت هاب)
+    when enough of it is left to be no other word."""
+    whole = "".join(_words(text))
+    short = whole[:1] + re.sub("[اوي]", "", whole[1:])
+    return short if len(short) > 3 else whole
+
+
+def named(text: str) -> List[str]:
+    """The services a text calls by name, however he spells it."""
+    said = _words(text)
+    spoken = {_bare("".join([form, *said[at + 1:at + size]]))
+              for at in range(len(said)) for size in (1, 2, 3) for form in _forms(said[at])}
+    return [key for key in by_key() if any(_bare(n) in spoken for n in names(key))]
+
+
 @lru_cache(maxsize=1)
 def _index() -> Dict[str, Dict[str, int]]:
     """Each service's words and how much finding it by one says: its name most, its group least."""
