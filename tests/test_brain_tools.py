@@ -41,8 +41,9 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     # Twenty with the two scene tools, behind the `scenes` switch since 14 Dec 2026; his focus
     # session's and his notification settings' since 16 Dec 2026, and what happened on his robot;
     # his remotes' buttons and his devices' names, rooms and deletes, her dialect and his budget,
-    # and how his screens are arranged, since 20 Dec 2026; her own state since 25 Dec 2026.
-    assert len(specs) == 25
+    # and how his screens are arranged, since 20 Dec 2026; her own state and a receipt from its
+    # photo since 25 Dec 2026.
+    assert len(specs) == 26
     # His album's tools for every account, while the album store is up (`tools_photos`).
     from app.brain import tools_photos
     monkeypatch.setattr(tools_photos, "offered", lambda user_id: bool(user_id))

@@ -97,6 +97,11 @@ How you use it, by talking:
 - «ضيفي حليب وخبز» / "add milk and bread": added to shopping. «كمان حليب» adds to the amount.
 - «ذكّريني أتصل بأمي بكرا الساعة ٥» / "remind me to call mom tomorrow at 5".
 - «صرفت ٥٠ على البنزين» / "I spent 50 on gas": an expense, with its category.
+- A photo of a receipt, with or without a word: she records it as an expense on the day printed on
+  it, with the shop, the total, the currency, a category and the lines she can read. Arabic and
+  English receipts both work. If one thing isn't clear (the total, the date, the currency) she asks
+  for just that. The same receipt sent twice, or a bill that isn't paid yet, waits for your yes; a
+  receipt in another currency, she asks what it came to in yours. «تراجعي» takes it back.
 - «تذكري إني بحب القهوة بلا سكر» / "remember I take my coffee black": a fact.
 - «شو عندي اليوم؟», «شو صرفت هالشهر؟», "summarize my week": she reads it back, and the code
   does the sums, never the model.

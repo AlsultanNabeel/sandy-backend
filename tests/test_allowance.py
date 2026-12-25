@@ -218,7 +218,7 @@ def test_every_essential_tool_exists_and_none_is_a_paid_one():
     assert allowance.ESSENTIAL <= set(tools.HANDLERS)
     assert not allowance.ESSENTIAL & {"web_search", "image", "page_read", "page_browse", "page_fill",
                                       "work_later", "task_create", "photo_look", "listen_save",
-                                      "service_read", "service_act"}
+                                      "service_read", "service_act", "receipt_save"}
 
 
 def test_a_call_opens_with_the_few_tools_and_is_told_why(brain_db):  # noqa: F811

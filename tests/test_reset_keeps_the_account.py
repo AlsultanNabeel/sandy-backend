@@ -91,6 +91,7 @@ def _full_account():
     users_store.record_nudge_answer(uid, "q1", "منيح")
     users_store.set_persona(uid, dialect="egyptian", custom_instructions="احكي باختصار")
     users_store.set_budget(uid, 900)
+    users_store.set_currency(uid, "ILS")
     users_store.set_city(uid, "عمّان")
     users_store.set_timezone(uid, "Asia/Amman")
     users_store.set_subscription(uid, "active", plan="monthly", source="apple")
