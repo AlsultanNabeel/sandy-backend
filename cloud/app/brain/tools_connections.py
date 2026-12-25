@@ -513,8 +513,8 @@ _NOES = ((re.compile(r"\b40[13]\b|not accessible|forbidden|permission|insufficie
 def _refusal(key: str, name: str, text: str, arguments: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """A service's no in our words: what it wrote is for programmers. One he added himself is
     quoted, in his language and without its links."""
-    logger.warning("[connections] %s refused: %s", key, text[:200])
     why = next((said for reads, said in _NOES if reads.search(text)), "connect_refused")
+    logger.warning("[connections] %s refused a call: %s", key, why)
     if key == "github" and why in ("connect_forbidden", "connect_missing") and arguments.get("repo"):
         # It answers «not found» too for a project she was not let into.
         where = lang.say("connect_pick_card" if _pick(key, ctx) else "connect_pick_screen")

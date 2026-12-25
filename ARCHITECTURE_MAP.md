@@ -1272,7 +1272,7 @@ client of the Model Context Protocol for all, not an integration each. Switch `c
   A project she was not let into is said in our words with the same card.
 - *His words, not the service's.* For a service we know the question says a code, a time and a project plainly
   (`_plain`; a value with no words of ours stays as it is, so nothing that goes is hidden), and a refusal is
-  one of our lines (`_refusal`), its raw text in the log only.
+  one of our lines (`_refusal`); its raw text is kept nowhere.
 - *Any service by its address.* One that gives ids on the spot needs nothing set up on this server. A lasting sign-in
   (`offline_access`) is asked for when its door offers one. A tool with very many fields is kept lighter (`_shape`),
   and read one at a time (`services` with `tool`). An id in the question is followed by the name the service gave

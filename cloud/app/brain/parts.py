@@ -88,6 +88,8 @@ def build(ctx: TurnCtx, text: str, *, pending: Optional[Dict[str, Any]] = None,
           undo: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """The turn's parts, cleaned, from what its tools handed back. Never raises past a bad
     result: one that cannot be read gives no part."""
+    from app.brain import tools_connections
+    tools_connections.mentioned(text, ctx)
     raw: List[Dict[str, Any]] = []
     raw += _callouts(ctx)
     raw += _charts(ctx.results)
