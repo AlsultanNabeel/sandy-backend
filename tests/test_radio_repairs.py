@@ -252,7 +252,7 @@ def slow_station():
 
 
 def test_a_slow_station_is_heard_as_it_comes_and_a_trickle_ends_in_time(slow_station, monkeypatch):
-    monkeypatch.setattr(radio_stream, "_checked", lambda url: url)
+    monkeypatch.setattr(radio_stream, "_checked", lambda url: (url, ["127.0.0.1"]))
     got = radio_stream.probe(slow_station, 0.2, 3.0)
     assert got["ok"] and got["ms_first_audio"] < 2500, got
     began = time.monotonic()

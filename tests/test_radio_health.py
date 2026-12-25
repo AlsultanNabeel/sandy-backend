@@ -91,7 +91,7 @@ def _public_only(host):
 def test_a_redirect_to_a_private_address_is_refused(monkeypatch):
     monkeypatch.setattr(web_page, "_public", _public_only)
     hops = iter([_Resp(302, {"location": "http://192.168.1.10/stream"})])
-    monkeypatch.setattr(S.requests, "get", lambda *a, **k: next(hops))
+    monkeypatch.setattr(S.http_read, "open_at", lambda *a, **k: next(hops))
     with pytest.raises(S.StreamError) as caught:
         S.open_stream("https://radio.example/live")
     assert caught.value.code == "private"
@@ -110,7 +110,7 @@ def test_a_playlist_is_read_for_its_first_link(monkeypatch):
     hops = iter([_Resp(200, {"content-type": "audio/x-scpls"}, b"[playlist]\nFile1=https://s.example/live\n"),
                  _Resp(200, {"content-type": "audio/mpeg"})])
     asked = []
-    monkeypatch.setattr(S.requests, "get", lambda url, **k: asked.append(url) or next(hops))
+    monkeypatch.setattr(S.http_read, "open_at", lambda url, *a, **k: asked.append(url) or next(hops))
     _, final = S.open_stream("https://r.example/listen.pls")
     assert final == "https://s.example/live" and asked[-1] == final
 

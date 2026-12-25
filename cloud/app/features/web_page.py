@@ -227,8 +227,9 @@ def _ip(host: str) -> Any:
         return None
 
 
-def _public(host: str) -> None:
-    """PageError unless every address the name has is a public one."""
+def _public(host: str) -> List[str]:
+    """The name's addresses, to be opened at (`http_read.open_at`); PageError unless every one of
+    them is public."""
     literal = _ip(host)
     try:
         found = [literal] if literal else [
@@ -238,6 +239,7 @@ def _public(host: str) -> None:
         raise PageError("unreachable", host) from None
     if not found or any(not a.is_global or a.is_multicast for a in found):
         raise PageError("private", host)
+    return list(dict.fromkeys(str(a) for a in found))
 
 
 # What a site's answer means: the page is not there, or the site would not let her read it.
@@ -256,10 +258,10 @@ def _fetch_html(url: str) -> Tuple[str, str, bytes]:
     until = time.monotonic() + FETCH_S
     for _ in range(MAX_REDIRECTS + 1):
         url = check_url(url)
-        _public(urlsplit(url).hostname or "")
+        addresses = _public(urlsplit(url).hostname or "")
         try:
-            resp = requests.get(url, headers=_HEADERS, allow_redirects=False, stream=True,
-                                timeout=(CONNECT_S, max(0.1, until - time.monotonic())))
+            resp = http_read.open_at(url, addresses, headers=_HEADERS,
+                                     timeout=(CONNECT_S, max(0.1, until - time.monotonic())))
         except requests.RequestException:
             raise PageError("unreachable", site_of(url)) from None
         with resp:
