@@ -25,7 +25,7 @@ struct ChatPartsView: View {
                 case .compare(let compare):
                     CompareCard(compare: compare,
                                 showsSummary: !text.contains(compare.summary ?? "\u{0}"), framed: framed)
-                case .undo, .send: EmptyView()
+                case .undo, .send, .connect: EmptyView()
                 }
             }
             if !actions.isEmpty {
@@ -195,14 +195,14 @@ private struct PartActions: View {
         }
     }
 
-    private var firstSend: Int? {
-        actions.firstIndex { if case .send = $0 { return true } else { return false } }
+    private var firstAnswer: Int? {
+        actions.firstIndex { if case .undo = $0 { return false } else { return true } }
     }
 
     private var buttons: some View {
         ForEach(Array(actions.enumerated()), id: \.offset) { index, part in
             Button { onAction(part) } label: { label(part) }
-                .buttonStyle(PartButtonStyle(prominent: index == firstSend))
+                .buttonStyle(PartButtonStyle(prominent: index == firstAnswer))
                 .disabled(!enabled)
         }
     }
@@ -214,6 +214,8 @@ private struct PartActions: View {
             Label { Text(verbatim: label) } icon: { Image(systemName: "arrow.uturn.backward") }
         case .send(let label, _):
             Text(verbatim: label)
+        case .connect(let label, _, _):
+            Label { Text(verbatim: label) } icon: { Image(systemName: "link") }
         case .callout, .chart, .link, .compare:
             EmptyView()
         }

@@ -26,6 +26,8 @@ from app.integrations.mcp_client import Answer, McpError, checked, send
 # One request of the sign-in; a token about to end is refreshed this long before.
 STEP_S = 7.0
 EARLY_S = 120
+# The scope that brings a refresh token.
+LASTING = "offline_access"
 _PARAM = re.compile(r'([a-z_]+)\s*=\s*(?:"([^"]*)"|([^\s,]+))', re.I)
 
 
@@ -40,6 +42,7 @@ class Door(NamedTuple):
     names_itself: bool = False      # it always says who it is on the way back (`iss`)
     scopes: Tuple[str, ...] = ()
     resource: str = ""
+    how: str = "none"               # how an app says who it is there, when it registers
 
 
 def _get(url: str) -> Any:
@@ -102,13 +105,20 @@ def discover(url: str, challenge: str = "") -> Door:
     if not found or "S256" not in _strings(found.get("code_challenge_methods_supported")):
         raise McpError("no_door")
     scopes = said["scope"].split() if said.get("scope") else _strings(about.get("scopes_supported"))
+    if LASTING in _strings(found.get("scopes_supported")) and LASTING not in scopes:
+        # The service asks only for what it needs; without this one the sign-in ends within the hour.
+        scopes = [*scopes, LASTING]
     optional = {name: str(found.get(key) or "") for name, key in (
         ("revoke", "revocation_endpoint"), ("register", "registration_endpoint"))}
+    hows = _strings(found.get("token_endpoint_auth_methods_supported"))
+    how = next((h for h in ("none", "client_secret_post", "client_secret_basic") if h in hows or not hows), "")
+    if not how:
+        raise McpError("no_door")
     return Door(issuer=str(found["issuer"]),
                 authorize=checked(str(found.get("authorization_endpoint") or "")),
                 trade=checked(str(found.get("token_endpoint") or "")),
                 **{name: checked(at) if at else "" for name, at in optional.items()},
-                by_document=found.get("client_id_metadata_document_supported") is True,
+                by_document=how == "none" and found.get("client_id_metadata_document_supported") is True, how=how,
                 names_itself=found.get("authorization_response_iss_parameter_supported") is True,
                 scopes=tuple(scopes), resource=resource or url)
 
@@ -122,15 +132,17 @@ def about_us(document_url: str, back: str) -> Dict[str, Any]:
 
 def register(door: Door, document_url: str, back: str) -> Dict[str, str]:
     """Our id there: {id, secret, how}; McpError(«no_door») when it takes no one new."""
-    if door.by_document:
-        return {"id": document_url, "secret": "", "how": "none"}
     if not door.register:
+        if door.by_document:
+            return {"id": document_url, "secret": "", "how": "none"}
         raise McpError("no_door")
     asked = {k: v for k, v in about_us(document_url, back).items() if k != "client_id"}
+    asked["token_endpoint_auth_method"] = door.how
     found = send("POST", door.register, within=STEP_S, json=asked,
                  headers={"Accept": "application/json"}).json()
     if not isinstance(found, dict) or not isinstance(found.get("client_id"), str):
-        raise McpError("no_door")
+        # Some take our document but register only the apps they know.
+        return register(door._replace(register=""), document_url, back)
     secret = str(found.get("client_secret") or "")
     how = str(found.get("token_endpoint_auth_method") or ("client_secret_basic" if secret else "none"))
     return {"id": found["client_id"], "secret": secret, "how": how}

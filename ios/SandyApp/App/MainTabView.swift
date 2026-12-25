@@ -207,7 +207,7 @@ struct MainTabView: View {
         }
     }
 
-    /// A link to a screen of its own: only for an account the server shows that screen to.
+    /// A screen of its own: only for an account the server shows it to.
     private func openScreen(_ link: DeepLink) {
         switch link {
         case .scheduledTasks where state.showsTasks: notifs.pendingRoute = .scheduledTasks

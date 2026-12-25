@@ -1,8 +1,8 @@
 import AuthenticationServices
 import SwiftUI
 
-/// The outside services, from Profile: the ones Sandy knows, each connected with a tap and his
-/// own sign-in on the service's page, and «+» for any other by its address. She reads from them
+/// The outside services, from Profile: his, then a list to pick from by group or search, each
+/// connected with a tap and his own sign-in on the service's page, and «+» for any other by its address. She reads from them
 /// at once and changes or sends nothing without his yes.
 struct ConnectionsView: View {
     @EnvironmentObject var state: AppState
@@ -12,24 +12,28 @@ struct ConnectionsView: View {
     @StateObject private var store = ConnectionsStore()
     @State private var adding = false
     @State private var removing: BubbleAsk?
+    @State private var search = ""
 
     var body: some View {
         List {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
             }
-            Section {
-                ForEach(store.known) { row($0) }
-            } footer: {
-                Text(lang.s("connections.footer"))
+            if search.isEmpty { his }
+            let list = store.list(matching: search)
+            ForEach(list) { group in
+                Section(group.name) { ForEach(group.services) { listed($0) } }
             }
-            if !store.own.isEmpty {
-                Section(lang.s("connections.own")) {
-                    ForEach(store.own) { row($0) }
-                }
+            if list.isEmpty, !search.isEmpty {
+                Text(lang.s("connections.none"))
+                    .font(Theme.Typography.body)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .listRowBackground(Color.clear)
             }
         }
-        .overlay { if store.loading && store.services.isEmpty { ProgressView() } }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: lang.s("connections.search"))
+        .overlay { if store.loading && store.groups.isEmpty { ProgressView() } }
         .navigationTitle(lang.s("connections.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -50,6 +54,65 @@ struct ConnectionsView: View {
         }
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
+    }
+
+    /// What she offered him on a call, then the ones he connected.
+    @ViewBuilder
+    private var his: some View {
+        if !store.offers.isEmpty {
+            Section(lang.s("connections.offered")) {
+                ForEach(store.offers) { service in
+                    listed(service)
+                        .swipeActions(edge: .trailing) { dismissButton(service) }
+                        .contextMenu { dismissButton(service) }
+                }
+            }
+        }
+        Section {
+            ForEach(store.services) { row($0) }
+        } header: {
+            if !store.services.isEmpty { Text(lang.s("connections.mine")) }
+        } footer: {
+            Text(lang.s("connections.footer"))
+        }
+    }
+
+    private func dismissButton(_ service: ListedService) -> some View {
+        Button(lang.s("connections.dismiss")) { Task { await store.dismiss(service, api: state.api) } }
+    }
+
+    /// One of the list: its name, what she does with it, and the tap that connects it.
+    private func listed(_ service: ListedService) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(service.name)
+                    .font(Theme.Typography.body)
+                    .foregroundColor(Theme.Colors.primaryText)
+                Text(service.line)
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: Theme.Spacing.sm)
+            if store.busy == service.key {
+                ProgressView()
+            } else if service.isReady {
+                connectButton(service.key, "connections.connect", of: service.name)
+            } else {
+                Text(lang.s("connections.notReady"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.tertiaryText)
+            }
+        }
+    }
+
+    private func connectButton(_ key: String, _ title: String, of name: String) -> some View {
+        Button(lang.s(title)) { Task { await connect(key) } }
+            .foregroundColor(Theme.Colors.accent)
+            .buttonStyle(.borderless)
+            .disabled(store.busy != nil)
+            .accessibilityLabel(lang.s(title) + lang.s("common.listSeparator") + name)
     }
 
     private func row(_ service: ConnectedService) -> some View {
@@ -75,13 +138,11 @@ struct ConnectionsView: View {
             }
         }
         .swipeActions(edge: .trailing) {
-            if service.isConnected {
-                Button(lang.s("connections.remove"), role: .destructive) { removing = BubbleAsk(id: service.key) }
-            }
+            Button(lang.s("connections.remove"), role: .destructive) { removing = BubbleAsk(id: service.key) }
         }
     }
 
-    /// Connect, sign in again, or disconnect; nothing for a service not set up on the server yet.
+    /// Disconnect, or sign in again; his own whose sign-in ended is added again by its address.
     @ViewBuilder
     private func action(for service: ConnectedService) -> some View {
         if store.busy == service.key {
@@ -90,13 +151,8 @@ struct ConnectionsView: View {
             Button(lang.s("connections.remove")) { removing = BubbleAsk(id: service.key) }
                 .foregroundColor(Theme.Colors.danger)
                 .buttonStyle(.borderless)
-        } else if !service.own, service.status != ConnectedService.notReady {
-            Button(lang.s(service.isConnected ? "connections.again" : "connections.connect")) {
-                Task { await connect(service.key) }
-            }
-            .foregroundColor(Theme.Colors.accent)
-            .buttonStyle(.borderless)
-            .disabled(store.busy != nil)
+        } else if !service.own {
+            connectButton(service.key, "connections.again", of: service.name)
         }
     }
 

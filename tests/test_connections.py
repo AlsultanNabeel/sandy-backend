@@ -4,6 +4,7 @@ at public addresses only, and gone with everything he asked to forget."""
 from __future__ import annotations
 
 import base64
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -11,7 +12,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 from outside_services import DOOR, NOTES, Internet, Service
 
 from app import config
-from app.features import account_delete, web_page
+from app.features import account_delete, connections_list, web_page
 from app.features import connections as C
 from app.integrations import mcp_auth, mcp_client
 from app.integrations.mcp_client import McpError
@@ -26,7 +27,8 @@ def net(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setenv("SANDY_LTM_KEY", "k" * 40)
     monkeypatch.setenv("SANDY_FLAGS", '{"connections": ["userA", "userB"]}')
     monkeypatch.setattr(config, "SANDY_PUBLIC_URL", "https://sandy.example.com/")
-    monkeypatch.setattr(config, "CONNECT_KEYS", {"GITHUB": ("gh-id", "gh-secret"), "GOOGLE": ("", "")})
+    monkeypatch.setattr(config, "CONNECT_KEYS", {
+        "GITHUB": ("gh-id", "gh-secret"), "GOOGLE": ("", ""), "BUFFER": ("", "")})
     monkeypatch.setattr(C, "submit_background", lambda fn, *a, _label=None: fn(*a))
     C.init_connections(brain_db)
     out = Internet(monkeypatch)
@@ -170,6 +172,105 @@ def test_a_service_that_takes_no_document_is_asked_for_an_id(net):
     assert net.asked(f"{DOOR}/token")[0]["auth"] == ("c-9", "s-9")
 
 
+def test_a_door_that_offers_a_lasting_sign_in_is_asked_for_one(net):
+    # As a go-between that posts to Facebook and Instagram has it: ids given on the spot, no
+    # secret, and the lasting scope named by the door alone.
+    Service(net, signed=True)
+    net.with_door(client_id_metadata_document_supported=False, registration_endpoint=f"{DOOR}/register",
+                  token_endpoint_auth_methods_supported=["none"], scopes_supported=["offline_access", "notes"])
+    net.pages[f"{DOOR}/register"] = {"client_id": "c-9", "token_endpoint_auth_method": "none"}
+    page = C.start(NOTES)["url"]
+    assert "scope=notes+offline_access" in page and "prompt=consent" in page
+    C.finish(**net.signs_in(page))
+    sent = net.asked(f"{DOOR}/token")[0]
+    assert sent["auth"] is None and sent["data"]["client_id"] == "c-9" and "client_secret" not in sent["data"]
+    net.with_door()
+    assert "offline_access" not in C.start(NOTES)["url"]
+
+
+def test_an_app_registers_the_way_the_door_takes_and_falls_back_to_the_document(net):
+    Service(net, signed=True)
+    net.with_door(registration_endpoint=f"{DOOR}/register",
+                  token_endpoint_auth_methods_supported=["client_secret_basic", "client_secret_post"])
+    net.pages[f"{DOOR}/register"] = {"client_id": "c-9", "client_secret": "s-9",
+                                     "token_endpoint_auth_method": "client_secret_post"}
+    C.finish(**net.signs_in(C.start(NOTES)["url"]))
+    assert net.asked(f"{DOOR}/register")[0]["json"]["token_endpoint_auth_method"] == "client_secret_post"
+    assert net.asked(f"{DOOR}/token")[0]["data"]["client_secret"] == "s-9"
+    net.with_door(token_endpoint_auth_methods_supported=["private_key_jwt"])
+    assert why(C.start, NOTES) == "no_door"
+    # It registers only the apps it knows, and takes our public document.
+    net.with_door(registration_endpoint=f"{DOOR}/register")
+    net.pages[f"{DOOR}/register"] = {"error": "invalid_redirect_uri"}
+    assert "client.json" in C.start(NOTES)["url"]
+
+
+# ── the list he picks from ──
+
+def test_every_service_of_the_list_is_whole_and_ours_to_describe():
+    listed = connections_list._read()
+    keys = [s["key"] for s in listed["services"]]
+    groups = [g["key"] for g in listed["groups"]]
+    assert len(keys) == len(set(keys)) >= 40 and set(C.CATALOGUE) <= set(keys)
+    assert {s["group"] for s in listed["services"]} == set(groups)
+    addresses = [C._address(k).rstrip("/") for k in keys]
+    assert len(addresses) == len(set(addresses))
+    for s in listed["services"]:
+        assert re.fullmatch(r"[a-z0-9_]{2,40}", s["key"]) and s["words"]
+        assert (s["key"] in C.CATALOGUE) == ("url" not in s)
+        assert mcp_client.checked(C._address(s["key"]))
+        for both in (s["name"], s["line"]):
+            assert set(both) == {"ar", "en"} and all(both.values())
+            assert not re.search("[A-Za-z0-9]", both["ar"]) and not re.search("[\u0600-\u06ff]", both["en"])
+        assert all(len(line) <= 60 and "\n" not in line for line in s["line"].values())
+
+
+@pytest.mark.parametrize("asked, first", [
+    ("انشر صورة على الانستغرام", "buffer"), ("post to facebook", "buffer"), ("دور بملاحظاتي بنوشن", "notion"),
+    ("ضيف مهمة على تودويست", "todoist"), ("بدي طيران لاسطنبول", "turkish"), ("find me a hiking trail", "alltrails"),
+    ("رحلات من لندن بالعبارات", "ferryhopper"), ("احجز فندق", "skiplagged"), ("issues on github", "github"), ("ابعت ايميل من جيميل", "zapier")])
+def test_a_request_finds_its_service(asked, first):
+    found = connections_list.find(asked)
+    assert found[0] == first and len(found) <= connections_list.FOUND_MAX
+
+
+def test_a_request_the_list_does_not_serve_finds_none():
+    assert connections_list.find("شو أخبارك اليوم") == [] and connections_list.find("") == []
+
+
+def test_one_of_the_list_connects_with_a_tap_and_asks_only_for_what_it_needs(net):
+    url = C._address("supabase")
+    Service(net, url, signed=True)
+    net.with_door()
+    host = url.removesuffix("/mcp")
+    net.pages[f"{host}/.well-known/oauth-protected-resource/mcp"] = {
+        "resource": url, "authorization_servers": [DOOR], "scopes_supported": ["database:write", "secrets:read"]}
+    page = C.start("supabase")["url"]
+    assert "database%3Aread" in page and "write" not in page and "secrets" not in page
+    done = C.finish(**net.signs_in(page))
+    assert (done["key"], done["name"], done["own"]) == ("supabase", connections_list.name("supabase"), False)
+    # Its address typed by hand is the same service, not a second one.
+    C.finish(**net.signs_in(C.start(url + "/")["url"]))
+    assert [r["key"] for r in C.rows()] == ["supabase"]
+
+
+def test_a_service_is_offered_once_and_stays_so_after_he_disconnects_it(net):
+    Service(net, C._address("kiwi"))
+    assert C.offer("kiwi", leave=True) and not C.offer("kiwi")
+    assert [r["key"] for r in C.left()] == ["kiwi"] and C.rows() == []
+    with active_user_profile_context(B):
+        assert C.left() == [] and C.offer("kiwi")
+    assert C.start("kiwi")["connected"]["status"] == "on"
+    assert C.left() == [] and not C.offer("kiwi")
+    C.remove("kiwi")
+    assert C.rows() == [] and not C.offer("kiwi")
+    assert C.offer("wolfram", leave=True)
+    C.dismiss("wolfram")
+    assert C.left() == [] and not C.offer("wolfram")
+    C.dismiss("notion")
+    assert net.db[C.COLLECTION].count_documents({"key": "notion"}) == 0
+
+
 def test_a_token_that_ends_is_renewed_and_the_new_one_kept(net):
     net.lasts = 60
     connected(net)
@@ -298,11 +399,21 @@ def test_a_code_github_refuses_connects_nothing(net):
 
 def test_a_service_we_have_no_app_at_is_shown_as_not_ready(net):
     assert why(C.start, "google_calendar") == "not_ready"
-    assert {r["key"]: r["status"] for r in C.listed()} == {"github": "off", "google_calendar": "not_ready"}
+    shown = {s["key"]: s["status"] for g in C.screen()["groups"] for s in g["services"]}
+    assert (shown["github"], shown["google_calendar"], shown["buffer"], shown["notion"]) == (
+        "off", "not_ready", "not_ready", "off")
+
+
+def test_buffer_asks_for_posting_and_a_sign_in_that_lasts(net, monkeypatch):
+    monkeypatch.setattr(config, "CONNECT_KEYS", {"BUFFER": ("b-id", "b-secret")})
+    page = C.start("buffer")["url"]
+    assert page.startswith("https://auth.buffer.com/auth?") and "client_id=b-id" in page
+    assert "offline_access" in page and "prompt=consent" in page and "resource=https%3A%2F%2Fmcp.buffer.com" in page
+    assert "channels" not in page and "engagements" not in page and "b-secret" not in page
 
 
 def test_googles_page_asks_for_a_sign_in_that_lasts(net, monkeypatch):
-    monkeypatch.setattr(config, "CONNECT_KEYS", {"GITHUB": ("", ""), "GOOGLE": ("g-id", "g-secret")})
+    monkeypatch.setattr(config, "CONNECT_KEYS", {"GOOGLE": ("g-id", "g-secret")})
     page = C.start("google_calendar")["url"]
     assert "access_type=offline" in page and "prompt=consent" in page and "code_challenge_method=S256" in page
     assert "auth%2Fcalendar+" not in page   # the parts it needs, never the whole calendar
@@ -346,6 +457,16 @@ def test_a_bad_ask_says_why_and_opens_nothing(net, app, body):
     r = app.post("/api/connections/start", json=body)
     assert r.status_code == 400 and r.get_json()["message"]
     assert net.sent == []
+
+
+def test_the_screen_shows_the_whole_list_and_takes_his_no(net, app):
+    C.offer("kiwi", leave=True)
+    got = app.get("/api/connections").get_json()
+    assert got["services"] == [] and got["offered"] == ["kiwi"]
+    assert sum(len(g["services"]) for g in got["groups"]) == len(connections_list.by_key())
+    assert set(got["groups"][0]["services"][0]) == {"key", "name", "line", "words", "status"}
+    assert app.post("/api/connections/dismiss", json={"service": "kiwi"}).status_code == 200
+    assert app.get("/api/connections").get_json()["offered"] == []
 
 
 def test_the_way_back_only_hands_the_app_what_came(net, app):

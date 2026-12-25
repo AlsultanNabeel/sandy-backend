@@ -2,9 +2,12 @@
 in both languages: a part of `lang.PHRASES`."""
 
 PHRASES = {
-    "connect_name_github": {"ar": "جيت هاب", "en": "GitHub"},
-    "connect_name_google_calendar": {"ar": "تقويم جوجل", "en": "Google Calendar"},
     "connect_where": {"ar": "من شاشة الخدمات: sandy://connections", "en": "from the Services screen: sandy://connections"},
+    # The card under her reply: its button, and what it sends as his once connected.
+    "connect_button": {"ar": "اربط {service}", "en": "Connect {service}"},
+    "connect_button_no": {"ar": "لا", "en": "No"},
+    "connect_go_on": {"ar": "ربطت {service}، كمّلي", "en": "I connected {service}, go on"},
+    "hub_connect": {"ar": "بقدر أربطلك {service}", "en": "I can connect {service} for you"},
     "connect_where_said": {"ar": "من شاشة الخدمات بصفحتك بالتطبيق", "en": "from the Services screen in the app's profile"},
     "connect_here": {"ar": "بتختار الخدمة وبتسجّل دخولك بإيدك {where}",
                      "en": "You pick the service and sign in yourself, {where}"},
@@ -40,7 +43,18 @@ PHRASES = {
     "connect_do_issue_write": {"ar": "أفتح مشكلة جديدة على جيت هاب", "en": "open a new issue on GitHub"},
     "connect_do_issue_write_update": {"ar": "أعدّل مشكلة على جيت هاب", "en": "change an issue on GitHub"},
     "connect_do_add_issue_comment": {"ar": "أكتب تعليق باسمك على جيت هاب", "en": "post a comment as you on GitHub"},
+    "connect_do_create_post": {"ar": "أنشر عن طريق بفر", "en": "post through Buffer"},
+    "connect_do_edit_post": {"ar": "أعدّل منشور ببفر", "en": "change a post in Buffer"},
+    "connect_do_delete_post": {"ar": "أحذف منشور من بفر", "en": "delete a post from Buffer"},
+    "connect_do_upload_asset": {"ar": "أرفع صورة على بفر", "en": "upload a picture to Buffer"},
     # An argument's name in the question.
+    "connect_field_channelId": {"ar": "الصفحة", "en": "Page"},
+    "connect_field_postId": {"ar": "المنشور", "en": "Post"},
+    "connect_field_text": {"ar": "النص", "en": "Text"},
+    "connect_field_dueAt": {"ar": "الوقت", "en": "Time"},
+    "connect_field_mode": {"ar": "موعد النشر", "en": "When"},
+    "connect_field_assets": {"ar": "الصور", "en": "Pictures"},
+    "connect_field_url": {"ar": "الرابط", "en": "Link"},
     "connect_field_summary": {"ar": "العنوان", "en": "Title"},
     "connect_field_title": {"ar": "العنوان", "en": "Title"},
     "connect_field_description": {"ar": "الوصف", "en": "Description"},

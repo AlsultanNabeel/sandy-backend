@@ -160,6 +160,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/connections/<key>": ({"DELETE"}, APP),
     "/api/connections/callback": ({"GET"}, SERVICE),
     "/api/connections/client.json": ({"GET"}, SERVICE),
+    "/api/connections/dismiss": ({"POST"}, APP),
     "/api/connections/finish": ({"POST"}, APP),
     "/api/connections/start": ({"POST"}, APP),
     # notification-settings

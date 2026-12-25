@@ -10,10 +10,11 @@ from brain_fakes import A, brain_db, call, text_reply, tools_reply  # noqa: F401
 from outside_services import NOTES, Internet, Service
 
 from app import config
-from app.brain import confirm, lang, loop, tools, voice
+from app.brain import confirm, lang, loop, parts, tools, voice
 from app.brain import tools_connections as T
 from app.brain.ctx import TurnCtx
 from app.features import connections as C
+from app.features import hub
 from app.utils.user_profiles import active_user_profile_context
 
 GOOGLE = C.CATALOGUE["google_calendar"]
@@ -25,7 +26,7 @@ def net(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setenv("SANDY_LTM_KEY", "k" * 40)
     monkeypatch.setenv("SANDY_FLAGS", '{"connections": ["userA"], "browser": ["userA"]}')
     monkeypatch.setattr(config, "SANDY_PUBLIC_URL", "https://sandy.example.com")
-    monkeypatch.setattr(config, "CONNECT_KEYS", {"GITHUB": ("i", "s"), "GOOGLE": ("i", "s")})
+    monkeypatch.setattr(config, "CONNECT_KEYS", {"GITHUB": ("i", "s"), "GOOGLE": ("i", "s"), "BUFFER": ("", "")})
     out = Internet(monkeypatch)
     out.db = brain_db
     with active_user_profile_context(A):
@@ -286,3 +287,110 @@ def test_every_known_change_and_every_failure_has_its_words():
             assert f"connect_do_{tool}" in lang.PHRASES
     for code in ("bad_url", "unreachable", "protocol", "denied", "no_door", "no_store", "not_ready", "too_many"):
         assert f"connect_{code}" in lang.PHRASES
+
+
+def test_a_thing_picked_by_its_id_is_named_in_the_question(net):
+    net.notes.says["find_notes"] = json.dumps([{"id": "6b15", "displayName": "طيبات", "service": "facebook"},
+                                               {"id": "6b16", "displayName": "سطر\n• النص: ثاني"}])
+    t = ctx()
+    run("service_read", t, service="notes.example.com", tool="find_notes")
+    ask = {"service": "notes.example.com", "tool": "add_note"}
+    said = run("service_act", t, **ask, arguments={"channelId": "6b15", "text": "مرحبا"})["summary"]
+    assert "6b15 (طيبات، facebook)" in said and "مرحبا" in said
+    assert len(run("service_act", t, **ask, arguments={"channelId": "6b16"})["summary"].splitlines()) == 2
+
+
+def test_a_tool_with_very_many_fields_can_still_be_filled(net):
+    deep = {"type": "object", "properties": {"note": {"type": "string", "description": "x" * 900, "pattern": "y" * 900}}}
+    shape = {"type": "object", "required": ["channelId"], "properties": {
+        "channelId": {"type": "string"}, "pattern": {"type": "string"},
+        "metadata": {"type": "object", "properties": {f"site{n}": deep for n in range(40)}}}}
+    big = Service(net, "https://posts.example.com/mcp", tools=[
+        {"name": "create_post", "inputSchema": shape}, {"name": "drop_post"}])
+    big.says = {}
+    C.start("https://posts.example.com/mcp")
+    listed = run("services", action="tools", service="posts.example.com")
+    one = run("services", action="tools", service="posts.example.com", tool="create_post")["tools"]
+    kept = json.loads(one[0]["fields"])
+    assert [t["name"] for t in listed["tools"]] == ["create_post", "drop_post"] and len(one) == 1
+    assert len(one[0]["fields"]) <= C.MAX_SHAPE and kept["required"] == ["channelId"]
+    assert "pattern" in kept["properties"] and "site39" in kept["properties"]["metadata"]["properties"]
+
+
+PAGE = {"id": "6b15", "name": "طيبات", "service": "facebook"}
+
+
+def test_a_post_waits_for_a_yes_to_the_page_by_name(net):
+    buffer = _known(net, "buffer")
+    buffer.says["get_channel"] = lambda p: json.dumps(PAGE) if p["arguments"] == {"channelId": "6b15"} else {
+        "isError": True, "content": [{"type": "text", "text": json.dumps({**PAGE, "id": "zz"})}]}
+    post = {"channelId": "6b15", "text": "افتتحنا", "mode": "shareNow", "schedulingType": "automatic"}
+    with lang.using("ar"):
+        asked = run("service_act", service="buffer", tool="create_post", arguments=post)
+    assert "الصفحة: طيبات، facebook" in asked["summary"] and "النص: افتتحنا" in asked["summary"]
+    assert [c["name"] for c in buffer.calls] == ["get_channel"]
+    held = confirm.add(None, "service_act", {"service": "buffer", "tool": "create_post",
+                                             "arguments": json.dumps(post)}, asked)
+    assert confirm.run_held(held, ctx())["ok"]
+    assert [c["name"] for c in buffer.calls] == ["get_channel", "create_post"] and buffer.calls[-1]["arguments"] == post
+
+
+@pytest.mark.parametrize("page", ["zz", ["6b15"]])
+def test_a_post_to_a_page_the_service_does_not_name_is_not_asked_for(net, page):
+    buffer = _known(net, "buffer")
+    buffer.says["get_channel"] = {"isError": True, "content": [{"type": "text", "text": json.dumps({**PAGE, "id": "zz"})}]}
+    r = run("service_act", service="buffer", tool="create_post", arguments={"channelId": page, "text": "x"})
+    assert not r["ok"] and not r.get("needs_confirmation")
+    assert "create_post" not in [c["name"] for c in buffer.calls]
+
+
+# ── offering one of the list ──
+
+def test_a_service_that_would_help_is_found_and_offered_once_with_its_button(net):
+    t = ctx("شو مكتوب بملاحظات نوشن")
+    with lang.using("ar"):
+        found = run("services", t, action="find", query="notes ملاحظات نوشن")["found"]
+        assert found[0]["service"] == "notion" and found[0]["does"] and "url" not in found[0]
+        assert run("services", t, action="offer", service="notion")["offered"]
+        made = [p for p in parts.build(t, "بينفع أربطلك نوشن") if p["type"] == "action"]
+    assert [(p["do"], p.get("service")) for p in made] == [("connect", "notion"), ("send", None)]
+    assert "نوشن" in made[0]["label"] and "نوشن" in made[0]["text"] and made[1]["text"] == "لا"
+    # Never again, whatever he said; and nothing was connected.
+    again = ctx()
+    assert run("services", again, action="offer", service="notion")["offered"] is False
+    assert "connect" not in again.artifacts and [r["name"] for r in C.rows()] == ["notes.example.com"]
+
+
+def test_on_a_call_the_offer_waits_in_the_app(net):
+    t = ctx(source="voice")
+    assert "Services screen" in run("services", t, action="offer", service="Notion")["note"]
+    assert "connect" not in t.artifacts and [r["key"] for r in C.left()] == ["notion"]
+    with lang.using("ar"):
+        waiting = [i for i in hub._waiting("userA") if i["kind"] == "connect"]
+    assert [(i["id"], i["actions"]) for i in waiting] == [("notion", ["open", "refuse"])]
+
+
+def test_a_service_not_ready_or_not_on_the_list_is_not_offered(net):
+    assert all(f["service"] != "buffer" for f in run("services", action="find", query="facebook فيسبوك")["found"])
+    for name in ("buffer", "bank", "https://evil.example.net/mcp", ""):
+        t = ctx()
+        assert not run("services", t, action="offer", service=name)["ok"] and "connect" not in t.artifacts
+    assert run("services", action="find", query="qwerty")["found"] == []
+
+
+def test_what_he_has_is_said_so_and_what_he_asks_to_connect_gets_its_button(net):
+    _known(net, "google_calendar")
+    assert run("services", action="find", query="google calendar")["found"][0]["connected"]
+    t = ctx()
+    run("services", t, action="connect", service="Todoist")
+    assert t.artifacts["connect"]["key"] == "todoist"
+    t = ctx()
+    run("service_read", t, service="notion", tool="search", arguments={})
+    assert t.artifacts["connect"]["key"] == "notion"
+
+
+def test_a_button_of_a_bad_service_is_dropped():
+    good = {"type": "action", "do": "connect", "label": "x", "service": "notion", "text": "y"}
+    assert parts.clean([good]) == [good]
+    for bad in ({"service": "https://evil.example"}, {"service": 5}, {"text": ""}):
+        assert parts.clean([{**good, **bad}]) == []

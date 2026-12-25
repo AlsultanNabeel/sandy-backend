@@ -12,7 +12,7 @@ from pymongo.errors import PyMongoError
 
 from app.brain import lang, tool_groups, tools, voice
 from app.brain.ctx import TurnCtx
-from app.features import allowance, monitor, node_store, self_state as S, trace_store
+from app.features import allowance, connections_list, monitor, node_store, self_state as S, trace_store
 from app.features.node_provision import PART_CATALOGUE
 from app.utils import circuit_breaker, ltm_crypto
 from app.utils.user_profiles import active_user_profile_context
@@ -257,7 +257,7 @@ def test_the_services_he_connected_are_hers_to_name(brain_db):  # noqa: F811
     for who, key, status in (("userA", "github", "on"), ("userA", "google_calendar", "expired"),
                              ("userB", "notes.example.com", "on")):
         brain_db["sandy_connections"].insert_one({"user_id": who, "key": key, "name": key, "status": status})
-    github, calendar = (lang.PHRASES[f"connect_name_{k}"]["ar"] for k in ("github", "google_calendar"))
+    github, calendar = (connections_list.name(k) for k in ("github", "google_calendar"))
     assert ask("abilities")["connected"] == [{"name": github, "state": "ok"},
                                              {"name": calendar, "state": "sign_in_ended"}]
 

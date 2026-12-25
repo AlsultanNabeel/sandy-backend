@@ -388,7 +388,7 @@ final class ChatStore: ObservableObject {
             // The question is answered: its other answers go with it.
             messages[idx].parts.removeAll { if case .send = $0 { return true } else { return false } }
             return await send(api: api, text: text)
-        case .callout, .chart, .link, .compare:
+        case .callout, .chart, .link, .compare, .connect:
             return nil
         }
     }

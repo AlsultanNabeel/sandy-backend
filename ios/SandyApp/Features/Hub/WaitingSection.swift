@@ -151,12 +151,14 @@ struct WaitingSection: View {
         if !store.notice.isEmpty { NoticeCenter.shared.post(store.notice) }
     }
 
-    /// A result opens on its card here; a fill in Sandy's browser; a question to choose in, in
+    /// A result opens on its card here; a fill in Sandy's browser; a service on its screen; a question to choose in, in
     /// the chat it was asked in.
     private func open(_ item: HubItem) {
         switch item.kind {
         case "fill":
             DeepLinkRouter.shared.ask(.browserLive(item.id))
+        case "connect":
+            DeepLinkRouter.shared.ask(.connections)
         case "job", "result", "robot_news":
             Haptics.play(.selection)
             opened = OpenedHub(item: item)
@@ -186,13 +188,14 @@ enum HubItemStyle {
         case "skill": return "wand.and.stars"
         case "fill": return "safari"
         case "suggestion": return "lightbulb"
+        case "connect": return "link"
         default: return "tray"
         }
     }
 
     static func color(_ item: HubItem) -> Color {
         switch item.kind {
-        case "question", "suggestion", "robot_news": return Theme.Colors.accent
+        case "question", "suggestion", "connect", "robot_news": return Theme.Colors.accent
         case "job", "result": return Theme.Kinds.doing
         default: return Theme.Kinds.quiet
         }

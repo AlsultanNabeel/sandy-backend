@@ -243,7 +243,7 @@ final class ProfileCounts: ObservableObject {
         self.skills = Self.text(skills?.skills.count)
         self.suggestions = Self.text(suggestions?.suggestions.count)
         self.sites = Self.text(sites?.count)
-        self.services = Self.text(services?.filter(\.isConnected).count)
+        self.services = Self.text(services?.services.count)
         self.devices = Self.text(devices?.filter { !DevicesStore.isRobotPart($0) }.count)
         self.robotOnline = nodes?.isEmpty == false ? nodes?.contains { $0.online } : nil
     }
