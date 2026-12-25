@@ -19,8 +19,16 @@ from app.utils import time as T
 from app.utils.user_profiles import active_user_profile_context
 from app.integrations.robot_link import Sent
 
-# Real time: the brain's turn reads the clock itself.
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
+
+
+@pytest.fixture(autouse=True)
+def _real_time():
+    """Real time: the brain's turn reads the clock itself. Read again for each test: on GitHub the
+    whole run takes a quarter of an hour, and a reminder of «a minute ago» counted from its start
+    was by then too late to be pushed."""
+    global NOW
+    NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 
 @pytest.fixture
@@ -58,9 +66,9 @@ def _tomorrow(t):
                             tzinfo=T.current_zone()).astimezone(timezone.utc)
 
 
-def _tick(profile=A, now=NOW):
+def _tick(profile=A, now=None):
     with active_user_profile_context(profile):
-        return R.run_due(profile["chat_id"], now)
+        return R.run_due(profile["chat_id"], now or NOW)
 
 
 # ── reminders ────────────────────────────────────────────────────────────────
@@ -143,10 +151,10 @@ def test_a_phone_holding_the_whole_repeat_keeps_it_armed(brain_db, push):  # noq
     assert _get(sid)["armed"] == ["tok-userA"]
 
 
-def _claim(sid, now=NOW):
+def _claim(sid, now=None):
     with active_user_profile_context(A):
         coll = R._base.coll(R._base.SCHEDULES)
-        return R._claim(coll, coll.find_one({"_id": sid}), now)
+        return R._claim(coll, coll.find_one({"_id": sid}), now or NOW)
 
 
 def test_the_claim_is_won_once(brain_db):  # noqa: F811
