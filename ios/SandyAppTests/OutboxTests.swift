@@ -252,4 +252,22 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(writes(), 1, "the write waited with nothing to send it")
         XCTAssertTrue(Outbox.shared.isEmpty)
     }
+
+    /// A queue is sent with its own account's sign-in, and waits for it after a switch.
+    func testAWaitingWriteStaysWithItsAccount() async throws {
+        answer(200)
+        StubNetwork.delay("POST", by: 0.3)
+        let mine = api.token
+        let first = Task { await self.send() }
+        for _ in 0..<100 where writes() == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        let second = Task { await self.send("PUT") }
+        for _ in 0..<100 where Outbox.shared.count < 2 { try await Task.sleep(nanoseconds: 10_000_000) }
+        api.token = SessionTests.token("next-\(UUID().uuidString.prefix(8))")
+        _ = await (first.value, second.value)
+        XCTAssertEqual(writes("PUT"), 0, "it did not stay with its account")
+        api.token = mine
+        await Outbox.shared.drain(api)
+        XCTAssertEqual(writes("PUT"), 1, "it did not wait for its own account")
+        XCTAssertTrue(Outbox.shared.isEmpty)
+    }
 }

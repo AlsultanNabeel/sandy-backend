@@ -142,7 +142,8 @@ final class Outbox {
     }
 
     private func sendAll(_ api: APIClient) async {
-        while let op = ops.first {
+        // Each account's queue is sent with its own sign-in; what is left waits for it.
+        while let op = ops.first, api.currentUserId == userId {
             if held { return }
             if let wait = notBefore, wait > now() { return }
             do {
