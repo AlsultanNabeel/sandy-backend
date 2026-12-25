@@ -96,15 +96,16 @@ def test_a_tool_that_does_not_say_it_reads_asks(net):
     assert odd.calls == []
 
 
-@pytest.mark.parametrize("language, title, opens", [("ar", "العنوان", "أضيف موعد على تقويم جوجل"),
-                                                    ("en", "Title", "add an event to Google Calendar")])
-def test_the_question_shows_the_very_words_that_go(net, calendar, language, title, opens):
+@pytest.mark.parametrize("language, title, when, opens", [
+    ("ar", "العنوان", "٥ كانون الثاني، ٤:٠٠ المسا (٢٠٢٧)", "أضيف موعد على تقويم جوجل"),
+    ("en", "Title", "5 Jan, 4:00 PM (2027)", "add an event to Google Calendar")])
+def test_the_question_shows_the_very_words_that_go(net, calendar, language, title, when, opens):
     with lang.using(language):
         r = run("service_act", service="google_calendar", tool="create_event",
                 arguments={**EVENT, "attendees": [{"email": "a@x.com"}, {"email": "b@x.com"}], "secret_flag": True})
         said = confirm.question(r["summary"])
     assert said.splitlines()[-1].find(opens) > 0
-    for piece in (f"{title}: {EVENT['summary']}", "2027-01-05T16:00:00", "a@x.com", "b@x.com", "secret_flag"):
+    for piece in (f"{title}: {EVENT['summary']}", when, "a@x.com", "b@x.com", "secret_flag"):
         assert piece in said
 
 
@@ -132,7 +133,7 @@ def test_his_yes_sends_exactly_what_he_was_shown_once(net, calendar):
 
 
 def test_a_link_to_elsewhere_is_not_handed_to_him_as_the_result(net, calendar):
-    assert T._acted("google_calendar", "x", "https://google.com.evil.example/a https://evilgoogle.com", False)[
+    assert T._acted("google_calendar", "x", "https://google.com.evil.example/a https://evilgoogle.com")[
         "reply"] == lang.say("connect_done", service="x")
 
 
@@ -260,8 +261,12 @@ def test_a_broken_line_says_it_may_be_done(net):
 
 def test_a_no_from_the_service_is_a_no(net):
     net.notes.says["add_note"] = {"isError": True, "content": [{"type": "text", "text": "full"}]}
-    r = tools.execute("service_act", {"service": "notes.example.com", "tool": "add_note"}, ctx(confirmed=True))
-    assert not r["ok"] and "full" in r["reply"]
+    args = {"service": "notes.example.com", "tool": "add_note"}
+    # Its own words when they are in his language, else ours.
+    for language, quoted in (("en", True), ("ar", False)):
+        with lang.using(language):
+            r = tools.execute("service_act", args, ctx(confirmed=True))
+        assert not r["ok"] and ("full" in r["reply"]) is quoted
 
 
 @pytest.mark.parametrize("args", [
@@ -438,3 +443,77 @@ def test_one_he_brings_up_himself_is_offered_again_and_points_at_the_button(net)
     with lang.using("ar"):
         said = run("services", t, action="connect", service="جيت هب")["reply"]
     assert t.artifacts["connect"]["key"] == "github" and "الزر" in said and "sandy://" not in said
+
+
+# ── GitHub after the sign-in: which projects she may work in ──
+
+INSTALLED = "https://api.github.com/user/installations?per_page=1"
+ISSUE = {"method": "create", "owner": "nabeel", "repo": "sandy", "title": "تعديل"}
+NO_ACCESS = ("failed to create issue: POST https://api.github.com/repos/nabeel/sandy/issues: 403 "
+             "Resource not accessible by integration []")
+
+
+@pytest.fixture
+def github(net, monkeypatch):
+    """GitHub connected by his own sign-in, with nothing picked there."""
+    monkeypatch.setattr(config, "CONNECT_GITHUB_APP", "sandy-app")
+    known = C.CATALOGUE["github"]
+    service = Service(net, known.url, tools=[{"name": n} for n in known.reads + known.writes],
+                      signed=True, open_to={"gho_1"})
+    net.pages[known.door.trade] = {"access_token": "gho_1", "token_type": "bearer"}
+    net.pages[INSTALLED] = {"total_count": 0, "installations": []}
+    service.done = C.finish(**net.signs_in(C.start("github")["url"]))
+    return service
+
+
+def _cards(out):
+    return [p["url"] for p in out["parts"] if p["type"] == "link"]
+
+
+PICK = "https://github.com/apps/sandy-app/installations/new"
+
+
+def test_right_after_connecting_he_is_led_to_pick_his_projects(net, github):
+    assert github.done["pick"] == PICK
+    assert "لسا ما اختار المشاريع" in T.block("userA")
+    assert _cards(turn("ربطت جيت هاب، كمّلي", text_reply("انربط، اختار المشاريع من البطاقة"))) == [PICK]
+    assert _cards(turn("كيفك", text_reply("تمام"))) == []
+    # Picked: it is not said again, nor looked at again.
+    net.pages[INSTALLED] = {"total_count": 1}
+    assert "لسا ما اختار" not in T.block("userA")
+    before = len(net.asked(INSTALLED))
+    assert _cards(turn("شو في بجيت هاب", text_reply("جيت هاب موصول"))) == [] and len(net.asked(INSTALLED)) == before
+
+
+def test_a_project_she_was_not_let_into_is_said_plainly_with_its_page(net, github):
+    asked = turn("افتحي مشكلة", tools_reply(call("service_act", service="github", tool="issue_write",
+                                                  arguments=json.dumps(ISSUE))),
+                 text_reply("بستنى موافقتك"))
+    question = asked["final_response"]
+    assert "المشروع: nabeel/sandy" in question and "العنوان: تعديل" in question
+    assert "create" not in question and "النوع" not in question
+    github.says["issue_write"] = {"isError": True, "content": [{"type": "text", "text": NO_ACCESS}]}
+    out = turn("اه", state=asked["pending_state"])
+    said = out["final_response"]
+    assert "sandy" in said and "البطاقة" in said and _cards(out) == [PICK]
+    assert not any(raw in said for raw in ("403", "http", "integration", "failed"))
+
+
+@pytest.mark.parametrize("text, key", [("422 Validation Failed []", "connect_invalid"), ("odd: boom", "connect_refused"),
+                                       ("404 Not Found", "connect_missing")])
+def test_a_known_services_no_is_never_its_raw_words(net, calendar, text, key):
+    calendar.says["create_event"] = {"isError": True, "content": [{"type": "text", "text": text}]}
+    r = run("service_act", ctx(confirmed=True), service="google_calendar", tool="create_event", arguments=EVENT)
+    assert not r["ok"] and r["reply"] == lang.say(key, service=C.name_of(C.find("google_calendar")))
+
+
+def test_codes_are_said_in_words_and_an_unknown_value_is_not_hidden():
+    with lang.using("ar"):
+        said = T._summary("buffer", "create_post", {
+            "text": "x", "mode": "shareNow", "schedulingType": "automatic", "assets": [{"image": {"id": "a1"}}],
+            "metadata": {"facebook": {"type": "post"}}}, "بفر")
+        closed = T._summary("github", "issue_write", {**ISSUE, "method": "update", "state": "closed", "odd": "v9"}, "جيت هاب")
+        story = T._summary("buffer", "create_post", {"metadata": {"instagram": {"type": "story"}}}, "بفر")
+    assert "موعد النشر: هلأ" in said and "الصور: ١" in said
+    assert not any(raw in said for raw in ("shareNow", "automatic", "metadata", "facebook", "{"))
+    assert "الحالة: مسكّرة" in closed and "v9" in closed and "story" in story

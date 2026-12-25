@@ -1266,6 +1266,13 @@ client of the Model Context Protocol for all, not an integration each. Switch `c
   When she only says a service is not connected, with no tool called, the code puts the button under the reply
   itself (`mentioned`, from the names in his message and hers, `connections_list.named`, «جيت هب» as «جيت هاب»); not
   after his no. A service he names himself gets its button however often.
+- *GitHub is two steps.* A sign-in alone lets her write in no project: he picks them on the app's own page
+  (`pick_page`). `finish` asks GitHub whether any was picked (`/user/installations`); while none is, the row keeps
+  `pick`, the app opens that page at once, and the chat shows its card (`waits_for_pick`, an hour at most).
+  A project she was not let into is said in our words with the same card.
+- *His words, not the service's.* For a service we know the question says a code, a time and a project plainly
+  (`_plain`; a value with no words of ours stays as it is, so nothing that goes is hidden), and a refusal is
+  one of our lines (`_refusal`), its raw text in the log only.
 - *Any service by its address.* One that gives ids on the spot needs nothing set up on this server. A lasting sign-in
   (`offline_access`) is asked for when its door offers one. A tool with very many fields is kept lighter (`_shape`),
   and read one at a time (`services` with `tool`). An id in the question is followed by the name the service gave

@@ -234,11 +234,49 @@ def shown(row: Dict[str, Any]) -> Dict[str, Any]:
 
 def listed() -> List[Dict[str, Any]]:
     """His connected services."""
-    mine, app = [shown(r) for r in rows()], config.CONNECT_GITHUB_APP
+    mine = [shown(r) for r in rows()]
     for row in mine:
-        if row["key"] == "github" and row["status"] == ON and app:
-            row["manage"] = f"https://github.com/apps/{app}/installations/new"
+        if row["status"] == ON and pick_page(row["key"]):
+            row["manage"] = pick_page(row["key"])
     return mine
+
+
+# ── What she may see at GitHub: signing in gives her none of his private projects, nor writing in
+# any, until he picks them on the app's own page there ──
+
+PICK_CHECK_S = 3.0
+# How long a sign-in with nothing picked is looked at again on each turn.
+PICK_WAIT = timedelta(hours=1)
+
+
+def pick_page(key: str) -> str:
+    app = config.CONNECT_GITHUB_APP
+    return f"https://github.com/apps/{app}/installations/new" if key == "github" and app else ""
+
+
+def _nothing_picked(token: str) -> bool:
+    """Whether he picked no project yet. False when GitHub does not say."""
+    try:
+        found = mcp_client.send("GET", "https://api.github.com/user/installations?per_page=1", within=PICK_CHECK_S,
+                                headers={"Authorization": f"Bearer {token}",
+                                         "Accept": "application/vnd.github+json"}).json()
+    except McpError:
+        return False
+    return isinstance(found, dict) and found.get("total_count") == 0
+
+
+def waits_for_pick(row: Dict[str, Any]) -> bool:
+    """Whether this service still waits for him to pick what she may see, looked at again for a while."""
+    since = row.get("connected_at")
+    if not row.get("pick") or not since or datetime.now(timezone.utc) - aware_utc(since) > PICK_WAIT:
+        return False
+    try:
+        if _nothing_picked(_tokens(row).get("access") or ""):
+            return True
+        _write(row["key"], {"$unset": {"pick": ""}})
+    except McpError:
+        logger.warning("[connections] could not look at what he picked", exc_info=True)
+    return False
 
 
 def screen() -> Dict[str, Any]:
@@ -368,7 +406,7 @@ def _connected(key: str, name: str, url: str, era: str, auth: str, tools: List[D
     now = datetime.now(timezone.utc)
     row = {"name": name, "url": url, "era": era, "status": ON, "auth": auth,
            "tools": _tools_kept(key, tools), "tools_at": now, "connected_at": now}
-    _write(key, {"$set": row, "$unset": {"pending": "", "left": ""}, "$setOnInsert": {"key": key}},
+    _write(key, {"$set": row, "$unset": {"pending": "", "left": "", "pick": ""}, "$setOnInsert": {"key": key}},
            make=True)
     logger.info("[connections] %s connected, %d tools", key, len(row["tools"]))
     return shown({"key": key, **row})
@@ -397,7 +435,11 @@ def finish(state: str, code: str, issuer: str = "", language: str = "en") -> Dic
     auth = _seal(_kept(door, {} if _our_app(key) else client, tokens=tokens), user, key)
     met = _client(key, row["url"], tokens, held.get("era") or "", language)
     tools = met.tools()
-    return _connected(key, str(row.get("name") or ""), row["url"], met.era, auth, tools)
+    done = _connected(key, str(row.get("name") or ""), row["url"], met.era, auth, tools)
+    if pick_page(key) and _nothing_picked(tokens["access"]):
+        _write(key, {"$set": {"pick": True}})
+        done["pick"] = pick_page(key)
+    return done
 
 
 def remove(key: str) -> bool:

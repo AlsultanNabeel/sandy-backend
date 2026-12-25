@@ -11,11 +11,14 @@ struct ConnectedService: Decodable, Identifiable, Hashable {
     let own: Bool
     /// Where he picks what she may see there (GitHub's repositories), on the service's own page.
     var manage: String?
+    /// The same page, right after connecting, when he has picked nothing there yet.
+    var pick: String?
 
     static let on = "on", expired = "expired"
 
     var id: String { key }
     var manageURL: URL? { manage.flatMap(URL.init(string:)) }
+    var pickURL: URL? { pick.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil } }
 }
 
 /// A service of the list he picks from, and what she can do with it in one line.

@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from app.brain import lang, parts
@@ -32,6 +33,7 @@ from app.features import connections as C
 from app.features import connections_list
 from app.integrations import mcp_client
 from app.integrations.mcp_client import McpError
+from app.utils.time import USER_TZ
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +110,8 @@ def block(user_id: str) -> str:
     for row in C.rows():
         state = "" if row.get("status") == C.ON else " (دخوله انتهى: services connect)"
         lines.append(f"- {row['key']} = {C.name_of(row)}{state}")
+        if C.waits_for_pick(row):
+            lines.append("  انربط بس لسا ما اختار المشاريع اللي بتشوفيها: إذا طلب منها إشي أو قال ربطت، قوليله يختارها من البطاقة تحت ردك.")
         lines.append(_HINTS.get(row["key"], "  أدواتها: services مع tools"))
     return "\n".join([lines[0], "الخدمات الموصولة:" if len(lines) > 1 else "ما في خدمة موصولة لسا.", *lines[1:]])
 
@@ -143,6 +147,11 @@ def mentioned(text: str, ctx: TurnCtx) -> None:
     a tool, and he should not have to ask for it."""
     if ctx.source == "voice" or ctx.artifacts.get("connect") or not offered(ctx.user_id) or not parts.on(ctx.user_id):
         return
+    if "github" in connections_list.named(f"{ctx.message} . {text}"):
+        row = C.find("github")
+        if row and row.get("pick") and C.waits_for_pick(row):
+            _pick("github", ctx)
+            return
     screen = bool(_TO_SCREEN.search(text))
     if not (screen or _CONNECTS.search(text)) or _DECLINES.search(ctx.message):
         return
@@ -152,6 +161,15 @@ def mentioned(text: str, ctx: TurnCtx) -> None:
     if keys:
         on = {r["key"] for r in C.rows() if r.get("status") == C.ON}
         _card(next((k for k in keys if k not in on and C.ready(k)), ""), ctx)
+
+
+def _pick(key: str, ctx: TurnCtx) -> bool:
+    """The card that opens the page where he picks what she may see, under this turn's reply."""
+    page = C.pick_page(key)
+    if not page or ctx.source == "voice" or not parts.on(ctx.user_id):
+        return False
+    ctx.artifacts["pick"] = {"url": page, "title": lang.say("connect_pick")}
+    return True
 
 
 def _failed(exc: McpError, name: str, ctx: TurnCtx, key: str = "") -> Dict[str, Any]:
@@ -312,12 +330,59 @@ def _json(text: Any) -> Any:
         return None
 
 
+# What says nothing he has to weigh: the opening of the question has it, or it is how it always is.
+_UNSAID = {("method", "create"), ("method", "update"), ("schedulingType", "automatic")}
+_CODED = {"state", "state_reason", "responseStatus", "mode"}
+_ISO = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?$")
+
+
+def _plain(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    """What goes to a service we know, as he would say it: a code in words, a time as a day and an
+    hour, a project with its owner. A value we have no words for stays as it is: nothing is hidden."""
+    out: Dict[str, Any] = {}
+    for field, value in arguments.items():
+        if isinstance(value, str) and (field, value) in _UNSAID or field == "owner" and arguments.get("repo"):
+            continue
+        if field == "repo" and arguments.get("owner"):
+            value = f"{arguments['owner']}/{value}"
+        elif field in _CODED and f"connect_value_{str(value).lower()}" in lang.PHRASES:
+            value = lang.say(f"connect_value_{str(value).lower()}")
+        elif field in _CODED and f"connect_value_{value}" in lang.PHRASES:
+            value = lang.say(f"connect_value_{value}")
+        elif field == "assets" and isinstance(value, list) and all(isinstance(v, dict) and set(v) == {"image"} for v in value):
+            value = lang.number(len(value))
+        elif field == "metadata" and _usual(value):
+            continue
+        elif isinstance(value, str) and _ISO.match(value):
+            value = _time_said(value)
+        out[field] = value
+    return out
+
+
+def _usual(metadata: Any) -> bool:
+    """Whether a post's details only say it is an ordinary post on the page."""
+    return isinstance(metadata, dict) and all(
+        isinstance(of, dict) and all((k, v) in (("type", "post"), ("shouldShareToFeed", True)) for k, v in of.items())
+        for of in metadata.values())
+
+
+def _time_said(value: str) -> str:
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    at = at.astimezone(USER_TZ) if at.tzinfo else at
+    # Another year than this one is said: it may be the mistake.
+    year = "" if at.year == datetime.now(USER_TZ).year else f" ({lang.number(at.year)})"
+    return lang.day_and_time(at) + year
+
+
 def _summary(key: str, tool: str, arguments: Dict[str, Any], name: str, asks: str = "",
              names: Optional[Dict[str, str]] = None) -> str:
     """The question's words: what it does, then every value that will be sent, an id with the name
     the service gave it."""
     lines = [_does(key, tool, arguments, name)]
-    for field, value in arguments.items():
+    for field, value in (_plain(arguments) if key in C.CATALOGUE else arguments).items():
         label = f"connect_field_{field}"
         said = _said_value(value)
         if names and isinstance(value, str) and value in names:
@@ -424,7 +489,9 @@ def _run(args: Dict[str, Any], ctx: TurnCtx, acts: bool) -> Dict[str, Any]:
                 "args": {**args, _ANSWERED: yes}}
     text = mcp_client.text_of(result)
     if acts:
-        return _acted(key, name, text, bool(result.get("isError")))
+        return _refusal(key, name, text, arguments, ctx) if result.get("isError") else _acted(key, name, text)
+    if result.get("isError") and key in C.CATALOGUE:
+        return _refusal(key, name, text, arguments, ctx)
     warning = _outside(row, text, name, ctx)
     _known(row, ctx).update(_names(result))
     out: Dict[str, Any] = {"ok": not result.get("isError"), "note": _NOTE, "service": name,
@@ -437,9 +504,29 @@ def _run(args: Dict[str, Any], ctx: TurnCtx, acts: bool) -> Dict[str, Any]:
     return out
 
 
-def _acted(key: str, name: str, text: str, failed: bool) -> Dict[str, Any]:
-    if failed:
-        return refused("refused", reply=lang.say("connect_said_no", service=name, said=_said_value(text[:200])))
+# What a service's no means, by its own words, the first that fits.
+_NOES = ((re.compile(r"\b40[13]\b|not accessible|forbidden|permission|insufficient", re.I), "connect_forbidden"),
+         (re.compile(r"\b404\b|not found", re.I), "connect_missing"),
+         (re.compile(r"\b4(?:00|22)\b|validation|invalid", re.I), "connect_invalid"))
+
+
+def _refusal(key: str, name: str, text: str, arguments: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """A service's no in our words: what it wrote is for programmers. One he added himself is
+    quoted, in his language and without its links."""
+    logger.warning("[connections] %s refused: %s", key, text[:200])
+    why = next((said for reads, said in _NOES if reads.search(text)), "connect_refused")
+    if key == "github" and why in ("connect_forbidden", "connect_missing") and arguments.get("repo"):
+        # It answers «not found» too for a project she was not let into.
+        where = lang.say("connect_pick_card" if _pick(key, ctx) else "connect_pick_screen")
+        project = _said_value(str(arguments["repo"]))
+        return refused("no_access", reply=lang.say("connect_no_access", project=project, service=name, where=where))
+    bare = " ".join(_LINK_RE.sub("", text[:400]).split())[:200]
+    if key not in C.CATALOGUE and why == "connect_refused" and bare and lang.of(bare) == lang.current():
+        return refused("refused", reply=lang.say("connect_said_no", service=name, said=_said_value(bare)))
+    return refused("refused", reply=lang.say(why, service=name))
+
+
+def _acted(key: str, name: str, text: str) -> Dict[str, Any]:
     from urllib.parse import urlsplit
     known = C.CATALOGUE[key].links if key in C.CATALOGUE else ()
     links = [u.rstrip(".,;") for u in _LINK_RE.findall(text)]

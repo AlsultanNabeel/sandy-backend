@@ -22,7 +22,7 @@ from app.brain import lang
 
 _FILE = Path(__file__).with_name("connections_list.json")
 FOUND_MAX = 6
-_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": ""})
+_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": "", **dict.fromkeys(map(chr, range(0x64B, 0x653)), "")})
 _WORD = re.compile(r"\w+")
 
 
