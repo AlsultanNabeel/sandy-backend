@@ -61,6 +61,27 @@ def test_dialect_and_budget_set_and_read_like_the_app(users):
     assert run(action="set", budget=0)["ok"] and users_store.get_budget("userA") == 0
 
 
+def test_his_currency_set_and_read_from_talk_and_the_app(users, client_for):
+    app = client_for("userA")
+    assert run(action="status")["currency"] == "" == app.get("/api/stats").get_json()["currency"]
+    assert run(action="set", currency="ils")["currency"] == "ILS"
+    assert app.get("/api/stats").get_json()["currency"] == "ILS"
+    assert app.post("/api/currency", json={"currency": "JOD"}).status_code == 200
+    assert run(action="status")["currency"] == "JOD" and users_store.get_currency("userB") == ""
+    for bad in ("shekel", "ils", 5, None):
+        assert app.post("/api/currency", json={"currency": bad}).status_code == 400
+    assert not run(action="set", currency="shekels")["ok"]
+    assert run(action="set", currency="none")["currency"] == ""
+
+
+def test_a_new_currency_leaves_what_is_recorded_as_it_was(users):
+    from app.blocks import entries
+    with active_user_profile_context(A):
+        eid = entries.add("expense", "قهوة", {"amount": 5, "currency": "ILS"})
+        users_store.set_currency("userA", "JOD")
+        assert entries.get(eid)["data"] == {"amount": 5, "currency": "ILS"}
+
+
 def test_which_model_replies_set_and_read_from_talk_and_the_app(users, client_for):
     assert run(action="status")["reply_model"] == "auto"
     assert run(action="set", reply_model="big")["reply_model"] == "big"

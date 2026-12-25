@@ -73,6 +73,8 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/budget": ({"POST"}, APP),
     # consent
     "/api/consent": ({"POST"}, APP),
+    # currency
+    "/api/currency": ({"POST"}, APP),
     # conversations
     "/api/conversations": ({"GET"}, APP),
     "/api/conversations/<cid>": ({"DELETE", "GET", "PATCH"}, APP),

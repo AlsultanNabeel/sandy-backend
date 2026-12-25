@@ -52,6 +52,7 @@ final class LifeStatsStore: ObservableObject {
     private var countedAt = Date.distantPast
     /// Set on the phone and not counted by the server yet.
     @Published private var localBudget: Double?
+    @Published private var localCurrency: String?
     /// The lists Sandy keeps from chat («project:<name>»), read with My Life's numbers.
     @Published private(set) var projects: [String] = []
 
@@ -59,6 +60,7 @@ final class LifeStatsStore: ObservableObject {
         var out = (counted ?? LifeStats(spent: 0, byCategory: [:], budget: 0))
             .including(LogStore.madeSince(countedAt))
         if let localBudget { out.budget = localBudget }
+        if let localCurrency { out.currency = localCurrency }
         return out
     }
 
@@ -67,12 +69,18 @@ final class LifeStatsStore: ObservableObject {
         counted = nil
         countedAt = .distantPast
         localBudget = nil
+        localCurrency = nil
         projects = []
     }
 
     func setBudget(api: APIClient, _ amount: Double) {
         localBudget = amount
         Task { try? await api.setBudget(amount) }
+    }
+
+    func setCurrency(api: APIClient, _ code: String) {
+        localCurrency = code
+        Task { try? await api.setCurrency(code) }
     }
 
     /// Called after an expense is added on the phone: a notification when this month's
@@ -110,6 +118,7 @@ final class LifeStatsStore: ObservableObject {
             countedAt = Date()
             counted = fresh
             localBudget = nil
+            localCurrency = nil
             DiskCache.save(fresh, key: "life.stats", userId: api.currentUserId)
         }
     }

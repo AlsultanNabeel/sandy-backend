@@ -266,6 +266,8 @@ struct ProfileSettingsView: View {
                     divider
                     link("cloud.sun", "weather.title") { WeatherView() }
                     divider
+                    CurrencyRow()
+                    divider
                     link("chart.pie", "usage.title") { UsageView() }
                     divider
                     Button { showPaywall = true } label: { rowLabel("crown", lang.s("paywall.title"),

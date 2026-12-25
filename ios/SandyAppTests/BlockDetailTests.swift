@@ -85,6 +85,32 @@ final class BlockDetailTests: XCTestCase {
         XCTAssertNil(draft.expenseAmount, "only an expense has an amount")
     }
 
+    func testAReceiptsExpenseShowsWhatWasBought() throws {
+        let json = #"""
+        {"id":"1","kind":"expense","text":"Zahran Market","data":{"amount":293.99,"currency":"EGP","discount":5,
+         "lines":[{"name":"Tuna","qty":3,"price":59.25},{"name":"Vinegar","qty":1,"price":4.25},{"name":"Bag"},
+                  {"price":2}]}}
+        """#
+        let entry = try JSONDecoder().decode(LogEntry.self, from: Data(json.utf8))
+        let receipt = try XCTUnwrap(ReceiptDetails(entry))
+        XCTAssertEqual(receipt.lines, [.init(name: "Tuna", quantity: 3, price: 59.25),
+                                       .init(name: "Vinegar", quantity: nil, price: 4.25),
+                                       .init(name: "Bag", quantity: nil, price: nil)])
+        XCTAssertEqual(receipt.discount, 5)
+        XCTAssertNil(receipt.tax)
+        XCTAssertNil(ReceiptDetails(LogEntry(id: "2", kind: "expense", text: "Lunch", at: nil,
+                                             data: ["amount": .number(35)])), "one said in words has none")
+    }
+
+    func testACurrencyChosenByTalkIsAmongTheChoices() {
+        XCTAssertEqual(CurrencyRow.choices(with: ""), CurrencyRow.codes)
+        XCTAssertEqual(CurrencyRow.choices(with: "ILS"), CurrencyRow.codes)
+        XCTAssertEqual(CurrencyRow.choices(with: "MAD").last, "MAD")
+        for code in CurrencyRow.codes {
+            XCTAssertNotEqual(lang.s("settings.currency." + code), "settings.currency." + code)
+        }
+    }
+
     func testAReminderKeepsItsRepeatAndAlarm() {
         let r = ScheduleItem(id: "3", kind: "reminder", text: "Pills", fireAt: "2030-05-01T09:00:00Z",
                              recurrence: "FREQ=DAILY", status: "pending",
