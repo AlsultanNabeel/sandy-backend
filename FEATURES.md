@@ -2,7 +2,7 @@
 
 This is the one file that explains Sandy to someone who has never seen the project. It says
 what she does and how you use her, in plain words. It doesn't go into the code. For how each
-piece is built (the modules, the contracts, the known defects) read
+piece is built (the modules, the contracts) read
 [`ARCHITECTURE_MAP.md`](ARCHITECTURE_MAP.md). Every "In the map: §…" line below points into it.
 
 ---
