@@ -276,7 +276,12 @@ either. A resend never runs its tools a second time
 breaker and the param-quirk adapter, then, when it fails or answers its rate limit, the
 other Azure deployment (`AZURE_OPENAI_CHAT_FALLBACK_DEPLOYMENT`, `openai_client.fallback_fn`,
 its own breaker; none when unset or the same as the first), then OpenAI direct (`OPENAI_MODEL`), then
-`None` and a fixed error sentence. With no Azure configured the primary already is OpenAI direct
+`None` and a fixed error sentence. A stream that hangs or breaks after its first piece is a provider's
+failure too (`openai_client._as_sdk_errors`: the SDK gives httpx's own error there). When the reason
+is a content filter (`model.refused_for`) the step answers with `Reply.refused` instead: the loop asks
+once more without the conversation before the message (`loop._past_a_filter`; a filter reads the whole
+prompt, so one hard line would refuse every message after it), and if that is refused too he gets
+`lang.say("care")` for self-harm (a way to reach someone, nothing else added to it) or `not_taken`. With no Azure configured the primary already is OpenAI direct
 (`openai_client.azure_is_primary`), so there is no second try.
 
 **The Responses API path** (`responses.py`, behind the `responses_api` switch, phase one: the
@@ -2200,7 +2205,7 @@ no second system: the monitor below is built on these.
 
 | Source | What it says | Where |
 |---|---|---|
-| Sentry | every `logger.warning` and above becomes an event (`LoggingIntegration`, `event_level=WARNING`); nothing calls `capture_*` itself. Off without `SENTRY_DSN`. `before_send` strips frame variables, request bodies, cookies, query strings, secret-looking headers, breadcrumb text past its `[tag]`, and `logentry.params` and `formatted` | `integrations/error_tracking.py` |
+| Sentry | every `logger.warning` and above becomes an event (`LoggingIntegration`, `event_level=WARNING`); nothing calls `capture_*` itself. Off without `SENTRY_DSN`. `before_send` strips frame variables, request bodies, cookies, query strings, secret-looking headers, breadcrumb text past its `[tag]`, and `logentry.params` and `formatted`. Not sent: a socket's normal end under gunicorn (flask-sock's StopIteration), the browser library's own lines, and a content filter's refusal, whose text says what a person wrote about. A check that did its work (`honesty`, the call's language, a fill's gate) logs at INFO | `integrations/error_tracking.py` |
 | `/health` | public, no auth: a Mongo ping and, on the worker that leads the schedulers, the age of each tick against `schedule_runner.STALE_AFTER_S` (reminders 120 s, schedules 15 min, tasks 60 min). 503 when either fails. Models, voice, the browser and push are not in it | `api/server.py` `health` |
 | The logs | one format (`bootstrap.configure_logging`), and a record factory (`install_redaction`) that takes out what `utils/redact` knows by its shape: a secret an address carries, an email, a bearer or signed token, a push token, a phone number with its country. Sentry's `before_send` runs the same over an exception's text and a line's format. Heroku keeps them; nothing reads them for the owner | `bootstrap.py`, `utils/redact.py` |
 | Circuit breakers | the chat model and its fallback, Responses, Gemini TTS, Exa, weather: CLOSED, OPEN, HALF_OPEN in memory, a warning on the way to OPEN | `utils/circuit_breaker.py` |
@@ -2595,7 +2600,10 @@ lookup that failed is not «none» (`speaker_id.has_profile`): the gate stays on
 failed makes verification say no. A print that cannot be read (`speaker_id.profile_state` is
 `"unreadable"`) makes `_verify_owner` answer None, «cannot check», as below, and she is told why
 (`_speaker_directive(None, relearn=True)`, `voice_gate_relearn` at a sensitive call): he has to
-teach her his voice again from the app, because such a print never reads again by itself.
+teach her his voice again from the app, because such a print never reads again by itself. While the
+key itself is missing or not a valid Fernet key (`speaker_id.can_save`), learning is refused at its
+start and she does not ask for it: nothing could be kept. A new key is enough to mend it: it opens
+voiceprints alone, and the print learned next replaces the old one.
 `GET /api/voice/enroll` answers `enrolled: false, needs_relearn: true` for it, so the app offers
 «علّميها صوتي» instead of showing her as knowing him (since 20 Dec 2026). When the speaker model is not loaded (a
 failed download is retried after 30 s, doubling to 30 min, `speaker_id._get_extractor`) `_verify_owner` answers None, «cannot check»: no sensitive call runs and nothing private is

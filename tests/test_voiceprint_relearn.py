@@ -41,3 +41,27 @@ def test_a_sensitive_call_with_an_unreadable_voiceprint_says_to_teach_it_again()
     for code in ("ar", "en"):
         with lang.using(code):
             assert lang.say("voice_gate_relearn")
+
+
+def test_with_a_broken_key_she_neither_starts_learning_nor_asks_for_it(monkeypatch, brain_db):  # noqa: F811
+    """25 Dec 2026: the server's key was not a valid one, so his sealed print did not read, she
+    asked him to teach her again, took five clips and only then failed to keep them."""
+    from cryptography.fernet import Fernet
+
+    from app.api.voice_ws import speaker
+
+    def key(value):
+        monkeypatch.setenv("SANDY_BIO_KEY", value)
+        monkeypatch.setattr(sid, "_fernet", None)
+        monkeypatch.setattr(sid, "_fernet_init", False)
+    brain_db[sid._COLLECTION].insert_one({"_id": "u1", "profile": "enc:sealed-by-another-key"})
+    sid._prints.clear()
+
+    key("not a key")
+    assert sid.profile_state("u1") == "unreadable" and sid.has_profile("u1")   # the gate stays on
+    assert not sid.start_enrollment("u1")
+    assert brain_db[sid._ENROLL_COLL].count_documents({}) == 0
+    assert not speaker._print_unreadable("u1")
+
+    key(Fernet.generate_key().decode())   # a good one: teaching her again mends it
+    assert speaker._print_unreadable("u1") and sid.start_enrollment("u1")

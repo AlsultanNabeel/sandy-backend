@@ -124,10 +124,11 @@ def _verify_owner(pcm: bytes, user_id: str = "", every_part: bool = True) -> Opt
 
 
 def _print_unreadable(user_id: str) -> bool:
-    """Whether the owner's voiceprint is on record but can no longer be read (a pool thread:
-    a Mongo read)."""
+    """Whether the owner's voiceprint is on record but can no longer be read, and teaching her
+    again would mend it: with no usable key on the server it would not (a pool thread: a Mongo
+    read)."""
     from app.features import speaker_id
-    return bool(user_id) and speaker_id.profile_state(user_id) == "unreadable"
+    return bool(user_id) and speaker_id.can_save() and speaker_id.profile_state(user_id) == "unreadable"
 
 
 def _speaker_directive(is_owner: Optional[bool], relearn: bool = False) -> str:

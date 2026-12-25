@@ -16,6 +16,7 @@ from app.features import speaker_id
 def db(monkeypatch):
     d = mongomock.MongoClient().db
     appdb.configure(d)
+    monkeypatch.setattr(speaker_id, "can_save", lambda: True)
     built = []
     monkeypatch.setattr(speaker_id, "enroll_speaker",
                         lambda uid, clips: (built.append(len(clips)) or (True, len(clips), "ok")))

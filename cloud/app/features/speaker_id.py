@@ -284,9 +284,11 @@ def _print_row(chat_id) -> Dict[str, Any]:
 
 
 def start_enrollment(chat_id: str) -> bool:
-    """The owner asked (from the app): the robot's next turns teach her their voice."""
+    """The owner asked (from the app): the robot's next turns teach her their voice. False, and
+    nothing is collected, when it could not be kept: with a broken key five clips were taken and
+    only then refused."""
     db = get_db()
-    if db is None or not chat_id:
+    if db is None or not chat_id or not can_save():
         return False
     db[_ENROLL_COLL].replace_one(
         {"_id": str(chat_id)},
@@ -416,9 +418,14 @@ def _get_fernet():
         _fernet = Fernet(key.encode())
         logger.info("[speaker_id] voiceprint encryption enabled")
     except Exception as e:  # noqa: BLE001
-        logger.warning("[speaker_id] SANDY_BIO_KEY غير صالح — التشفير معطّل: %s", e)
+        logger.error("[speaker_id] SANDY_BIO_KEY غير صالح — ما في حفظ ولا قراءة لبصمات الصوت: %s", e)
         _fernet = None
     return _fernet
+
+
+def can_save() -> bool:
+    """Whether a voiceprint can be stored and read: `SANDY_BIO_KEY` is there and is a key."""
+    return _get_fernet() is not None
 
 
 def _encode_profile(profile_bytes: bytes) -> Optional[str]:

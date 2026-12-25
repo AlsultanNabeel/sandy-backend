@@ -59,28 +59,29 @@ def test_photo_bytes_in_gridfs_are_erased():
     appdb.reset()
 
 
-def _enrolling(d):
+def _enrolling(d, monkeypatch):
     from app.features import speaker_id
+    monkeypatch.setattr(speaker_id, "can_save", lambda: True)
 
     assert speaker_id.start_enrollment("u1")
     assert speaker_id.start_enrollment("u2")
     d.sandy_voice_enroll.update_one({"_id": "u1"}, {"$push": {"clips": b"\x01" * 64}})
 
 
-def test_voice_learning_clips_go_with_the_account():
+def test_voice_learning_clips_go_with_the_account(monkeypatch):
     """Raw recordings of the owner's voice, kept while «صوتي» learns, are the most
     personal thing on the server; a deleted account takes them too."""
     d = _db()
-    _enrolling(d)
+    _enrolling(d, monkeypatch)
     assert account_delete.delete_account("u1")["ok"]
     assert d.sandy_voice_enroll.find_one({"_id": "u1"}) is None
     assert d.sandy_voice_enroll.find_one({"_id": "u2"}) is not None
     appdb.reset()
 
 
-def test_voice_learning_clips_go_with_a_reset():
+def test_voice_learning_clips_go_with_a_reset(monkeypatch):
     d = _db()
-    _enrolling(d)
+    _enrolling(d, monkeypatch)
     assert account_delete.wipe_account_data("u1")["ok"]
     assert d.sandy_voice_enroll.find_one({"_id": "u1"}) is None
     appdb.reset()
