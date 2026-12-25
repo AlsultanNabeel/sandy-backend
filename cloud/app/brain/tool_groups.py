@@ -79,10 +79,11 @@ GROUPS: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = {
     "rules": ("قواعده إلها (عرضها، تعديلها، حذفها) وملخصه الأسبوعي؛ قاعدة جديدة rule_save موجودة", (
         "rule_update", "rule_delete", "rule_list", "weekly_summary_set"), (
         "قاعد", "القاعد", "قواعد", "ملخص", "rule", "weekly", "summary")),
-    "photos": ("ألبوم صوره: بحث بالصور وقصصها («شو صار بالرحلة؟»)، حفظ صور بعتها، مجموعات، تعديل؛ مش recall ولا remember للصور", (
+    "photos": ("فاتورة أو وصل بصورة بتتسجّل مصروف؛ وألبوم صوره: بحث بالصور وقصصها («شو صار بالرحلة؟»)، حفظ صور بعتها، مجموعات، تعديل؛ مش recall ولا remember للصور", (
         "photos_find", "photo_keep", "photo_look", "photo_change", "photo_group_save",
-        "photo_group_delete"), (
-        "صور", "الصور", "صورة", "الصورة", "صوره", "ألبوم", "البوم", "photo", "picture", "album")),
+        "photo_group_delete", "receipt_save"), (
+        "صور", "الصور", "صورة", "الصورة", "صوره", "ألبوم", "البوم", "فاتور", "الفاتور",
+        "هالفاتور", "فواتير", "الفواتير", "photo", "picture", "album", "receipt")),
     "radio": ("الراديو: محطة تتشغّل، وقف، صوته، مؤقّته", ("radio_play", "radio_control"), (
         "راديو", "الراديو", "محط", "اذاع", "إذاع", "قرآن", "قران", "اغان", "أغان", "اغني", "أغني",
         "موسيق", "صوت", "الصوت", "radio", "station", "music", "song", "quran", "fm", "volume")),

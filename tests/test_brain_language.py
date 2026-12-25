@@ -287,7 +287,7 @@ _PROMPT_FUNCTIONS = {
                          "_focus_line"},
     "brain/loop.py": {"_resolve_pending", "_rest_note", "_carry_note", "_opened_note", "_user_content"},
     "brain/tools.py": {"_list_enum"},
-    "brain/tools_blocks.py": {"budget_note"},
+    "brain/budget.py": {"note"},
     "features/photo_album.py": {"generate_tags"},
     "features/rules_store.py": {"rules_block"},
     "utils/time_awareness.py": {"ago_ar", "last_contact_line", "now_line",

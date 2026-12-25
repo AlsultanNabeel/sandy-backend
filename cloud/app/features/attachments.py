@@ -1,7 +1,8 @@
 """Chat attachments: photos and documents the user sends, and images Sandy draws.
 
 One doc per attachment in `sandy_attachments`, scoped to its owner:
-{_id, user_id, kind: image|file, name, mime, size, data (bytes), text, source, created_at}.
+{_id, user_id, kind: image|file, name, mime, size, data (bytes), text, source, created_at,
+receipt (what was read of a receipt's photo)}.
 A document's text is pulled out once, at upload, and that text is what Sandy reads;
 an image goes to the model as itself. Bytes stay inline: the limits keep each doc far
 from Mongo's 16 MB cap.
@@ -218,6 +219,13 @@ def get(attachment_id: str) -> Optional[Dict[str, Any]]:
     if coll is None or not attachment_id:
         return None
     return coll.find_one({"_id": attachment_id})
+
+
+def keep_reading(attachment_id: str, reading: Dict[str, Any]) -> None:
+    """What was read of a receipt's photo (`features/receipts`), kept and erased with the photo."""
+    coll = _coll()
+    if coll is not None:
+        coll.update_one({"_id": attachment_id}, {"$set": {"receipt": reading}})
 
 
 def for_message(ids: List[str]) -> List[Dict[str, Any]]:

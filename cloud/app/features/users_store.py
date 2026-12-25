@@ -283,6 +283,20 @@ def set_onboarding(
     return res.matched_count > 0
 
 
+def get_currency(user_id: str) -> str:
+    """The currency he said his spending is counted in (its ISO code); "" when he never did."""
+    return str((get_user(user_id) or {}).get("currency") or "")
+
+
+def set_currency(user_id: str, code: str) -> bool:
+    coll = _coll()
+    if coll is None or not user_id:
+        return False
+    res = coll.update_one({"_id": user_id}, {"$set": {"currency": code}})
+    _bump(user_id)
+    return res.matched_count > 0
+
+
 def get_budget(user_id: str) -> float:
     """The monthly spending limit the user set; 0 when there is none."""
     if _coll() is None or not user_id:

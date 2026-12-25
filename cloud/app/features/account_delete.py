@@ -104,6 +104,7 @@ USER_ROW_FORGOTTEN = frozenset({
     "ui_layout", "ui_layout_history",  # his pages and their undo (`features/screen_layout.py`)
     "layouts",          # the same before 20 Dec 2026, until his first change migrates it
     "notify_email",     # where a task's results are emailed (`notify/mail.py`)
+    "currency",         # what his spending is counted in (`brain/tools_receipts.py`)
     "stopped_at",       # the emergency stop (`features/stop_all.py`)
     "skills_auto",      # a draft skill may turn on by itself (`features/skill_store.py`)
     "reply_on_robot",   # her replies spoken by the robot (`features/robot_voice.py`)

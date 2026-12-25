@@ -21,6 +21,7 @@ from app.brain import tools_focus as FO
 from app.brain import tools_idle as ID
 from app.brain import tools_ir as IR
 from app.brain import tools_notify as NO
+from app.brain import tools_receipts as RC
 from app.brain import tools_robot_events as RV
 from app.brain import tools_robot_update as RU
 from app.brain import tools_settings as ST
@@ -252,7 +253,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "suggestion_accept": L.suggestion_accept,
     "weekly_summary_set": L.weekly_summary_set,
     **TB.HANDLERS, **BD.HANDLERS,
-    **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS, **RA.HANDLERS, **PH.HANDLERS,
+    **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS, **RA.HANDLERS, **PH.HANDLERS, **RC.HANDLERS,
     **FO.HANDLERS,
     **NO.HANDLERS,
     **IR.HANDLERS,
@@ -304,10 +305,11 @@ def _offered_core(user_id: str) -> List[Dict[str, Any]]:
     what happened on his robot (`tools_robot_events`), as the app's page for it is, and his remotes'
     buttons (`tools_ir`) and his devices' names, rooms and deletes (`tools_devices`), as the device
     sheet's are, her dialect and his budget (`tools_settings`), as the app's fields are, and how
-    his screens are arranged (`tools_layout`), as the app's editor is."""
+    his screens are arranged (`tools_layout`), as the app's editor is, and a receipt he sends as a
+    photo (`tools_receipts`), as an expense said in words is."""
     from app.features import scene_store
     # His album (`tools_photos`) whenever the album store is up.
-    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS, *IR.SCHEMAS, *DV.SCHEMAS, *ST.SCHEMAS, *LY.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
+    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS, *IR.SCHEMAS, *DV.SCHEMAS, *ST.SCHEMAS, *LY.SCHEMAS, *RC.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
     if scene_store.offered(user_id):
         return _schemas() + more
     return [d for d in _schemas() if d["name"] not in scene_store.TOOLS] + more

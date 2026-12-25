@@ -107,7 +107,7 @@ _PLAIN = {"list_update": "step_list_update", "list_delete": "step_list_delete",
           "image": "step_image", "work_later": "step_work_later", "day_brief": "step_day_brief",
           "radio_play": "step_radio_play", THINK: "step_think",
           "photos_find": "step_photos_find", "photo_look": "step_photo_look",
-          "photo_keep": "step_photo_keep", "photo_group_save": "step_photo_group_save",
+          "receipt_save": "step_receipt_save", "photo_keep": "step_photo_keep", "photo_group_save": "step_photo_group_save",
           "photo_group_delete": "step_photo_group_delete",
           # His tables, tasks and pages: each its own short line, never «عم اشتغل…».
           "table_create": "step_table_create",
