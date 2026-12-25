@@ -47,3 +47,4 @@ nothing is open. Security details of a hole still open are never written here.
 | App radio | A call that began while a reply was read aloud left the radio at a whisper for good | Bring the radio back up when a call cuts a reply being read |
 | App radio | Stopped while a dead station was being replaced, the next one played anyway | Keep the radio off when he stopped it during a station change |
 | App chat | A refresh took «try again» off a line that did not go, or dropped a line the server never had | Keep what did not go marked through a chat refresh |
+| App tables | A refused change put the whole table back as before it, and a table being read wiped a row just added | Put back only the row the server refused |
