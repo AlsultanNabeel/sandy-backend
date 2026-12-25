@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Any, Dict, Iterator, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -50,17 +50,17 @@ class StreamError(Exception):
         self.code = code
 
 
-def _checked(url: str) -> str:
+def _checked(url: str) -> Tuple[str, List[str]]:
+    """The link as it will be opened, and the addresses it is opened at."""
     from app.features import radio_store
     from app.features.web_page import PageError, _public, check_url
     if not radio_store.allowed_url(url):
         raise StreamError("blocked")
     try:
         url = check_url(url)
-        _public(urlsplit(url).hostname or "")
+        return url, _public(urlsplit(url).hostname or "")
     except PageError as exc:
         raise StreamError("private" if exc.args and exc.args[0] == "private" else "bad_url") from None
-    return url
 
 
 def _kind(resp) -> str:
@@ -85,12 +85,11 @@ def _playlist_link(url: str, body: bytes) -> str:
 def open_stream(url: str, _depth: int = 0):
     """``(response, final url)``: the audio, its body not read yet. StreamError otherwise."""
     for _ in range(MAX_REDIRECTS + 1):
-        url = _checked(url)
+        url, addresses = _checked(url)
         if urlsplit(url).path.lower().endswith(".m3u8"):
             raise StreamError("hls")
         try:
-            resp = requests.get(url, headers=HEADERS, timeout=(CONNECT_S, READ_S),
-                                allow_redirects=False, stream=True)
+            resp = http_read.open_at(url, addresses, headers=HEADERS, timeout=(CONNECT_S, READ_S))
         except requests.RequestException:
             raise StreamError("unreachable") from None
         if resp.is_redirect and resp.headers.get("location"):
