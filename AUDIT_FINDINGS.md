@@ -61,3 +61,4 @@ failing first on GitHub (run 51702379149: these tests failed, the rest passed).
 | Robot uplink | On a slow link the start of the question said with the wake word was dropped first, though it was meant to be held | Fix a slow link cutting the start of the question said with the wake word |
 | Tests | Three sign-in tests asked the real browser service for a page | Keep the sign-in tests off the real browser service |
 | Lists | Saying done again on a done item moved when it was done to now: old shopping came back to the list and into this month | Fix done said twice moving when an item was done |
+| App photos | A deleted photo came back when a list read before the delete landed after it | Fix a deleted photo coming back from an older read |
