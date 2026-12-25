@@ -598,10 +598,16 @@ def _logged_today(rows: int) -> List[str]:
         if not text:
             continue
         row = get_kind(LOG, e.get("kind") or "")
-        amount = (e.get("data") or {}).get("amount")
-        lines.append(f"- {row.ar if row else e.get('kind')}: {text}"
-                     f"{f' ({amount:g})' if isinstance(amount, (int, float)) else ''} #{e['id']}")
+        lines.append(f"- {row.ar if row else e.get('kind')}: {text}{_money(e.get('data') or {})} #{e['id']}")
     return lines
+
+
+def _money(data: Dict[str, Any]) -> str:
+    """« (1200 ILS, paid 20 USD)»; "" for a row with no amount."""
+    said = [f"{label}{data[amount]:g} {data.get(currency) or ''}".strip()
+            for label, amount, currency in (("", "amount", "currency"), ("paid ", "paid", "paid_currency"))
+            if isinstance(data.get(amount), (int, float))]
+    return f" ({', '.join(said)})" if said else ""
 
 
 def _words(message: str) -> List[str]:

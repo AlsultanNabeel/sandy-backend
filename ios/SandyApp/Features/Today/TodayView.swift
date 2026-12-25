@@ -180,7 +180,8 @@ struct TodayView: View {
 
     private var spentToday: Double {
         expenses.entries.reduce(0) { sum, e in
-            guard let at = NotificationManager.parseISO(e.at ?? ""), Calendar.current.isDateInToday(at) else {
+            guard e.isIn(LifeStatsStore.shared.stats.currency),
+                  let at = NotificationManager.parseISO(e.at ?? ""), Calendar.current.isDateInToday(at) else {
                 return sum
             }
             return sum + (e.amount ?? 0)

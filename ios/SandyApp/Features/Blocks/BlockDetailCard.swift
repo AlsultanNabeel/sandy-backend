@@ -3,6 +3,7 @@ import SwiftUI
 struct BlockDetailCard: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var kinds = KindsStore.shared
+    @ObservedObject private var life = LifeStatsStore.shared
     let subject: BlockSubject
     /// The list or screen it belongs to, said at the top.
     let title: String
@@ -174,14 +175,43 @@ struct BlockDetailCard: View {
 
     private var expenseFields: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            TextField(lang.s("blocks.amount"), text: $draft.amount)
-                .keyboardType(.decimalPad)
-                .scaledFont(22, weight: .semibold, design: .rounded)
-                .monospacedDigit()
-                .padding(Theme.Spacing.sm)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Colors.surface))
+            HStack(spacing: Theme.Spacing.sm) {
+                TextField(lang.s("blocks.amount"), text: $draft.amount)
+                    .keyboardType(.decimalPad)
+                    .scaledFont(22, weight: .semibold, design: .rounded)
+                    .monospacedDigit()
+                if isNew { currencyMenu }
+            }
+            .padding(Theme.Spacing.sm)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Colors.surface))
+            if let line = currencyLine { footnote(line, symbol: "banknote") }
             CategoryPicker(selection: $draft.category)
         }
+    }
+
+    private var currencyMenu: some View {
+        let mine = life.stats.currency ?? ""
+        let chosen = draft.currency ?? mine
+        return Picker(lang.s("blocks.currency"), selection: Binding(
+            get: { chosen }, set: { draft.currency = $0.isEmpty ? nil : $0 })) {
+            if chosen.isEmpty { Text(lang.s("blocks.currency")).tag("") }
+            ForEach(CurrencyRow.choices(with: chosen), id: \.self) { Text(CurrencyRow.name($0)).tag($0) }
+        }
+        .labelsHidden()
+        .tint(Theme.Colors.accent)
+    }
+
+    /// Under the amount: what he paid in another currency, or what the one he picks will do.
+    private var currencyLine: String? {
+        if case .entry(let entry) = subject, !isNew {
+            guard let paid = entry.paid else { return nil }
+            return String(format: lang.s(entry.amount == nil ? "blocks.paidWaits" : "blocks.paid"),
+                          CurrencyRow.said(paid.amount, paid.currency))
+        }
+        guard let mine = life.stats.currency else { return nil }
+        if mine.isEmpty { return lang.s("blocks.currencyFirst") }
+        guard let other = draft.currency, other != mine else { return nil }
+        return String(format: lang.s("blocks.currencyOther"), CurrencyRow.name(mine))
     }
 
     // MARK: Time
@@ -370,7 +400,7 @@ struct BlockDetailCard: View {
             Spacer(minLength: 0)
             Button {
                 if isNew {
-                    guard !draft.trimmed.isEmpty else { return }
+                    guard canAdd else { return }
                     Haptics.play(.success)
                     save(draft)
                     lastSaved = draft
@@ -385,11 +415,13 @@ struct BlockDetailCard: View {
                     .background(Capsule().fill(Theme.Colors.accent))
             }
             .buttonStyle(PressScale())
-            .disabled(draft.trimmed.isEmpty)
-            .opacity(draft.trimmed.isEmpty ? 0.5 : 1)
+            .disabled(!canAdd)
+            .opacity(canAdd ? 1 : 0.5)
         }
         .padding(.top, Theme.Spacing.xs)
     }
+
+    private var canAdd: Bool { !draft.trimmed.isEmpty && !(isNew && draft.needsCurrency) }
 
     private func chip(_ text: String, symbol: String?, on: Bool, _ tap: @escaping () -> Void) -> some View {
         Button {

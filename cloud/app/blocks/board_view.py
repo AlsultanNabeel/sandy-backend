@@ -165,13 +165,16 @@ def _task_data(p: Mapping[str, Any]) -> Dict[str, Any]:
 def _spending_data(p: Mapping[str, Any]) -> Dict[str, Any]:
     from app.blocks import entries
     from app.brain import when as W
+    from app.features import users_store
     from app.utils.time import USER_TZ
+    from app.utils.user_profiles import current_user_id
     src = p["source"]
+    mine = users_store.get_currency(current_user_id() or "")
     since, until = W.period_range(src.get("period") or "month")
     total, by = 0.0, {}
     for e in entries.each_in_range("expense", since=since, until=until):
         amount = (e.get("data") or {}).get("amount")
-        if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not entries.in_currency(e["data"], mine):
             continue
         total += amount
         if src.get("by") == "day":

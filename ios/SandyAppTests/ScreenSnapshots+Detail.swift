@@ -32,6 +32,17 @@ extension ScreenSnapshots {
                 BlockDetailCard(subject: .entry(spent), title: ar ? "مصروف" : "Expense",
                                 save: { _ in }, delete: {}, dismiss: close)
             }))
+            let abroad = LogEntry(id: "e3", kind: "expense", text: ar ? "تكسي" : "Taxi", at: made,
+                                  data: ["amount": .number(72), "currency": .string("ILS"), "paid": .number(20),
+                                         "paid_currency": .string("USD"), "rate": .number(3.6)], source: "chat")
+            try await snap("detail-expense-abroad", lang, BubbleHost(close: {}, content: { close in
+                BlockDetailCard(subject: .entry(abroad), title: ar ? "مصروف" : "Expense",
+                                save: { _ in }, delete: {}, dismiss: close)
+            }))
+            try await snap("add-expense", lang, BlockAddSheet {
+                BlockDetailCard(subject: .entry(LogEntry.blank(kind: "expense")), title: ar ? "مصروف" : "Expense",
+                                isNew: true, save: { _ in }, dismiss: {})
+            })
             let bought: [JSONValue] = [
                 .object(["name": .string(ar ? "تونة قطع" : "Tuna chunks"), "qty": .number(3), "price": .number(59.25)]),
                 .object(["name": .string(ar ? "خل" : "Vinegar"), "qty": .number(1), "price": .number(4.25)]),

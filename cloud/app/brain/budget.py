@@ -14,7 +14,7 @@ def spending_of(user_id: str) -> Optional[Tuple[float, float]]:
     from app.features import users_store
 
     budget = users_store.get_budget(user_id)
-    return (entries.stats()["spent"], budget) if budget else None
+    return (entries.stats(currency=users_store.get_currency(user_id))["spent"], budget) if budget else None
 
 
 def note(user_id: str, spending: Optional[Tuple[float, float]] = None) -> str:

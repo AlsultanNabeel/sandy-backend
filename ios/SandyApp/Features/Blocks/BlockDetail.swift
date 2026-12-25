@@ -25,6 +25,8 @@ struct BlockDraft: Equatable {
     var notes = ""
     var alarm = ReminderAlarm()
     var amount = ""
+    /// What a new expense is paid in; nil is his own.
+    var currency: String?
     var category = ""
     var kind = "note"
 
@@ -32,6 +34,16 @@ struct BlockDraft: Equatable {
 
     /// A log row's amount, only for an expense; digits in either script (`Digits`).
     var expenseAmount: Double? { kind == "expense" ? Digits.number(amount) : nil }
+    @MainActor var expenseCurrency: String? {
+        guard kind == "expense" else { return nil }
+        let mine = LifeStatsStore.shared.stats.currency ?? ""
+        return currency ?? (mine.isEmpty ? nil : mine)
+    }
+    /// An amount with no currency is not saved: he has not chosen his own, nor one here. With his
+    /// own not read from the server yet, the server is the one to say.
+    @MainActor var needsCurrency: Bool {
+        expenseAmount != nil && currency == nil && LifeStatsStore.shared.stats.currency?.isEmpty == true
+    }
     /// "" is automatic: the server picks it from the words.
     var expenseCategory: String? { kind == "expense" && !category.isEmpty ? category : nil }
 

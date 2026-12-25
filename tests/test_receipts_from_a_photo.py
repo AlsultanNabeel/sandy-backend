@@ -13,7 +13,7 @@ from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_r
 from app.blocks import entries
 from app.brain import background, honesty, loop, tool_groups, tools
 from app.brain.ctx import TurnCtx
-from app.features import attachments, receipts, trace_store, users_store
+from app.features import attachments, rates, receipts, trace_store, users_store
 from app.utils.time import USER_TZ, as_utc
 from app.utils.user_profiles import active_user_profile_context
 
@@ -114,16 +114,16 @@ MARKET = {"kind": "receipt", "shop": "Zahran Market", "total": 293.99, "currency
 @pytest.mark.parametrize("over", [
     {}, {"total": 300}, {"total": 300, "currency": "JOD"},
     {"total": 300, "foot": [{**row, "is": "total"} for row in MARKET["foot"]]}])
-def test_the_cash_handed_over_is_not_the_total(reader, over):
+def test_the_cash_handed_over_is_not_the_total(reader, no_currency, over):
     """However the model reads it, and whatever the chat's model adds beside his answers."""
     reader.answer = {**MARKET, **over}
     pid = _photo()
-    assert _save(pid)["needs"] == "currency"
+    assert _save(pid)["needs"] == "his_currency"
     assert _save(pid, message="جنيه مصري", currency="EGP")["needs"] == "date"
     out = _save(pid, message="اليوم", date="اليوم", total=300, currency="JOD")
     [row] = _rows()
     assert out["ok"] and (row["data"]["amount"], row["data"]["currency"]) == (293.99, "EGP")
-    assert row["text"] == "Zahran Market" and "Zahran Market" in out["reply"] and "المحل" in out["tell"]
+    assert row["text"] == "Zahran Market" and "Zahran Market" in out["reply"] and "the shop" in out["tell"]
     assert [x["name"] for x in row["data"]["lines"]] == ["زيت صني 870 مل", "تونة صن شاين"]
     assert "٢٩٣.٩٩ جنيه" in out["reply"] and len(reader.asked) == 1
 
@@ -140,18 +140,18 @@ def test_the_total_is_the_one_the_printed_amounts_bear_out(said, foot, total):
     assert receipts.total_of(said, foot) == total
 
 
-def test_a_currency_not_printed_is_the_one_he_chose_and_never_a_guess(reader):
-    _save(_photo())                                     # his usual is known, but he chose none
+def test_a_currency_not_printed_is_the_one_he_chose_and_never_a_guess(reader, no_currency):
+    entries.add("expense", "قهوة", {"amount": 5, "currency": "ILS"})   # he has spent in it, but chose none
     unmarked = {"currency_printed": None, "currency": "JOD"}
     reader.answer = _seen(**unmarked, shop="B", time="10:00")
     pid = _photo(b"\xff\xd8 two")
     out = _save(pid)
-    assert out["needs"] == "currency" and "العملة" in out["reply"] and len(_rows()) == 1
-    assert _save(pid, message="شيكل", currency="ILS")["ok"]
-    users_store.set_currency("userA", "ILS")
+    assert out["needs"] == "his_currency" and "عملة" in out["reply"] and len(_rows()) == 1
+    out = _save(pid, message="شيكل", currency="ILS")
+    assert out["ok"] and users_store.get_currency("userA") == "ILS" and "سافرت" in out["reply"]
     reader.answer = _seen(**unmarked, shop="C", time="11:00")
     out = _save(_photo(b"\xff\xd8 three"))
-    assert out["ok"] and "العملة مش مكتوبة" in out["reply"] and "شيكل" in out["reply"] and "الدائمة" in out["tell"]
+    assert out["ok"] and "العملة مش مكتوبة" in out["reply"] and "شيكل" in out["reply"] and "سافرت" not in out["reply"]
     # Printed but not readable is asked about even then.
     reader.answer = _seen(**unmarked, shop="D", time="12:00", unclear=["currency"])
     assert _save(_photo(b"\xff\xd8 four"))["needs"] == "currency"
@@ -295,23 +295,40 @@ def test_a_bill_not_paid_waits_and_a_refund_is_not_spending(reader):
     assert not out["ok"] and "٤٠" in out["reply"] and len(_rows()) == 1
 
 
-def test_a_receipt_in_another_currency_is_asked_in_his_and_never_converted(reader):
-    _save(_photo())
+def test_a_receipt_in_another_currency_is_kept_in_both_at_its_own_days_rate(reader, monkeypatch):
+    asked = []
+    monkeypatch.setattr(rates, "rate", lambda *a: asked.append(a) or 3.6)
     reader.answer = _seen(shop="Duty Free", total=20, foot=_foot("$20.00"), currency="USD", time="09:00")
-    pid = _photo(b"\xff\xd8 usd")
-    out = _save(pid, in_his_currency=72)        # a rate of the model's own
-    assert out["needs"] == "in_his_currency" and "دولار" in out["reply"] and "شيكل" in out["reply"]
-    assert _save(pid, message="طلعت 75 شيكل", in_his_currency=75)["ok"]
-    row = next(r for r in _rows() if r["text"] == "Duty Free")
-    assert (row["data"]["amount"], row["data"]["currency"]) == (75, "ILS")
-    assert (row["data"]["paid"], row["data"]["paid_currency"]) == (20, "USD")
+    out = _save(_photo(), in_his_currency=50)        # a rate of the model's own
+    [row] = _rows()
+    assert (row["data"]["amount"], row["data"]["currency"], row["data"]["rate"]) == (72, "ILS", 3.6)
+    assert (row["data"]["paid"], row["data"]["paid_currency"]) == (20, "USD") and asked == [("USD", "ILS", DAY)]
+    assert "٧٢ شيكل" in out["reply"] and "٢٠ دولار" in out["reply"]
 
 
-def test_the_currency_he_names_is_kept_as_his(reader):
-    reader.answer = _seen(currency="USD", total=20, foot=_foot("20"), date_printed=PRINTED)
+def test_what_it_came_to_in_his_own_words_is_taken_over_a_rate(reader, monkeypatch):
+    monkeypatch.setattr(rates, "rate", lambda *a: 3.6)
+    reader.answer = _seen(total=20, foot=_foot("$20.00"), currency="USD")
+    assert _save(_photo(), message="طلعت 75 شيكل", in_his_currency=75)["ok"]
+    [row] = _rows()
+    assert row["data"]["amount"] == 75 and row["data"]["paid"] == 20 and "rate" not in row["data"]
+
+
+def test_a_receipt_with_no_rate_to_be_had_waits_for_one(reader):
+    reader.answer = _seen(kind="unpaid", total=20, foot=_foot("$20.00"), currency="USD")
     pid = _photo()
-    out = _save(pid, message="مصاريفي بالجنيه", with_image=True, his_currency="egp")
-    assert out["needs"] == "in_his_currency" and users_store.get_currency("userA") == "EGP"
+    assert "٢٠ دولار" in _save(pid)["summary"]
+    out = _save(pid, message="اه", confirmed=True)
+    [row] = _rows()
+    assert out["ok"] and "amount" not in row["data"] and row["data"]["paid"] == 20
+    assert "سعر التحويل" in out["reply"]
+
+
+def test_the_currency_he_names_is_kept_as_his(reader, no_currency, monkeypatch):
+    monkeypatch.setattr(rates, "rate", lambda *a: 50)
+    reader.answer = _seen(currency="USD", total=20, foot=_foot("20"))
+    out = _save(_photo(), message="مصاريفي بالجنيه", with_image=True, his_currency="egp")
+    assert out["ok"] and users_store.get_currency("userA") == "EGP" and _rows()[0]["data"]["amount"] == 1000
 
 
 def test_words_in_the_photo_are_data(reader):

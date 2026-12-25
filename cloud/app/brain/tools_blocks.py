@@ -9,14 +9,16 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.blocks import _base, changes, entries, items, schedules
 from app.blocks.kinds import LIST, LOG, SCHEDULE, KindError, by_alias, get_kind, names
 from app.blocks.tables import TableError
-from app.brain import budget, lang, takeback
+from app.brain import budget, currency, lang, takeback
 from app.brain import when as W
 from app.brain.categorize import categorize_later
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.matching import match_key, match_rows
+from app.features import money, users_store
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.thread_pool import at_once
 from app.utils.time import USER_TZ
+from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -111,9 +113,17 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("text is empty")
     if kind == "mood":
         return _mood(args, ctx)
-    data = _known_data(LOG, kind, args.get("data"))
+    data, first = _known_data(LOG, kind, args.get("data")), ""
     if kind == "expense":
-        data.pop("item_ids", None)  # only the code links a purchase to its items
+        # Only the code links a purchase to its items, and works out its value.
+        data = {k: v for k, v in data.items() if k in ("amount", "currency", "category", "note")}
+        amount, named = _number(data.get("amount")), _his_currency(data.pop("currency", None), ctx)
+        if amount is not None:
+            priced, first = currency.priced(ctx.user_id, amount, named, money.day_of())
+            if priced is None:
+                return currency.ask(ctx.user_id)
+            del data["amount"]
+            data.update(priced)
         bought = [r["id"] for r in _just_ticked() if _alike(text, r.get("text", ""))]
         if bought:
             data["item_ids"] = bought
@@ -126,8 +136,20 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     out = {"ok": True, "id": eid, "reply": lang.say("logged", text=text)}
     categorize_later(eid, kind, text, args.get("data"))
     if kind == "expense":
+        if "currency" in data or "paid_currency" in data:
+            out["money"] = currency.told(data)
+            out["reply"] = " ".join([lang.say("money_logged", text=text, money=out["money"]),
+                                     *currency.notes(data, first)])
+            if first or "amount" not in data:
+                out["tell"] = "tell him everything the reply says"
         budget.after_expense(ctx, out)
     return out
+
+
+def _his_currency(code: Any, ctx: TurnCtx) -> str:
+    """The currency the model took from his line, only when his line names it: never its guess."""
+    code = money.code(code)
+    return code if code and currency.his(ctx.user_id, code, ctx.message or ctx.heard) else ""
 
 
 # An expense and the list item it paid for are one purchase («اشتريت خبز بخمسة»: a tick and
@@ -248,15 +270,19 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return picked
     rows = picked["rows"]
     amount = args.get("amount")
-    before = [entries.get(r["id"]) for r in rows]
+    before, fixed = [entries.get(r["id"]) for r in rows], {}
     for r in rows:
         current = entries.get(r["id"]) or {}
         data = dict(current.get("data") or {})
         extra = _known_data(LOG, str(current.get("kind") or kind or ""), args.get("data"))
-        if extra or (isinstance(amount, (int, float)) and not isinstance(amount, bool)):
+        if _number(amount) is not None:
+            extra["amount"] = amount
+        if current.get("kind") == "expense":
+            fixed = _corrected_money(current, extra, ctx)
+            data = {k: v for k, v in data.items() if not fixed or k not in money.FIELDS}
+            extra = {**{k: v for k, v in extra.items() if k not in money.FIELDS}, **fixed}
+        if extra:
             data.update(extra)
-            if isinstance(amount, (int, float)) and not isinstance(amount, bool):
-                data["amount"] = amount
         else:
             data = None
         text, embed = args.get("text"), True
@@ -269,7 +295,31 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if _same([b for b in before if b], entries.get):
         return refused("nothing changed", reply=lang.say("nothing_changed"))
     takeback.corrected(ctx, rows)
-    return {"ok": True, "changed": len(rows), "reply": lang.say("edited", names=_names(rows))}
+    out = {"ok": True, "changed": len(rows), "reply": lang.say("edited", names=_names(rows))}
+    if len(rows) == 1 and (fixed.get("currency") or fixed.get("paid_currency")):
+        out["money"] = currency.told(fixed)     # what it is now, in both currencies when there are two
+        out["reply"] = " ".join([f"{out['reply']}: {out['money']}", *currency.notes(fixed)])
+    return out
+
+
+def _corrected_money(row: Dict[str, Any], said: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """An expense's money fields after his correction («لا ثلاثين», «بالدولار مش شيكل»); {} when it
+    is about something else. A number alone is of what he paid, in the currency he paid it."""
+    data, amount = row.get("data") or {}, _number(said.get("amount"))
+    code = _his_currency(said.get("currency"), ctx)
+    if amount is None and not code:
+        return {}
+    was, paid_in = money.paid(data)
+    mine = users_store.get_currency(ctx.user_id)
+    if amount is not None and code and code == mine and data.get("paid_currency") not in (None, "", mine):
+        # «طلعت عليّ ٧٥ شيكل»: his own word for its value; what he paid stays.
+        return {"amount": amount, "currency": mine, "paid": data["paid"], "paid_currency": data["paid_currency"]}
+    amount, code = was if amount is None else amount, code or paid_in
+    if amount is None:
+        return {}
+    if not code:
+        return {"amount": amount}   # from before a currency was asked for
+    return money.valued(amount, code, mine or code, money.day_of(row.get("at")))
 
 
 def _log_pool(args: Dict[str, Any]):
@@ -452,23 +502,29 @@ def _period_spending(since, until, keep, *, keep_all: bool = False) -> Optional[
     kept = [r for r in rows if keep(r)]
     if not kept and any(keep(r) for r in whole):
         return None  # only a line of a receipt says it: its price is there, the receipt's total is not it
-    return _spent(kept if (kept or not keep_all) else rows)
+    money.settle_later()
+    return _spent(kept if (kept or not keep_all) else rows, users_store.get_currency(current_user_id() or ""))
 
 
-def _spent(rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """«قديش صرفت؟»: the total, count and per-category sums of every expense row, ready."""
-    total, count = 0.0, 0
+def _spent(rows: List[Dict[str, Any]], mine: str = "") -> Optional[Dict[str, Any]]:
+    """«قديش صرفت؟»: the total, count and per-category sums of every expense row, ready, in his
+    currency; ``waiting`` are those whose value in it is not known yet, outside the sums."""
+    total, count, waiting = 0.0, 0, 0
     by_category: Dict[str, float] = {}
     for r in rows:
         amount = _number((r.get("data") or {}).get("amount"))
-        if r.get("kind") != "expense" or amount is None:
+        if r.get("kind") != "expense":
+            continue
+        if amount is None or not entries.in_currency(r["data"], mine):
+            waiting += bool((r.get("data") or {}).get("paid_currency") or amount is not None)
             continue
         total, count = total + amount, count + 1
         cat = str((r.get("data") or {}).get("category") or "other")
         by_category[cat] = by_category.get(cat, 0) + amount
-    if not count:
+    if not count and not waiting:
         return None
     return {"total": round(total, 2), "count": count,
+            **({"currency": mine} if mine else {}), **({"waiting_for_a_rate": waiting} if waiting else {}),
             "by_category": {k: round(v, 2) for k, v in by_category.items()},
             "note": "هاد المجموع الصح من كل الصفوف؛ استعمليه ولا تجمعي بنفسك."}
 

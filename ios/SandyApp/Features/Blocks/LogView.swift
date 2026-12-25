@@ -138,8 +138,8 @@ struct LogView: View {
                                 isNew: true, logKinds: kinds.logKinds,
                                 save: { new in
                                     Task { _ = await store.add(api: state.api, kind: new.kind, text: new.trimmed,
-                                                               amount: new.expenseAmount, category: new.expenseCategory,
-                                                               at: new.time) }
+                                                               amount: new.expenseAmount, currency: new.expenseCurrency,
+                                                               category: new.expenseCategory, at: new.time) }
                                 }, dismiss: { adding = false })
             }
             .environmentObject(lang)
@@ -226,6 +226,15 @@ struct LogView: View {
         }
     }
 
+    /// The amount; with its currency's name when that is not his own, or its value is not known yet.
+    private func money(_ entry: LogEntry) -> String? {
+        if let amount = entry.amount {
+            guard let code = entry.currency, !entry.isIn(lifeStats.stats.currency) else { return AppLocale.number(amount) }
+            return CurrencyRow.said(amount, code)
+        }
+        return entry.paid.map { CurrencyRow.said($0.amount, $0.currency) }
+    }
+
     private func row(_ entry: LogEntry) -> some View {
         let k = kinds.kind(entry.kind, .log)
         return HStack(alignment: .top, spacing: Theme.Spacing.md) {
@@ -244,8 +253,8 @@ struct LogView: View {
                 .foregroundColor(Theme.Colors.secondaryText)
             }
             Spacer(minLength: 0)
-            if let amount = entry.amount {
-                Text(amount.formatted(.number.precision(.fractionLength(0...2)).locale(AppLocale.current)))
+            if let money = money(entry) {
+                Text(money)
                     .font(Theme.Typography.headline)
                     .foregroundColor(Theme.Colors.success)
             }
@@ -254,7 +263,7 @@ struct LogView: View {
         .onTapGesture { editing = entry }
         .blockCard()
         .rowAccessibility(label: [k?.label(lang.lang) ?? "", entry.text,
-                                  entry.amount.map { AppLocale.number($0) } ?? "",
+                                  money(entry) ?? "",
                                   BlockDate.text(entry.at) ?? ""]
                                     .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
                           hint: lang.s("a11y.rowHint"), open: { editing = entry },

@@ -82,7 +82,7 @@ struct LifeStats: Codable, Hashable {
         var out = self
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = calendar.timeZone
-        for e in added where e.kind == "expense" {
+        for e in added where e.kind == "expense" && e.isIn(currency) {
             guard let at = NotificationManager.parseISO(e.at ?? ""),
                   cal.isDate(at, equalTo: now, toGranularity: .month) else { continue }
             out.spent += e.amount ?? 0
@@ -117,6 +117,27 @@ struct LogEntry: Codable, Identifiable, Hashable {
     var source: String?
 
     var amount: Double? { data?["amount"]?.number }
+
+    /// The currency its amount is in; nil for one from before it was asked for.
+    var currency: String? { code("currency") }
+
+    /// What he handed over in another currency; its `amount` is that in his own, and is missing
+    /// while the day's rate has not come.
+    var paid: (amount: Double, currency: String)? {
+        guard let amount = data?["paid"]?.number, let code = code("paid_currency") else { return nil }
+        return (amount, code)
+    }
+
+    /// Whether its amount can be added to spending counted in `mine`.
+    func isIn(_ mine: String?) -> Bool {
+        guard let mine, !mine.isEmpty, let currency else { return true }
+        return currency == mine
+    }
+
+    private func code(_ key: String) -> String? {
+        if case .string(let code)? = data?[key], !code.isEmpty { return code }
+        return nil
+    }
 
     /// Expenses: food | transport | shopping | bills | fun | health | other.
     var category: String {

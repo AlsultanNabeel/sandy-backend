@@ -81,7 +81,8 @@ def _list_enum(labels: bool = False) -> Dict[str, Any]:
 # mood, a habit's days or a task's repeat would never reach the tool.
 _N = {"type": "number"}
 LOG_DATA = {"type": "object", "description": "حقول إضافية حسب النوع (اختياري)", "properties": {
-    "amount": {**_N, "description": "مبلغ المصروف"},
+    "amount": {**_N, "description": "مبلغ المصروف زي ما حكاه، بلا تحويل"},
+    "currency": {**_S, "description": "عملة المصروف ISO بس لو حكاها (شيكل ILS، جنيه EGP، دينار JOD، دولار USD...)؛ ما تخمّنيها ولا تحوّلي"},
     "category": {**_S, "description": "تصنيف المصروف: food transport shopping bills fun health other"},
     "mood": {**_S, "description": "للمزاج: stressed frustrated sad angry happy excited"},
     "book": _S, "pages": _I}}

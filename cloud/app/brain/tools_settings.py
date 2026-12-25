@@ -14,9 +14,10 @@ from typing import Any, Dict, List
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
+from app.brain.currency import name as currency_name
 from app.brain.persona import DIALECT_PRESETS, dialect_line
 from app.brain.reply_length import rule as length_rule
-from app.features import robot_voice, users_store
+from app.features import money, robot_voice, users_store
 
 ACTIONS = ("status", "set")
 
@@ -33,7 +34,7 @@ SCHEMAS: List[Dict[str, Any]] = [
          "action": {"type": "string", "enum": list(ACTIONS)},
          "dialect": {"type": "string", "enum": sorted(DIALECT_PRESETS)},
          "budget": {"type": "number", "description": "حد المصروف بالشهر، 0 بيشيله"},
-         "currency": {"type": "string", "description": "ISO (ILS, JOD, USD...)؛ none بتشيلها. المصاريف القديمة ما بتتغيّر"},
+         "currency": {"type": "string", "description": "ISO (ILS, JOD, USD...)؛ none بتشيلها. اللي اندفع بيضل زي ما هو وقيمته بتنحسب بالجديدة"},
          "reply_model": {"type": "string", "enum": list(users_store.REPLY_MODELS),
                          "description": "auto: الخفيف للحكي والكبير للأدوات؛ big: الكبير دايماً"},
          "reply_length": {"type": "string", "enum": list(users_store.REPLY_LENGTHS)},
@@ -86,11 +87,17 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("not_saved", reply=lang.say("ir_not_saved"))
     if budget is not None and not users_store.set_budget(uid, float(budget)):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
-    if currency is not None and not users_store.set_currency(uid, currency):
+    had = users_store.get_currency(uid)
+    if currency is not None and not money.choose(uid, currency):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
     if on_robot is not None and not robot_voice.set_wanted(uid, on_robot):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
     out = {"ok": True, **_status(uid)}
+    if currency and currency != had:
+        limit = users_store.get_budget(uid)
+        out["reply"] = lang.say("money_changed" if had else "money_kept", currency=currency_name(currency))
+        if had and limit:
+            out["reply"] += " " + lang.say("money_check_budget", amount=lang.number(f"{limit:g}"))
     # This turn's prompt, and a whole call's, was built before the change: from now on, this.
     changed = [*([dialect_line(uid)] if dialect else []), *([length_rule(uid)] if reply_length else [])]
     if changed:

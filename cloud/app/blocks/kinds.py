@@ -48,14 +48,15 @@ KINDS: Tuple[Kind, ...] = (
         "pages": _I, "paused_total_sec": _I, "state": _S, "ended_at": _T},
         ("قراءه", "قريت", "قرات")),
     # category: food | transport | shopping | bills | fun | health | other
+    # currency is the amount's, his own; paid, paid_currency and rate what he paid in another and its
+    # worth that day (`features/money`).
     # item_ids: the list items this purchase ticked (`tools_blocks._bought`), reopened with it.
-    # From a receipt (`brain/tools_receipts`): currency is the amount's; paid and paid_currency what
-    # was printed when he paid in another; lines [{name, qty, unit, price}],
+    # From a receipt (`brain/tools_receipts`): lines [{name, qty, unit, price}],
     # a name that could not be read empty; lines_rest what of the total they do not show; receipt the
     # marks that tell it again.
     Kind("expense", LOG, "مصروف", "Expense", "creditcard", {
         "amount": _F, "category": _S, "note": _S, "item_ids": _L,
-        "currency": _S, "paid": _F, "paid_currency": _S, "lines": _L, "lines_rest": _F, "tax": _F, "discount": _F,
+        "currency": _S, "paid": _F, "paid_currency": _S, "rate": _F, "lines": _L, "lines_rest": _F, "tax": _F, "discount": _F,
         "receipt": _L},
         ("مصروف", "مصاريف", "مصروفات", "صرفت", "صرفيات", "دفعت")),
     Kind("habit", LOG, "عادة", "Habit check-in", "checkmark.circle", {

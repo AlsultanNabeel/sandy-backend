@@ -106,7 +106,7 @@ def test_remember_writes_an_entry(tenant_a):
     out = _run("remember", kind="expense", text="قهوة", data={"amount": 3.5})
     assert out["ok"]
     row = entries.get(out["id"])
-    assert row["kind"] == "expense" and row["data"] == {"amount": 3.5}
+    assert row["kind"] == "expense" and row["data"] == {"amount": 3.5, "currency": "ILS"}
     assert row["source"] == "chat"
     assert tenant_a.categorized == [(out["id"], "expense", "قهوة", {"amount": 3.5})]
 

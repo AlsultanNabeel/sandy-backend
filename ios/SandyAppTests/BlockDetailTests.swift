@@ -108,6 +108,26 @@ final class BlockDetailTests: XCTestCase {
                                              data: ["amount": .number(35)])), "one said in words has none")
     }
 
+    @MainActor
+    func testAnExpenseIsNotAddedBeforeHisCurrencyIsKnown() {
+        let life = LifeStatsStore.shared
+        defer { life.reset() }
+        var draft = BlockDraft(.entry(LogEntry.blank(kind: "expense")))
+        draft.amount = "20"
+        life.reset()
+        XCTAssertFalse(draft.needsCurrency, "not read yet: the server says")
+        life.noteCurrency("")
+        XCTAssertTrue(draft.needsCurrency)
+        draft.currency = "USD"
+        XCTAssertFalse(draft.needsCurrency)
+        life.firstCurrency("USD")
+        XCTAssertEqual(life.stats.currency, "USD")
+        draft.currency = nil
+        XCTAssertEqual(draft.expenseCurrency, "USD")
+        life.firstCurrency("ILS")
+        XCTAssertEqual(life.stats.currency, "USD", "only the first one he names")
+    }
+
     func testACurrencyChosenByTalkIsAmongTheChoices() {
         XCTAssertEqual(CurrencyRow.choices(with: ""), CurrencyRow.codes)
         XCTAssertEqual(CurrencyRow.choices(with: "ILS"), CurrencyRow.codes)

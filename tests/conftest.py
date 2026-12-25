@@ -93,6 +93,33 @@ def _a_token_has_an_account(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _a_currency_is_chosen(request, monkeypatch):
+    """No expense is saved before he chose a currency (`features/money`): a test is about someone
+    who chose the shekel, unless it asks for `no_currency`. Rates come from no real service."""
+    from app.features import rates, users_store
+
+    monkeypatch.setattr(rates.http_read, "call", _no_rates(rates.http_read.call))
+    monkeypatch.setattr(rates, "_known", {})
+    if "no_currency" not in request.fixturenames:
+        real = users_store.get_currency
+        monkeypatch.setattr(users_store, "get_currency", lambda user_id: real(user_id) or "ILS")
+
+
+@pytest.fixture
+def no_currency():
+    """He has not chosen a currency yet."""
+
+
+def _no_rates(real):
+    def call(method, url, **kw):
+        if "frankfurter" in url:
+            import requests
+            raise requests.ConnectionError("no network in tests")
+        return real(method, url, **kw)
+    return call
+
+
+@pytest.fixture(autouse=True)
 def _sign_up_open(monkeypatch):
     """Tests open accounts freely; who may is tested on its own (`test_sign_in_under_pressure`)."""
     from app import config

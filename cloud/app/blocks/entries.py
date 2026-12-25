@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from app.blocks import _base
 from app.blocks.kinds import LOG, validate
@@ -148,14 +148,33 @@ def of_receipt(marks: List[str]) -> List[Dict[str, Any]]:
     return [_base.out(d) for d in cursor.sort("at", -1).limit(20)]
 
 
-def usual_currency() -> str:
-    """The currency most of his newest expenses with one are counted in, "" with none."""
+def not_in(currency: str) -> List[Dict[str, Any]]:
+    """His expenses whose value is in another currency than ``currency``, or not known yet; one that
+    names no currency at all is left out (`features/money`)."""
     coll = _base.coll(_base.ENTRIES)
     if coll is None:
-        return ""
-    rows = coll.find({"kind": "expense", "data.currency": {"$gt": ""}}, {"data.currency": 1})
-    codes = [d["data"]["currency"] for d in rows.sort("at", -1).limit(50)]
-    return max(codes, key=codes.count) if codes else ""
+        return []
+    # بلا سقف: a changed currency is worked out for every expense, and a value found leaves the set.
+    rows = coll.find({"kind": "expense", "$or": [
+        {"data.currency": {"$gt": "", "$ne": currency}},
+        {"data.paid_currency": {"$gt": ""}, "data.amount": None}]}, {"embedding": 0})
+    return [_base.out(d) for d in rows.sort("at", -1)]
+
+
+def revalue(entry_id: str, old: Mapping[str, Any], new: Mapping[str, Any], fields: Iterable[str]) -> bool:
+    """``fields`` of an expense's data from ``old`` to ``new``, only while they are still ``old``'s:
+    what he changed meanwhile stands. Its other fields are not touched, and undo does not list it."""
+    coll = _base.coll(_base.ENTRIES)
+    if coll is None:
+        return False
+    fields = tuple(fields)
+    still = {"_id": entry_id, **{f"data.{k}": old.get(k) for k in fields}}
+    change = {"$set": {f"data.{k}": new[k] for k in fields if k in new}}
+    gone = {f"data.{k}": "" for k in fields if k not in new}
+    if gone:
+        change["$unset"] = gone
+    return _base.write("updated", _base.ENTRIES, entry_id, coll,
+                       lambda s: coll.update_one(still, change, session=s), journal=False).matched_count > 0
 
 
 def each_in_range(kind: str, *, since: Optional[datetime] = None,
@@ -173,9 +192,15 @@ def each_in_range(kind: str, *, since: Optional[datetime] = None,
         yield _base.out(d)
 
 
-def stats(*, now: Optional[datetime] = None) -> Dict[str, Any]:
-    """This month's spending in the user's zone, in all and per category. Chat summaries
-    are left out."""
+def in_currency(data: Mapping[str, Any], currency: str) -> bool:
+    """Whether an expense's amount may be added to a sum in ``currency``: it is in it, or it names
+    none (one from before a currency was asked for)."""
+    return not currency or data.get("currency") in (None, "", currency)
+
+
+def stats(*, now: Optional[datetime] = None, currency: str = "") -> Dict[str, Any]:
+    """This month's spending in the user's zone, in all and per category, in ``currency``: an
+    expense not in it (its value is on the way) is left out."""
     from app.utils.time import USER_TZ
 
     local_now = (now or _base.now()).astimezone(USER_TZ)
@@ -185,7 +210,7 @@ def stats(*, now: Optional[datetime] = None) -> Dict[str, Any]:
     if coll is None:
         return out
     rows = coll.find({"kind": "expense", "at": {"$gte": month_start}},
-                     {"_id": 0, "at": 1, "data.amount": 1, "data.category": 1})
+                     {"_id": 0, "at": 1, "data.amount": 1, "data.category": 1, "data.currency": 1})
     for row in rows:
         at = row.get("at")
         if not isinstance(at, datetime):
@@ -195,7 +220,7 @@ def stats(*, now: Optional[datetime] = None) -> Dict[str, Any]:
         if at.astimezone(USER_TZ) < month_start:
             continue
         amount = (row.get("data") or {}).get("amount")
-        if isinstance(amount, (int, float)):
+        if isinstance(amount, (int, float)) and in_currency(row["data"], currency):
             out["spent"] += float(amount)
             category = str((row.get("data") or {}).get("category") or "other")
             out["by_category"][category] = out["by_category"].get(category, 0.0) + float(amount)

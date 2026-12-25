@@ -109,16 +109,21 @@ final class LogStore: LoadableStore {
         }
     }
 
-    func add(api: APIClient, kind: String, text: String, amount: Double?, category: String? = nil,
-             at: Date? = nil) async -> Bool {
+    func add(api: APIClient, kind: String, text: String, amount: Double?, currency: String? = nil,
+             category: String? = nil, at: Date? = nil) async -> Bool {
         restore(api)
         var data: [String: JSONValue] = [:]
         if let amount { data["amount"] = .number(amount) }
+        if kind == "expense", amount != nil, let currency { data["currency"] = .string(currency) }
         if kind == "expense", let category { data["category"] = .string(category) }
         let entry = LogEntry(id: ClientID.make(), kind: kind, text: text,
                              at: isoOut.string(from: at ?? Date()), data: data.isEmpty ? nil : data)
         Self.noteMade(entry)
-        if kind == "expense", let amount { LifeStatsStore.shared.checkBudget(adding: amount) }
+        if kind == "expense", let amount {
+            let life = LifeStatsStore.shared
+            if let currency { life.firstCurrency(currency) }
+            if entry.isIn(life.stats.currency) { life.checkBudget(adding: amount) }
+        }
         optimistic("blocks.errorSave",
                    apply: { Self.addEverywhere(entry, userId: self.userId) },
                    rollback: { Self.removeEverywhere(entry.id, kind: kind, userId: self.userId) },
