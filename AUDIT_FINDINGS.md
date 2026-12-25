@@ -55,3 +55,4 @@ nothing is open. Security details of a hole still open are never written here.
 | App ask bar | Of several lines past their window only the last came back, and only one waiting line went when back online | Fix lines written offline in the ask bar being lost |
 | App sign-in | Closing Google's or Apple's window, or an Apple refusal, showed a raw system message | Fix the system's own words shown when a sign-in window is closed |
 | ios chat reply list | a numbered list with a paragraph between its items showed every item as 1 | Fix numbered steps in a reply all showing as 1 |
+| ios picture viewer | a picture kept in the album, changed and kept again was said saved but never was | Fix a changed picture not reaching the album |

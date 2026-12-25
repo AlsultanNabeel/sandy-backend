@@ -164,6 +164,18 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
+/// Whether the picture shown is in his album, under the id it is saved as. A changed picture is
+/// another photo with its own id: under the old one the server keeps the photo it already has.
+struct AlbumKeep {
+    let id = ClientID.make()
+    private(set) var kept = false
+
+    /// `sent` came back saved; the picture may have been changed meanwhile.
+    mutating func saved(_ sent: String) {
+        if sent == id { kept = true }
+    }
+}
+
 /// Full screen: pinch to zoom, double-tap to fit; keep it in his album with Sandy (My Life's
 /// photos), save it to the phone, share it, or have her change it by his words (what the
 /// images screen did before search and pictures became requests in the chat).
@@ -178,8 +190,7 @@ struct ImageViewer: View {
     @State private var lastOffset: CGSize = .zero
     @State private var saved = false
     @State private var notSaved = false
-    @State private var keepId = ClientID.make()
-    @State private var kept = false
+    @State private var album = AlbumKeep()
     @State private var keeping = false
     @State private var editing = false
     @State private var words = ""
@@ -280,8 +291,8 @@ struct ImageViewer: View {
                 }
             } else {
                 HStack(spacing: Theme.Spacing.sm) {
-                    viewerButton(kept ? "chat.keptInAlbum" : "chat.keepInAlbum",
-                                 kept ? "checkmark" : "photo.stack", busy: keeping || kept) {
+                    viewerButton(album.kept ? "chat.keptInAlbum" : "chat.keepInAlbum",
+                                 album.kept ? "checkmark" : "photo.stack", busy: keeping || album.kept) {
                         Task { await keep() }
                     }
                     viewerButton("chat.editImage", "wand.and.stars", busy: working) {
@@ -315,10 +326,11 @@ struct ImageViewer: View {
         keeping = true
         defer { keeping = false }
         failed = nil
+        let id = album.id
         do {
             // Tapped again after a lost answer it is the same photo.
-            try await state.api.photosAdd(id: keepId, image: data, name: "", album: "")
-            kept = true
+            try await state.api.photosAdd(id: id, image: data, name: "", album: "")
+            album.saved(id)
             Haptics.play(.success)
             Announce.say(lang.s("chat.keptInAlbum"))
         } catch {
@@ -342,7 +354,7 @@ struct ImageViewer: View {
                     editing = false
                     words = ""
                     saved = false
-                    kept = false
+                    album = AlbumKeep()
                     scale = 1
                     lastScale = 1
                     offset = .zero

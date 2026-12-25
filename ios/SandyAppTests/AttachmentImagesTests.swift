@@ -18,4 +18,17 @@ final class AttachmentImagesTests: XCTestCase {
         let result = await AttachmentImages().load("x-\(UUID().uuidString)", api: TestClient.make())
         XCTAssertEqual(result, .failed)
     }
+
+    /// Final audit: a picture kept in the album, then changed by his words and kept again, went
+    /// under the first one's id, so the server kept only the first and the app said it was saved.
+    func testAChangedPictureIsKeptAsItsOwnPhoto() {
+        var album = AlbumKeep()
+        let first = album.id
+        album.saved(first)
+        XCTAssertTrue(album.kept)
+        album = AlbumKeep()
+        XCTAssertNotEqual(album.id, first)
+        album.saved(first)
+        XCTAssertFalse(album.kept, "the answer was about the picture before")
+    }
 }
