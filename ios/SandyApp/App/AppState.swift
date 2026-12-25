@@ -285,6 +285,7 @@ final class AppState: ObservableObject {
     var showsTasks: Bool { ScheduledTasksAccess.shows(on: serverFeatures.on) }
     var showsSkills: Bool { SkillsAccess.shows(on: serverFeatures.on) }
     var showsBrowser: Bool { BrowserAccess.shows(on: serverFeatures.on) }
+    var showsConnections: Bool { ConnectionsAccess.shows(on: serverFeatures.on) }
     var showsRules: Bool { RulesAccess.shows(on: serverFeatures.on) }
     var showsSuggestions: Bool { SuggestionsAccess.shows(on: serverFeatures.on) }
     var showsTables: Bool { TablesAccess.shows(on: serverFeatures.on) }

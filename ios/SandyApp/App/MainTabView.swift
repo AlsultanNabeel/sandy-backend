@@ -200,6 +200,8 @@ struct MainTabView: View {
             if state.showsTasks { notifs.pendingRoute = .scheduledTasks }
         case .suggestions:
             if state.showsSuggestions { notifs.pendingRoute = .suggestions }
+        case .connections:
+            if state.showsConnections { notifs.pendingRoute = .connections }
         case .hub:
             // What waits for him is «بانتظارك» on Today.
             withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { selection = .today }
@@ -241,6 +243,7 @@ struct MainTabView: View {
         case .dailyNudge: EmptyView()
         case .scheduledTasks: ScheduledTasksView()
         case .suggestions: SuggestionsView()
+        case .connections: ConnectionsView()
         }
     }
 }
