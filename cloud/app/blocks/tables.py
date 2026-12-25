@@ -556,8 +556,7 @@ def _write_table(coll, table_id: str, sets: Dict[str, Any], label: str,
 
 
 def retext(table_id: str, key_field: str) -> None:
-    """A new key field, or the one before it back (an undo, a step back): every row is named by
-    it now. Outside the write's transaction: a large table would pass its limit."""
+    """Every row is named by this key field now. Not in a transaction: a large table passes its limit."""
     # بلا سقف: every row of the table (`TABLE_ROWS_MAX` at most).
     _name_rows([r["_id"] for r in _coll(ROWS).find({"table": table_id, "expire_at": None}, {"_id": 1})],
                key_field, None)

@@ -40,7 +40,6 @@ from soupsieve import SelectorSyntaxError
 from bs4 import BeautifulSoup, CData, NavigableString
 
 from app import config
-
 from app.utils import http_read
 from app.utils.nlp_normalizer import LATIN_DIGITS
 
@@ -724,8 +723,8 @@ def extract(markup: Any, base_url: str) -> Dict[str, Any]:
 
 def _plain(body: bytes, url: str) -> Dict[str, Any]:
     from app.features.attachments import written
-    text = "\n\n".join(_paragraphs(written(body)))
-    return {"url": url, "title": "", "text": text[:MAX_TEXT], "links": [], "items": [], "hidden": ""}
+    return {"url": url, "title": "", "text": "\n\n".join(_paragraphs(written(body)))[:MAX_TEXT],
+            "links": [], "items": [], "hidden": ""}
 
 
 def warned(page: Dict[str, Any]) -> bool:
