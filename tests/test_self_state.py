@@ -12,7 +12,7 @@ from pymongo.errors import PyMongoError
 
 from app.brain import lang, tool_groups, tools, voice
 from app.brain.ctx import TurnCtx
-from app.features import monitor, node_store, self_state as S, trace_store
+from app.features import allowance, monitor, node_store, self_state as S, trace_store
 from app.features.node_provision import PART_CATALOGUE
 from app.utils import circuit_breaker, ltm_crypto
 from app.utils.user_profiles import active_user_profile_context
@@ -240,3 +240,31 @@ def test_her_abilities_are_the_live_tool_list_not_one_written_by_hand(brain_db, 
         monkeypatch.setattr(tools, "_offered_core", lambda user_id: [*core(user_id), spec])
         r = ask("abilities")
     assert "إشي جديد" in r["on"]["everyday"] and "إشي جديد" not in r["off"]
+
+
+def test_what_waits_for_the_new_month_is_not_called_on(brain_db, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(allowance, "over", lambda user_id: user_id == "userA")
+    image, listed = lang.PHRASES["tool_said_image"]["ar"], lang.PHRASES["tool_said_list_add"]["ar"]
+    r = ask("abilities")
+    assert image in r["wait_for_new_month"] and image not in r["off"] + sum(r["on"].values(), [])
+    assert listed in r["on"]["everyday"] and image in ask()["wait_for_new_month"]
+    assert "wait_for_new_month" not in ask("abilities", who=B)
+    # Asking about her is itself one of the few that stay.
+    assert "self_state" in allowance.ESSENTIAL
+
+
+def test_the_services_he_connected_are_hers_to_name(brain_db):  # noqa: F811
+    for who, key, status in (("userA", "github", "on"), ("userA", "google_calendar", "expired"),
+                             ("userB", "notes.example.com", "on")):
+        brain_db["sandy_connections"].insert_one({"user_id": who, "key": key, "name": key, "status": status})
+    github, calendar = (lang.PHRASES[f"connect_name_{k}"]["ar"] for k in ("github", "google_calendar"))
+    assert ask("abilities")["connected"] == [{"name": github, "state": "ok"},
+                                             {"name": calendar, "state": "sign_in_ended"}]
+
+
+def test_the_new_parts_and_abilities_are_known_to_her(brain_db):  # noqa: F811
+    robot(brain_db, outputs=[*OUTPUTS, {"id": "near", "kind": "relay"}], near_on=False)
+    assert states(ask("parts"))["near"] == "switched_off"
+    known = ask("abilities")
+    said = sum(known["on"].values(), []) + known["off"]
+    assert {lang.PHRASES[f"tool_said_{n}"]["ar"] for n in ("services", "service_read", "service_act")} <= set(said)

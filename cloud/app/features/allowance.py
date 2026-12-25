@@ -50,7 +50,7 @@ ESSENTIAL = frozenset({
     "device_control", "device_state", "scene_apply", "room_restore", "schedule", "schedule_update",
     "schedule_cancel", "list_add", "list_update", "list_delete", "log_update", "log_delete",
     "recall", "remember", "undo", "stop_everything", "resume_everything", "job_stop",
-    "task_list", "task_cancel", "radio_control", "notifications", "weather", "summarize",
+    "task_list", "task_cancel", "radio_control", "notifications", "weather", "summarize", "self_state",
 })
 # Model work outside a turn that waits for the new month; each has the code's own words instead.
 PAUSED = frozenset({"daily_nudge", "weekly_summary", "photo_tags"})

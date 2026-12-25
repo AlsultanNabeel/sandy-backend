@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, List, Optional
 from pymongo.errors import PyMongoError
 
 from app import config
-from app.features import monitor, node_store, trace_store
+from app.features import allowance, monitor, node_store, trace_store
 from app.features.node_provision import PART_CATALOGUE, board_states
 from app.utils import circuit_breaker
 
@@ -197,20 +197,34 @@ def offered(user_id: str) -> List[str]:
             if d["name"] in tools.HANDLERS]
 
 
-def abilities(user_id: str) -> Dict[str, Dict[str, List[str]]]:
-    """Her abilities in people's words: on for him by group, and those switched off for him."""
+def connected() -> List[Dict[str, str]]:
+    """The outside services he connected, and whether his sign-in to each still opens."""
+    from app.features import connections
+
+    return [{"name": connections.name_of(row), "state": OK if row["status"] == connections.ON else "sign_in_ended"}
+            for row in connections.rows()]
+
+
+def abilities(user_id: str) -> Dict[str, Any]:
+    """Her abilities in people's words: on for him by group, those switched off for him, and those
+    that wait for the new month once his allowance is used (`features/allowance`)."""
     from app.brain import tool_groups, tools
     from app.brain.tools_skills import tool_said
 
-    on = offered(user_id)
+    have_now = offered(user_id)
+    wait = [n for n in have_now if n not in allowance.ESSENTIAL] if allowance.over(user_id) else []
+    on = [n for n in have_now if n not in wait]
     groups: Dict[str, List[str]] = {}
     for name in on:
         said = groups.setdefault(tool_groups.group_of(name) or "everyday", [])
         if tool_said(name) not in said:
             said.append(tool_said(name))
     have = {w for words in groups.values() for w in words}
-    off = [tool_said(n) for n in tools.HANDLERS if n not in on and n not in tools.NEVER_OFFERED]
-    return {"on": groups, "off": [w for w in dict.fromkeys(off) if w not in have]}
+    off = [tool_said(n) for n in tools.HANDLERS if n not in have_now and n not in tools.NEVER_OFFERED]
+    out: Dict[str, Any] = {"on": groups, "off": [w for w in dict.fromkeys(off) if w not in have]}
+    if wait:
+        out["wait_for_new_month"] = [w for w in dict.fromkeys(map(tool_said, wait)) if w not in have]
+    return out
 
 
 # ── What she did ─────────────────────────────────────────────────────────────

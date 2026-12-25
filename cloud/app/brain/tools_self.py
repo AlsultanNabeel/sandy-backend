@@ -24,7 +24,8 @@ SCHEMAS: List[Dict[str, Any]] = [
          "ليش لأ؟»، «في إشي خربان عندك؟») جوابه من هون، مش من راسك. overview كل شي باختصار، parts قطع "
          "الروبوت، abilities كل قدراتك، actions آخر شي عملتيه وليش ما زبط. احكي بكلام بسيط عاللي سأل عنه "
          "بس، والمطفي أو الخربان قوليه بصراحة. unknown=ما بتعرفي، unchecked=القطعة موجودة وما في طريقة "
-         "تفحصيها، unreachable=الروبوت مش متصل، off=مطفي لحسابه: لا تقولي عنهم شغّالين. Your own live "
+         "تفحصيها، unreachable=الروبوت مش متصل، off=مطفي لحسابه، wait_for_new_month=رصيد الشهر خلص وبيرجع أول الشهر، "
+         "connected=خدماته الموصولة: لا تقولي عن المطفي أو الناطر إنه شغّال. Your own live "
          "state: channels, parts, abilities, what you did and why it failed. Never call unknown or "
          "unchecked working."),
      "parameters": {"type": "object", "properties": {
@@ -44,7 +45,7 @@ def self_state(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused(f"unknown about {about!r}")
     if about == "abilities":
         runs = S.did(ctx.user_id)
-        return {"ok": True, **S.abilities(ctx.user_id), "services": S.services(runs),
+        return {"ok": True, **S.abilities(ctx.user_id), "services": S.services(runs), "connected": S.connected(),
                 "last_try_failed": S.last_failed(runs)}
     if about == "actions":
         return {"ok": True, "actions": S.actions(S.did(ctx.user_id), ACTIONS_FULL)}
@@ -59,8 +60,10 @@ def self_state(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if about == "parts":
         return out
     can, runs = S.abilities(ctx.user_id), S.did(ctx.user_id)
+    if "wait_for_new_month" in can:
+        out["wait_for_new_month"] = can["wait_for_new_month"]
     out.update(abilities_on={group: len(names) for group, names in can["on"].items()},
-               abilities_off=can["off"], services=S.services(runs),
+               abilities_off=can["off"], services=S.services(runs), connected=S.connected(),
                last_try_failed=S.last_failed(runs), last_actions=S.actions(runs, ACTIONS_BRIEF))
     return out
 
