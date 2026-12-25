@@ -9,7 +9,7 @@ Who calls a route:
   APP        the iPhone app (its widget and share extension too), the owner's screens in it
   ROBOT      the robot's brain board
   DRIVER     the browser's own machine, let in by a ticket the server gave it (§2.4g of the map)
-  PUBLISHER  `scripts/publish_firmware.py`, run by the owner
+  PUBLISHER  `scripts/publish_firmware.py` and `scripts/provision_brain.py`, run by the owner
   WEBHOOK    RevenueCat
   MAIL       a link in an email Sandy sent, opened in a browser
   OPS        a health probe (the uptime workflow asks /health) or the owner by hand, never a
@@ -96,6 +96,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     # feedback
     "/api/feedback": ({"POST"}, APP),
     # firmware
+    "/api/firmware/board-key": ({"POST"}, PUBLISHER),
     "/api/firmware/image/<version>": ({"GET"}, ROBOT),
     "/api/firmware/manifest": ({"GET"}, ROBOT),
     "/api/firmware/publish": ({"POST"}, PUBLISHER),

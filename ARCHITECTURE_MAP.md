@@ -1665,7 +1665,7 @@ Who calls what:
   never handed the brain's image). The camera's routes (the snapshot pair, `/api/cam/upload`)
   and the light arm's went with those boards; the contract map's `GONE` pins them as gone.
 - **The owner's tooling**: `/api/firmware/publish` and `/rollout`
-  (`scripts/publish_firmware.py`), `/api/diagnose` and `/health` (by hand).
+  (`scripts/publish_firmware.py`), `/api/firmware/board-key` (`scripts/provision_brain.py`, §4.8), `/api/diagnose` and `/health` (by hand).
 - **RevenueCat**: `/webhook/revenuecat`. Events are saved in the order they happened
   (`subscription.event_at`; an older one is acknowledged and dropped), a trial's expiry is an
   expiry, `BILLING_ISSUE` keeps access three days from the event, an unknown user is
@@ -2409,7 +2409,7 @@ Firmware sends, on connect:
 
 ```json
 {"type":"hello","device_id":"<id>","ts":<unix_ms>,"hmac":"<hex>"[,"kv":2][,"caps":["listen"]]}
-hmac = HMAC-SHA256(key, device_id + str(ts))   # key = the board's own key when kv=2, else SANDY_WS_HMAC_KEY
+hmac = HMAC-SHA256(key, device_id + str(ts))   # key = the board's own key when kv=2, else its first key (§4.8), else SANDY_WS_HMAC_KEY
 ```
 
 Server replies `{"type":"auth_ok"}` (to a device it may add,
@@ -2423,7 +2423,7 @@ actually means:
 | `replay` | `ts` was outside ±30 s: the **board's clock** is wrong, not the key |
 | `bad_handshake` | malformed hello |
 | `auth_not_configured` | the server has no `SANDY_WS_HMAC_KEY` at all |
-| `key_unknown` | signed with `kv` 2, but the server holds no key for that board (unpaired or revoked); the board drops its key and falls back to the shared one |
+| `key_unknown` | signed with `kv` 2, but the server holds no key for that board (unpaired or revoked); the board drops its key and falls back to its first one |
 | `not_paired` | after `auth_ok`: no account has paired this board, so no call opens (nothing is billed); the board shows `NOT_PAIRED` and asks again on the next wake word, no backoff |
 | `server_error` | the server's fault, not the board's: a key record it cannot decrypt (`device_keys.KeyUnreadable`, a wrong or changed `SANDY_LTM_KEY`), any other failure on its side during the handshake (a database read), or no Gemini key. `bad_handshake` is kept for a hello that does not parse. The board keeps its key, is not locked out, and ends the call at once (status `NO_SERVER`) |
 
@@ -2442,7 +2442,8 @@ Two ways in: a browser/app JWT (`{"type":"hello","token":…}`, any signed-in ac
 another role is refused), then the device HMAC. With no `SANDY_WS_HMAC_KEY` a board's hello
 gets `auth_not_configured`; there is no open mode and no plain-text secret any more.
 Each signed hello is let in once (`sandy_voice_hellos`, a TTL index, so it holds across a restart
-too): the same hello again is `replay`. A paired board still on the shared factory key is
+too): the same hello again is `replay`. A board prepared with a first key of its own is never let in
+on the shared one, paired or not (`device_keys.factory_key`, §4.8). A paired board still on its first key is
 let in only inside its enrolment window (`device_keys.enrolment_open`); otherwise it
 gets `rekey_needed`, before any key is sent. Its owner re-opens the window
 by typing the board's pairing code again in the app (`pair_node`'s «already ours» branch →
@@ -2967,7 +2968,7 @@ a second or two, without marking the robots offline. The board opens again after
 seconds; a server that is not up yet is retried with a doubling wait, 2 s to 60 s, a quarter
 either way at random.
 
-**A board nobody paired** is let in on the shared factory key with a **limited** link: the
+**A board nobody paired** is let in on its first key (§4.8) with a **limited** link: the
 server sends it `pair_code` and `factory_reset` and nothing else
 (`robot_link.LIMITED_CHANNELS`), the board runs nothing else, and what it says is only a
 sighting (`node_sightings`): no event, code or part is kept. Pairing sends `renew`, and the
@@ -3148,7 +3149,7 @@ server ever sent it, and what it would do was never decided; it now reads as an 
 A self-driven mode, if wanted, is a new channel with its contract written here first.
 
 `factory_reset` takes only `erase:<unix ms>:<hmac>`, signed by `node_store._erase_command`
-with the board's own voice key (the shared key while it has none; both, each in its own message, while its own
+with the board's own voice key (its first key while it has none, §4.8; both, each in its own message, while its own
 key is only issued and may not be saved on the board, `_erase_commands`) over
 `factory_reset|<node_id>|<ms>`; the board refuses it unsigned, on a wrong signature, with
 its clock unset, or more than five minutes off (`voice_verify_signed`). The own key is loaded at boot (`voice_key_init`, before the control link), in safe mode too, where the voice task never starts. A bare `erase` never wipes a robot. A release sends the robot's erase only; the camera's pending
@@ -3156,7 +3157,7 @@ erase rows (`<node_id>:cam` in `node_pending_erase`) left from before are never 
 with the thirty-day TTL.
 
 `wifi` is signed the same way (`wifi_switch._signed_command`, keys from
-`node_store.signing_keys`: the board's own, the shared one while it has none, both while its own
+`node_store.signing_keys`: the board's own, its first one while it has none, both while its own
 is only issued): `wifi:<ms>:<ssid hex>:<sealed hex>:<hmac>`, the HMAC over
 `wifi|<signer>|<ms>|<ssid hex>|<sealed hex>` (signer `<node_id>`), and the
 password, zero-padded to 64 bytes, XORed with HMAC over `wifi-pass|<signer>|<ms>|0` and `…|1`,
@@ -3168,7 +3169,7 @@ other than `brain` (an app from before the camera's removal) is refused, never s
 A release keeps its erase (`node_pending_erase`, keyed by board, thirty days TTL), so a robot
 that was off at release does not keep the seller's Wi-Fi. Its sealed own key, restart count (`boots`) and
 network (`ssid`) at release are kept with it; each heartbeat of the released board sends the
-erase again (at most once a minute, signed with its own key, then with the shared one if it
+erase again (at most once a minute, signed with its own key, then with its first one if it
 refused that, since it checks with whichever it still has) until it shows the wipe: `boots` lower than at release
 (the erase empties the settings store) or, once it said it took the erase, another network. Pairing the board again, by
 anyone, drops the row first, and the send checks the board is still nobody's: an erase never
@@ -3415,6 +3416,24 @@ would install and be offered again for ever), or one carrying a value from the r
 `secrets.h`; `--check` runs the refusals without a key or an upload. The server also checks
 the manifest signature against `fw_pubkey.pem` on publish, and a check skipped for a call
 retries in five minutes.
+
+### 4.8 Preparing a robot for sale
+
+Done once per robot, by the owner, with the board on a cable (`scripts/provision_brain.py`, from
+the ESP-IDF shell); whoever buys it needs none.
+
+**A first key of its own.** The script makes the robot a random key, registers it
+(`POST /api/firmware/board-key`, the publish token; `sandy_factory_keys`, sealed with
+`SANDY_LTM_KEY`, one row a board) and writes it to the `fctry` partition with its pairing code and
+server, under the name the firmware always read (`hmac`), so no new firmware is needed. The board
+signs with it (no `kv`) until pairing hands it the key it signs with from then on (`kv` 2, §3.1),
+and again after a release or a factory reset. For a registered board the server checks that key
+and never the shared `SANDY_WS_HMAC_KEY`, which stays for a board prepared before there were first
+keys. A board an account holds is refused a new first key (`paired`), and one prepared
+before needs `--replace` (`exists`). The keys wait in `~/.sandy-signing/boards/` until the robot is
+finished, so the same command takes up a preparation that stopped, and are deleted then.
+
+Tests: `tests/test_board_first_key.py`.
 
 ---
 
@@ -4056,7 +4075,7 @@ Written today, and what reads it:
   it, numbered -n .. -1, until `scripts/migrate_conversation_lines.py` moves it), `agent_turns` (the send ledger,
   keyed by the send's `client_msg_id` within its conversation, TTL a day), `turn_stops` (a stopped reply, `_id` `<user>:<thread>`, TTL a day) and
   `sandy_traces` (one row per turn, thirty days, §2.3).
-- **Hardware**: `sandy_devices`, `sandy_nodes`, `sandy_device_keys`,
+- **Hardware**: `sandy_devices`, `sandy_nodes`, `sandy_device_keys`, `sandy_factory_keys`,
   `sandy_scenes`, `sandy_voiceprints`, `sandy_voice_enroll`, `sandy_firmware`, `sandy_firmware_chunks`,
   `node_pair_challenges`, `node_sightings`.
 - **The browser**: `sandy_browser_sites` (his level, sealed sign-in, and the backend hosts he allowed or refused per site),

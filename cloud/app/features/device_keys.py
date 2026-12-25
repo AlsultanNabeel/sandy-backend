@@ -8,22 +8,31 @@ in on the shared key only inside that window (``enrolment_open``): one that neve
 took its key is told ``rekey_needed`` until its owner opens the window again
 (``reopen_enrolment``). Stored encrypted when SANDY_LTM_KEY is set; keyed by
 device id (read before any tenant exists).
+
+A board is prepared (``scripts/provision_brain.py``) with a first key of its own, kept here
+under its id (``factory_key``): until it is paired it signs with that one, and the shared key
+never speaks for it. Only a board prepared before that signs its first hellos with the shared key.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+
+from pymongo.errors import DuplicateKeyError
 
 from app.db import get_db
 
 logger = logging.getLogger(__name__)
 
 _COLL = "sandy_device_keys"
+_FACTORY = "sandy_factory_keys"
 KEY_VERSION = 2          # the `kv` a hello signed with the board's own key carries
 ENROL_WINDOW_MIN = 15    # how long after pairing a board may collect its key
+_HEX_KEY = re.compile(r"[0-9a-f]{64}")
 
 
 class KeyUnreadable(RuntimeError):
@@ -57,6 +66,50 @@ def get_key(device_id: str) -> Optional[Dict[str, Any]]:
         logger.error("[device_keys] stored key for %s is unreadable", device_id)
         raise KeyUnreadable(device_id) from None
     return {"key": key, "hex": hex_key, "state": doc.get("state", "issued")}
+
+
+def factory_key(device_id: str) -> Optional[bytes]:
+    """The key this board was prepared with, as the board signs with it (its hex text), or
+    None for one prepared with the shared key. Raises KeyUnreadable."""
+    db = get_db()
+    device_id = (device_id or "").strip()
+    if db is None or not device_id:
+        return None
+    doc = db[_FACTORY].find_one({"_id": device_id})
+    if not doc:
+        return None
+    from app.utils.ltm_crypto import decrypt_field
+
+    hex_key = decrypt_field(str(doc.get("key") or ""))
+    if not _HEX_KEY.fullmatch(hex_key):
+        logger.error("[device_keys] stored factory key for %s is unreadable", device_id)
+        raise KeyUnreadable(device_id)
+    return hex_key.encode()
+
+
+def register_factory_key(device_id: str, hex_key: str, replace: bool = False) -> Optional[str]:
+    """Keep the key a board is being prepared with. None when kept, else why not.
+
+    Never for a board an account holds, so a robot in use cannot be cut off; and over another
+    key only with ``replace``. The same key again is fine: a preparation that stopped halfway."""
+    db = get_db()
+    if db is None:
+        return "no_store"
+    if not _HEX_KEY.fullmatch(hex_key):
+        return "bad_key"
+    if db["sandy_nodes"].find_one({"node_id": device_id}, {"_id": 1}) is not None:
+        return "paired"
+    from app.utils.ltm_crypto import encrypt_field
+
+    row = {"key": encrypt_field(hex_key), "at": datetime.now(timezone.utc)}
+    try:
+        db[_FACTORY].insert_one({"_id": device_id, **row})
+    except DuplicateKeyError:
+        if not replace and factory_key(device_id) != hex_key.encode():
+            return "exists"
+        db[_FACTORY].update_one({"_id": device_id}, {"$set": row})
+    logger.info("[device_keys] %s was prepared with a key of its own", device_id)
+    return None
 
 
 def issue_key(device_id: str) -> Optional[str]:

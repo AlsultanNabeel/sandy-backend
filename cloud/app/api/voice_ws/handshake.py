@@ -101,12 +101,15 @@ def _authenticate(ws, remote: str) -> bool:
                 return False
 
             # A board with its own key says so (`kv` 2) and is checked against it
-            # alone; the shared key is refused once its own key is confirmed.
+            # alone; the shared key is refused once its own key is confirmed. Before that it
+            # signs with the key it was prepared with, or the shared one when it has none.
             from app.features.device_keys import (
-                KEY_VERSION, KeyUnreadable, confirm_key, enrolment_open, get_key, issue_key,
+                KEY_VERSION, KeyUnreadable, confirm_key, enrolment_open, factory_key, get_key,
+                issue_key,
             )
             try:
                 record = get_key(device_id)
+                first_key = factory_key(device_id) if kv != KEY_VERSION else None
             except KeyUnreadable:
                 # Our fault (the storage key), not the board's: no lockout, key kept.
                 logger.error("[voice_ws] key record of %s cannot be read — check "
@@ -122,7 +125,7 @@ def _authenticate(ws, remote: str) -> bool:
                     return False
                 sign_key = record["key"]
             else:
-                sign_key = _HMAC_KEY
+                sign_key = first_key or _HMAC_KEY
 
             expected = _hmac.new(
                 sign_key,

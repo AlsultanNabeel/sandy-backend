@@ -387,7 +387,7 @@ def rename_node(node_id: str, label: str) -> Dict[str, Any]:
 def _erase_command(node_id: str, key: Optional[bytes] = None,
                    signer: Optional[str] = None) -> Optional[str]:
     """``erase:<ms>:<hmac>``, signed like the voice hello: with ``key``, else the board's
-    own key, or the shared one while it has none. The board refuses anything unsigned or
+    own key, or its first one while it has none (`_first_key`). The board refuses anything unsigned or
     more than five minutes old.
 
     ``signer`` is the key id named in the signed text and whose key signs it."""
@@ -395,13 +395,12 @@ def _erase_command(node_id: str, key: Optional[bytes] = None,
     import hmac
     import time
 
-    from app.api.voice_ws._config import _HMAC_KEY
     from app.features.device_keys import get_key
 
     signer = signer or node_id
     if key is None:
         record = get_key(signer)
-        key = record["key"] if record else _HMAC_KEY
+        key = record["key"] if record else _first_key(signer)
     if not key:
         return None
     ms = str(int(time.time() * 1000))
@@ -409,17 +408,25 @@ def _erase_command(node_id: str, key: Optional[bytes] = None,
     return f"erase:{ms}:{mac}"
 
 
-def signing_keys(signer: str) -> List[bytes]:
-    """The keys a board may check a signed command with: its own, and the shared one while
-    it has none. A key only issued, not confirmed, may never have been saved on the board,
-    which then still checks with the shared key: both. Raises ``KeyUnreadable``."""
+def _first_key(node_id: str) -> bytes:
+    """What a board signs and checks with before it has a key from pairing: the one it was
+    prepared with, or the shared one. Raises ``KeyUnreadable``."""
     from app.api.voice_ws._config import _HMAC_KEY
+    from app.features.device_keys import factory_key
+
+    return factory_key(node_id) or _HMAC_KEY
+
+
+def signing_keys(signer: str) -> List[bytes]:
+    """The keys a board may check a signed command with: its own, and its first one while
+    it has none. A key only issued, not confirmed, may never have been saved on the board,
+    which then still checks with the first: both. Raises ``KeyUnreadable``."""
     from app.features.device_keys import get_key
 
     record = get_key(signer)
     keys = [record["key"]] if record else []
     if not record or record.get("state") != "confirmed":
-        keys.append(_HMAC_KEY)
+        keys.append(_first_key(signer))
     return [k for k in keys if k]
 
 
@@ -549,9 +556,8 @@ def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
 
 def _resend_erase(node_id: str) -> bool:
     """One pending erase sent again: claimed at most once a minute across workers, never to
-    a robot paired again since (the row goes), signed with the kept own key and the shared
+    a robot paired again since (the row goes), signed with the kept own key and its first
     one, since the board checks with whichever it still has."""
-    from app.api.voice_ws._config import _HMAC_KEY
     from app.integrations.robot_link import get_robot_link
     from app.utils.ltm_crypto import decrypt_field
 
@@ -568,7 +574,7 @@ def _resend_erase(node_id: str) -> bool:
         db[_PENDING_ERASE].delete_one({"_id": node_id})
         return False
     own = bytes.fromhex(decrypt_field(claimed["key"])) if claimed.get("key") else None
-    commands = [_erase_command(node_id, key) for key in (own, _HMAC_KEY) if key]
+    commands = [_erase_command(node_id, key) for key in (own, _first_key(node_id)) if key]
     taken = any(get_robot_link().send_service(f"{node_id}/factory_reset", c)
                 for c in commands if c)
     if taken:
