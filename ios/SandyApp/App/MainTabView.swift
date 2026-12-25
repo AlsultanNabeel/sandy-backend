@@ -195,13 +195,8 @@ struct MainTabView: View {
             // Adding anything is the ask bar on Today now.
             selection = .today
             AskBarFocus.shared.request &+= 1
-        case .scheduledTasks:
-            // Only an account the server shows the Tasks screen to.
-            if state.showsTasks { notifs.pendingRoute = .scheduledTasks }
-        case .suggestions:
-            if state.showsSuggestions { notifs.pendingRoute = .suggestions }
-        case .connections:
-            if state.showsConnections { notifs.pendingRoute = .connections }
+        case .scheduledTasks, .suggestions, .connections:
+            openScreen(link)
         case .hub:
             // What waits for him is «بانتظارك» on Today.
             withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { selection = .today }
@@ -209,6 +204,16 @@ struct MainTabView: View {
             openBrowser(link)
         case .board(let id):
             if state.showsBoards { boardSheet = BoardSheet(id: id) }
+        }
+    }
+
+    /// A screen of its own: only for an account the server shows it to.
+    private func openScreen(_ link: DeepLink) {
+        switch link {
+        case .scheduledTasks where state.showsTasks: notifs.pendingRoute = .scheduledTasks
+        case .suggestions where state.showsSuggestions: notifs.pendingRoute = .suggestions
+        case .connections where state.showsConnections: notifs.pendingRoute = .connections
+        default: break
         }
     }
 

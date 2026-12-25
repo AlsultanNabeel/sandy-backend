@@ -65,7 +65,8 @@ MAX_SHAPE = 16_000
 
 
 class Service(NamedTuple):
-    """A service we know: `setting` names our app's two values there (`config.CONNECT_KEYS`)."""
+    """A service we know: `setting` names our app's two values there (`config.CONNECT_KEYS`), or is
+    empty for one that gives us an id on the spot: its sign-in is found as any other's is."""
     url: str
     setting: str
     door: Door
@@ -75,6 +76,7 @@ class Service(NamedTuple):
     page: Dict[str, str] = {}       # what its sign-in page wants beside the usual
     asks: bool = False              # it may ask him about a call itself
     links: Tuple[str, ...] = ()     # where a link to what a call made may lead
+    named: Dict[str, str] = {}      # a field that holds an id, and the read that says whose it is
 
 
 _GOOGLE = "https://www.googleapis.com/auth/calendar."
@@ -101,6 +103,15 @@ CATALOGUE: Dict[str, Service] = {
         # Without both it gives no refresh token, and the sign-in ends within the hour.
         page={"access_type": "offline", "prompt": "consent"},
         asks=True, links=("google.com",)),
+    # A go-between: it posts to the Facebook, Instagram and other pages he linked there.
+    "buffer": Service(
+        url="https://mcp.buffer.com/mcp", setting="",
+        door=Door(issuer="", authorize="", trade="",
+                  scopes=("account:read", "posts:read", "posts:write", "assets:read", "assets:write",
+                          mcp_auth.LASTING)),
+        reads=("get_account", "list_channels", "get_channel", "list_posts", "get_post", "list_assets"),
+        writes=("create_post", "edit_post", "delete_post", "upload_asset"),
+        links=("buffer.com",), named={"channelId": "get_channel", "postId": "get_post"}),
 }
 
 
@@ -119,7 +130,12 @@ def offered(user_id: str) -> bool:
 
 def ready(key: str) -> bool:
     """Whether our own app at a catalogue service is set up on this server."""
-    return all(config.CONNECT_KEYS[CATALOGUE[key].setting]) and bool(_base())
+    return (not _our_app(key) or all(config.CONNECT_KEYS[CATALOGUE[key].setting])) and bool(_base())
+
+
+def _our_app(key: str) -> bool:
+    """Whether a service is used as our own app there, whose id and secret are this server's."""
+    return key in CATALOGUE and bool(CATALOGUE[key].setting)
 
 
 def _base() -> str:
@@ -175,10 +191,10 @@ def _kept(door: Door, client: Dict[str, str], **more: Any) -> Dict[str, Any]:
 
 
 def _our(key: str, opened: Dict[str, Any]) -> Tuple[Door, Dict[str, str]]:
-    """Where and as whom his sign-in is used: a catalogue service's own are never the row's."""
-    service = CATALOGUE.get(key)
-    if service is None:
+    """Where and as whom his sign-in is used: with our own app there, never what the row says."""
+    if not _our_app(key):
         return opened["door"], opened["client"]
+    service = CATALOGUE[key]
     client_id, secret = config.CONNECT_KEYS[service.setting]
     return service.door, {"id": client_id, "secret": secret, "how": "client_secret_post"}
 
@@ -234,18 +250,22 @@ def start(wanted: str, language: str = "en") -> Dict[str, Any]:
     """A service connected (a key of `CATALOGUE`, or the address of any other): {url} of the page
     he signs in on, or {connected} for one that asks no sign-in. McpError says why not."""
     wanted = str(wanted or "").strip()
+    # One we know, whether he picked it or typed its address.
+    wanted = next((k for k, known in CATALOGUE.items() if known.url == wanted.rstrip("/")), wanted)
     era, name = "", ""
-    if wanted in CATALOGUE:
+    if _our_app(wanted):
         key, url = wanted, CATALOGUE[wanted].url
         if not ready(key):
             raise McpError("not_ready")
         door, client = _our(key, {})
     else:
-        url = mcp_client.checked(wanted)
-        key, name = _own_key(url), urlsplit(url).hostname or ""
+        known = CATALOGUE.get(wanted)
+        url = known.url if known else mcp_client.checked(wanted)
+        key, name = (wanted, "") if known else (_own_key(url), urlsplit(url).hostname or "")
         if not _base():
             raise McpError("not_ready")
-        _room_for(key)
+        if not known:
+            _room_for(key)
         met = mcp_client.Client(url, language=language)
         try:
             era = met.meet()
@@ -255,10 +275,14 @@ def start(wanted: str, language: str = "en") -> Dict[str, Any]:
                 raise
             era = met.era
             door = mcp_auth.discover(url, exc.challenge)
+            if known:
+                door = door._replace(scopes=known.door.scopes)
         client = mcp_auth.register(door, document_url(), back_url())
     state, verifier = mcp_auth.fresh()
-    _keep_start(key, name, url, state, _kept(door, {} if key in CATALOGUE else client, verifier=verifier, era=era))
-    extra = CATALOGUE[key].page if key in CATALOGUE else None
+    _keep_start(key, name, url, state, _kept(door, {} if _our_app(key) else client, verifier=verifier, era=era))
+    # A door of OpenID gives a sign-in that lasts only when its page asks him for it.
+    extra = CATALOGUE[key].page if _our_app(key) else (
+        {"prompt": "consent"} if mcp_auth.LASTING in door.scopes else None)
     return {"url": mcp_auth.page(door, client, back=back_url(), state=state, verifier=verifier, extra=extra)}
 
 
@@ -318,7 +342,7 @@ def finish(state: str, code: str, issuer: str = "", language: str = "en") -> Dic
         logger.warning("[connections] %s came back as another service", key)
         raise McpError("denied")
     tokens = mcp_auth.exchange(door, client, code=str(code), verifier=held["verifier"], back=back_url())
-    auth = _seal(_kept(door, {} if key in CATALOGUE else client, tokens=tokens), user, key)
+    auth = _seal(_kept(door, {} if _our_app(key) else client, tokens=tokens), user, key)
     met = _client(key, row["url"], tokens, held.get("era") or "", language)
     tools = met.tools()
     return _connected(key, str(row.get("name") or ""), row["url"], met.era, auth, tools)
@@ -365,6 +389,42 @@ def _end(row: Dict[str, Any], user_id: str) -> None:
 
 # ── Its tools ──
 
+# What a tool's fields are cut down by when they are too long to keep: words of a description,
+# levels of fields inside fields.
+_CUTS = ((300, 9), (80, 6), (0, 4), (0, 2))
+_NOISE = {"pattern", "format", "additionalProperties", "minimum", "maximum", "minLength", "maxLength",
+          "exclusiveMinimum", "exclusiveMaximum", "$schema", "examples"}
+
+
+def _lighter(node: Any, words: int, deep: int) -> Any:
+    """A tool's fields with less said of each; the names, the kinds and what is required stay."""
+    if isinstance(node, list):
+        return [_lighter(n, words, deep) for n in node]
+    if not isinstance(node, dict):
+        return node
+    out: Dict[str, Any] = {}
+    for name, value in node.items():
+        if name == "properties" and isinstance(value, dict):
+            if deep > 0:
+                out[name] = {field: _lighter(spec, words, deep - 1) for field, spec in value.items()}
+        elif name == "description":
+            if words:
+                out[name] = str(value)[:words]
+        elif name not in _NOISE:
+            out[name] = _lighter(value, words, deep)
+    return out
+
+
+def _shape(schema: Any) -> str:
+    """A tool's fields as kept: whole when they fit in `MAX_SHAPE`, else lighter until they do."""
+    text = json.dumps(schema or {}, ensure_ascii=False)
+    for words, deep in _CUTS:
+        if len(text) <= MAX_SHAPE:
+            return text
+        text = json.dumps(_lighter(schema, words, deep), ensure_ascii=False)
+    return text if len(text) <= MAX_SHAPE else ""
+
+
 def _tools_kept(key: str, tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The tools as they are kept: ours to use of a catalogue service, and what is only a read."""
     service, out = CATALOGUE.get(key), []
@@ -376,9 +436,8 @@ def _tools_kept(key: str, tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             reads = name in service.reads
         else:
             reads = isinstance(notes, dict) and notes.get("readOnlyHint") is True
-        shape = json.dumps(t.get("inputSchema") or {}, ensure_ascii=False)
         out.append({"name": name, "about": str(t.get("description") or "")[:MAX_ABOUT],
-                    "does": READ if reads else WRITE, "shape": shape if len(shape) <= MAX_SHAPE else ""})
+                    "does": READ if reads else WRITE, "shape": _shape(t.get("inputSchema"))})
     return out
 
 

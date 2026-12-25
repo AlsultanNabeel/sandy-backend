@@ -170,6 +170,44 @@ def test_a_service_that_takes_no_document_is_asked_for_an_id(net):
     assert net.asked(f"{DOOR}/token")[0]["auth"] == ("c-9", "s-9")
 
 
+def test_a_door_that_offers_a_lasting_sign_in_is_asked_for_one(net):
+    # As a go-between that posts to Facebook and Instagram has it: ids given on the spot, no
+    # secret, and the lasting scope named by the door alone.
+    Service(net, signed=True)
+    net.with_door(client_id_metadata_document_supported=False, registration_endpoint=f"{DOOR}/register",
+                  token_endpoint_auth_methods_supported=["none"], scopes_supported=["offline_access", "notes"])
+    net.pages[f"{DOOR}/register"] = {"client_id": "c-9", "token_endpoint_auth_method": "none"}
+    page = C.start(NOTES)["url"]
+    assert "scope=notes+offline_access" in page and "prompt=consent" in page
+    C.finish(**net.signs_in(page))
+    sent = net.asked(f"{DOOR}/token")[0]
+    assert sent["auth"] is None and sent["data"]["client_id"] == "c-9" and "client_secret" not in sent["data"]
+    net.with_door()
+    assert "offline_access" not in C.start(NOTES)["url"]
+
+
+def test_a_known_service_that_gives_ids_on_the_spot_needs_nothing_set_up(net, monkeypatch):
+    monkeypatch.setattr(config, "CONNECT_KEYS", {"GITHUB": ("", ""), "GOOGLE": ("", "")})
+    known = C.CATALOGUE["buffer"]
+    service = Service(net, known.url, signed=True, tools=[{"name": n} for n in (*known.writes, "create_idea")])
+    net.with_door(client_id_metadata_document_supported=False, registration_endpoint=f"{DOOR}/register")
+    net.pages["https://mcp.buffer.com/.well-known/oauth-protected-resource/mcp"] = {
+        "resource": known.url, "authorization_servers": [DOOR], "scopes_supported": ["posts:read", "channels:write"]}
+    net.pages[f"{DOOR}/register"] = {"client_id": "c-9", "token_endpoint_auth_method": "none"}
+    page = C.start("buffer")["url"]
+    assert "offline_access" in page and "prompt=consent" in page and "channels" not in page
+    done = C.finish(**net.signs_in(page))
+    assert (done["key"], done["own"], done["status"]) == ("buffer", False, "on")
+    row = C.find("buffer")
+    assert {t["name"] for t in C.tools(row)} == set(known.writes)
+    net.tokens["live"] = set()
+    C.call(row, C.tools(row)[0], {})
+    assert service.calls and net.asked(f"{DOOR}/token")[-1]["data"]["client_id"] == "c-9"
+    # Its address typed by hand is the same service, not a second one.
+    C.finish(**net.signs_in(C.start(known.url)["url"]))
+    assert [r["key"] for r in C.rows()] == ["buffer"]
+
+
 def test_a_token_that_ends_is_renewed_and_the_new_one_kept(net):
     net.lasts = 60
     connected(net)
@@ -298,7 +336,8 @@ def test_a_code_github_refuses_connects_nothing(net):
 
 def test_a_service_we_have_no_app_at_is_shown_as_not_ready(net):
     assert why(C.start, "google_calendar") == "not_ready"
-    assert {r["key"]: r["status"] for r in C.listed()} == {"github": "off", "google_calendar": "not_ready"}
+    assert {r["key"]: r["status"] for r in C.listed()} == {"github": "off", "google_calendar": "not_ready",
+                                                               "buffer": "off"}
 
 
 def test_googles_page_asks_for_a_sign_in_that_lasts(net, monkeypatch):

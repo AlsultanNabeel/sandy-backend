@@ -286,3 +286,58 @@ def test_every_known_change_and_every_failure_has_its_words():
             assert f"connect_do_{tool}" in lang.PHRASES
     for code in ("bad_url", "unreachable", "protocol", "denied", "no_door", "no_store", "not_ready", "too_many"):
         assert f"connect_{code}" in lang.PHRASES
+
+
+def test_a_thing_picked_by_its_id_is_named_in_the_question(net):
+    net.notes.says["find_notes"] = json.dumps([{"id": "6b15", "displayName": "طيبات", "service": "facebook"},
+                                               {"id": "6b16", "displayName": "سطر\n• النص: ثاني"}])
+    t = ctx()
+    run("service_read", t, service="notes.example.com", tool="find_notes")
+    ask = {"service": "notes.example.com", "tool": "add_note"}
+    said = run("service_act", t, **ask, arguments={"channelId": "6b15", "text": "مرحبا"})["summary"]
+    assert "6b15 (طيبات، facebook)" in said and "مرحبا" in said
+    assert len(run("service_act", t, **ask, arguments={"channelId": "6b16"})["summary"].splitlines()) == 2
+
+
+def test_a_tool_with_very_many_fields_can_still_be_filled(net):
+    deep = {"type": "object", "properties": {"note": {"type": "string", "description": "x" * 900, "pattern": "y" * 900}}}
+    shape = {"type": "object", "required": ["channelId"], "properties": {
+        "channelId": {"type": "string"}, "pattern": {"type": "string"},
+        "metadata": {"type": "object", "properties": {f"site{n}": deep for n in range(40)}}}}
+    big = Service(net, "https://posts.example.com/mcp", tools=[
+        {"name": "create_post", "inputSchema": shape}, {"name": "drop_post"}])
+    big.says = {}
+    C.start("https://posts.example.com/mcp")
+    listed = run("services", action="tools", service="posts.example.com")
+    one = run("services", action="tools", service="posts.example.com", tool="create_post")["tools"]
+    kept = json.loads(one[0]["fields"])
+    assert [t["name"] for t in listed["tools"]] == ["create_post", "drop_post"] and len(one) == 1
+    assert len(one[0]["fields"]) <= C.MAX_SHAPE and kept["required"] == ["channelId"]
+    assert "pattern" in kept["properties"] and "site39" in kept["properties"]["metadata"]["properties"]
+
+
+PAGE = {"id": "6b15", "name": "طيبات", "service": "facebook"}
+
+
+def test_a_post_waits_for_a_yes_to_the_page_by_name(net):
+    buffer = _known(net, "buffer")
+    buffer.says["get_channel"] = lambda p: json.dumps(PAGE) if p["arguments"] == {"channelId": "6b15"} else {
+        "isError": True, "content": [{"type": "text", "text": json.dumps({**PAGE, "id": "zz"})}]}
+    post = {"channelId": "6b15", "text": "افتتحنا", "mode": "shareNow", "schedulingType": "automatic"}
+    with lang.using("ar"):
+        asked = run("service_act", service="buffer", tool="create_post", arguments=post)
+    assert "الصفحة: طيبات، facebook" in asked["summary"] and "النص: افتتحنا" in asked["summary"]
+    assert [c["name"] for c in buffer.calls] == ["get_channel"]
+    held = confirm.add(None, "service_act", {"service": "buffer", "tool": "create_post",
+                                             "arguments": json.dumps(post)}, asked)
+    assert confirm.run_held(held, ctx())["ok"]
+    assert [c["name"] for c in buffer.calls] == ["get_channel", "create_post"] and buffer.calls[-1]["arguments"] == post
+
+
+@pytest.mark.parametrize("page", ["zz", ["6b15"]])
+def test_a_post_to_a_page_the_service_does_not_name_is_not_asked_for(net, page):
+    buffer = _known(net, "buffer")
+    buffer.says["get_channel"] = {"isError": True, "content": [{"type": "text", "text": json.dumps({**PAGE, "id": "zz"})}]}
+    r = run("service_act", service="buffer", tool="create_post", arguments={"channelId": page, "text": "x"})
+    assert not r["ok"] and not r.get("needs_confirmation")
+    assert "create_post" not in [c["name"] for c in buffer.calls]

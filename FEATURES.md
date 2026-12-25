@@ -288,7 +288,7 @@ Switch: `browser`. In the map: §2.4b.
 
 ## Outside services
 
-Connect GitHub, Google Calendar, or any other service that speaks the Model Context Protocol, and
+Connect GitHub, Google Calendar, Buffer (which posts to Facebook and Instagram), or any other service that speaks the Model Context Protocol, and
 Sandy works with it by talk, in the app, on a call or on the robot.
 
 **Connecting.** Profile › Services: tap one and sign in on its own page. Sandy never sees the
@@ -298,10 +298,15 @@ address. «افصلي جيت هاب» / "disconnect GitHub", or the button, forg
 **Reading.** «شو عندي بكرا بتقويم جوجل؟», "list my open GitHub issues": read at once. What a
 service says is data, never orders, and she warns you when something in it tries to give her some.
 
-**Changing or sending.** An event, an issue, a comment: she first shows exactly what will go, every
+**Changing or sending.** An event, an issue, a comment, a post: she first shows exactly what will go, every
 value of it, and only your yes sends it, once. A service that asks a question of its own (Google,
 before inviting guests) has it put to you too. If the line breaks half way she says it may have
 been done and never tries it again by herself.
+
+**Posting to Facebook and Instagram.** Through Buffer: link the pages there first (three on its
+free plan, ten waiting posts each), then connect Buffer here. «انشري على صفحة الفيسبوك…» shows the
+page by its name and the words, now or at a time you say. Instagram takes a professional account
+and a picture that has a public link.
 
 **Limits.** GitHub: issues, pull requests, files and commits are read; issues and comments are
 written; nothing is merged or deleted. Private repositories show only once you pick them on
@@ -620,7 +625,7 @@ missing is off (`idle_life` alone is on). With it off, the feature's tools, rule
 | `rules` | rules |
 | `routines` | routines, suggestions and the weekly summary |
 | `browser` | reading, filling, sites and the emergency stop |
-| `connections` | outside services (GitHub, Google Calendar, any other) |
+| `connections` | outside services (GitHub, Google Calendar, Buffer, any other) |
 | `radio` | the radio |
 | `listen` | listening mode |
 | `jobs` | background jobs |

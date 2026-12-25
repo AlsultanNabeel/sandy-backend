@@ -1194,7 +1194,7 @@ Both apps deploy from `main`. Tests: `tests/test_browser_driver.py` (the real pr
 
 ### 2.4h Outside services: one connection for any of them
 
-He connects a service (GitHub, Google Calendar, or any address he types) and she uses it by talk. One
+He connects a service (GitHub, Google Calendar, Buffer, or any address he types) and she uses it by talk. One
 client of the Model Context Protocol for all, not an integration each. Switch `connections`, off by default.
 
 | File | |
@@ -1227,10 +1227,17 @@ client of the Model Context Protocol for all, not an integration each. Switch `c
 - *Its words are data.* A result goes with the note a page's does, orders in it are told to him, and links after it
   are watched as after a page (§2.4b, `_read_now`). Nothing a service wrote is in the prompt: the block names his
   own services by host, and the fields of the ones we know are our words (`_HINTS`).
+- *Any service by its address.* One that gives ids on the spot needs nothing set up on this server. A lasting sign-in
+  (`offline_access`) is asked for when its door offers one. A tool with very many fields is kept lighter (`_shape`),
+  and read one at a time (`services` with `tool`). An id in the question is followed by the name the service gave
+  it in this turn (`_names`), so he knows which page or list he says yes to.
+- *Facebook and Instagram* are posted to through Buffer, a known service with no app of ours (`setting` empty): it
+  gives an id on the spot, and only the scopes and tools in `CATALOGUE` are used. The page or post an id stands for
+  is asked of it before the question (`Service.named`), and an id it does not name is refused.
 - Erased with a reset and with the account, the sign-ins ended at the services in the background.
 
 **Setting up.** Each is made once by hand; its callback is `<SANDY_PUBLIC_URL>/api/connections/callback`.
-Until its two values are set a service shows as not ready.
+Until its two values are set a service shows as not ready. Buffer needs none.
 
 | Variable | |
 |---|---|

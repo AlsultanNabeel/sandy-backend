@@ -26,6 +26,8 @@ from app.integrations.mcp_client import Answer, McpError, checked, send
 # One request of the sign-in; a token about to end is refreshed this long before.
 STEP_S = 7.0
 EARLY_S = 120
+# The scope that brings a refresh token.
+LASTING = "offline_access"
 _PARAM = re.compile(r'([a-z_]+)\s*=\s*(?:"([^"]*)"|([^\s,]+))', re.I)
 
 
@@ -102,6 +104,9 @@ def discover(url: str, challenge: str = "") -> Door:
     if not found or "S256" not in _strings(found.get("code_challenge_methods_supported")):
         raise McpError("no_door")
     scopes = said["scope"].split() if said.get("scope") else _strings(about.get("scopes_supported"))
+    if LASTING in _strings(found.get("scopes_supported")) and LASTING not in scopes:
+        # The service asks only for what it needs; without this one the sign-in ends within the hour.
+        scopes = [*scopes, LASTING]
     optional = {name: str(found.get(key) or "") for name, key in (
         ("revoke", "revocation_endpoint"), ("register", "registration_endpoint"))}
     return Door(issuer=str(found["issuer"]),
