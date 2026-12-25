@@ -678,9 +678,18 @@ def app_start(ctx: Context) -> Result:
 
 
 def app_scrolling(ctx: Context) -> Result:
-    return Result(BLOCKED, "needs a signed-in account with rows on the simulator: not measured",
-                  [Finding("ios/SandyAppUITests", None, "the simulator has no account and no server",
-                           "time it in Instruments on a signed-in phone")])
+    """The main thread's work a frame while the long screens scroll, with made-up data."""
+    blocked = _no_xcode(ctx) or _free(ctx)
+    if blocked:
+        return blocked
+    code, out = run_tool(ctx, ["zsh", "scripts/run_ios_tests.sh", "-only-testing:SandyAppTests/ScrollSpeed"],
+                         env={"TEST_RUNNER_SANDY_SCROLL": "1"}, timeout=3600)
+    log = ctx.root / "ios/test-results/latest/log.txt"
+    numbers = speed.scroll_numbers(log.read_text(errors="replace") if log.exists() else out)
+    if code or numbers is None:
+        return Result(FAILED, "scrolling could not be timed",
+                      [Finding("ios/test-results/latest/log.txt", None, out.strip()[-300:], "read the log")])
+    return _against_budget(ctx, "app_scrolling", numbers)
 
 
 def firmware_size(ctx: Context) -> Result:

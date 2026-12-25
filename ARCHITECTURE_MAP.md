@@ -4054,8 +4054,9 @@ code makes in the tests held to the indexes it makes as it boots or on first use
 answer times on test data with her model replaced (`speed_server.py`), the app's start
 (`SandyAppUITests`), and the firmware's size and memory from a real build. It measures only when
 nothing else builds or tests on the Mac (`speed.busy`, asked before a time and again after it), and its budgets (`speed.json`) come only
-from such a measurement (`--record`); with none, blocked. Scrolling needs a signed-in account on
-the simulator and is blocked.
+from such a measurement (`--record`); with none, blocked. Scrolling is
+`SandyAppTests/ScrollSpeed`: the chat, My Life and Today with made-up data from a stubbed server (the
+simulator has no account), the main thread's CPU ms a frame.
 
 The database backup (`.github/workflows/db-backup.yml`, `scripts/db_backup.sh`, [`BACKUPS.md`](BACKUPS.md)):
 nightly `mongodump` of `MONGODB_DB_NAME`, piped into gpg (`BACKUP_PASSPHRASE`), uploaded as an

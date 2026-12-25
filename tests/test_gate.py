@@ -701,6 +701,9 @@ def test_what_each_tool_says_is_read():
     log = "Test Case '-[SandyAppUITests testLaunchPerformance]' measured [Duration (AppLaunch), s] " \
           "average: 0.512, relative standard deviation: 3.1%"
     assert speed.launch_numbers(log) == {"start_ms": 512.0}
+    scrolled = "x\nSCROLL chat still_ms=2.1 first_ms=9.1 first_p95_ms=35.72 again_ms=8.3 frames=857\ny"
+    assert speed.scroll_numbers(scrolled) == {"chat first_ms": 9.1, "chat first_p95_ms": 35.72}
+    assert speed.scroll_numbers("no screen was measured") is None
     size = {"total_size": 2893759, "layout": [{"name": "DIRAM", "used": 173849},
                                               {"name": "Flash Code", "used": 1414342}]}
     assert speed.firmware_numbers(json.dumps(size)) == {
