@@ -36,11 +36,20 @@ def _email(client, what, email="new@example.com", password=PASSWORD, **headers):
 def test_a_new_account_opens_only_on_an_address_he_lets_in(client, brain_db, monkeypatch, signup, email, opened):  # noqa: F811
     monkeypatch.setattr(config, "SANDY_SIGNUP", signup)
     monkeypatch.setattr(config, "SANDY_OWNER_EMAILS", "boss@example.com")
-    r = _email(client, "register", email, **{"X-Lang": "en"})
-    assert (r.status_code == 200) is opened and brain_db.sandy_users.count_documents({}) == int(opened)
+    monkeypatch.setattr(email_auth_api.email_codes, "ready", lambda: True)
+    monkeypatch.setattr(email_auth_api.email_codes, "send", lambda *a: True)
+    monkeypatch.setattr(email_auth_api.email_codes, "take", lambda *a: True)
+
+    def ask(language):
+        return client.post("/api/auth/email/code", json={"email": email, "why": "signup"},
+                           headers={"X-Lang": language})
+    r = ask("en")
+    assert (r.status_code == 200) is opened
+    assert (_email(client, "confirm", email).status_code == 200) is opened
+    assert brain_db.sandy_users.count_documents({}) == int(opened)
     if not opened:
         assert r.status_code == 403 and r.get_json()["error"] == "signup_closed" and "invitation" in r.get_json()["message"]
-        assert "بدعوة" in _email(client, "register", email, **{"X-Lang": "ar"}).get_json()["message"]
+        assert "بدعوة" in ask("ar").get_json()["message"]
 
 
 @pytest.mark.parametrize("provider", ["google", "apple"])

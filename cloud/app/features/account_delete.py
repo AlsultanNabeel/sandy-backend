@@ -92,6 +92,7 @@ _KEPT_ON_RESET = frozenset({"sandy_push_tokens", "sandy_usage_daily", "sandy_usa
 # fails `tests/test_reset_keeps_the_account.py`.
 USER_ROW_KEPT = frozenset({
     "_id", "provider", "provider_sub", "email", "password_hash",   # how they sign in
+    "logins", "verified_email",  # the other ways in, and the address he proved (`features/sign_ins.py`)
     "name", "picture",          # the sign-in provider's, never read by Sandy
     "locale", "timezone", "language", "created_at", "last_seen_at",
     "subscription", "token_gen",
@@ -131,7 +132,8 @@ _STM = "sandy_stm"
 # Collections no account deletion touches, each with why. Every collection the code opens
 # is erased or named here (`tests/test_every_collection_is_erased_or_excused.py`).
 NOT_ERASED: Dict[str, str] = {
-    "sandy_auth": "sign-in attempt counters keyed by email and address, gone in their window",
+    "sandy_auth": "sign-in attempt counters and one-time codes (hashed) keyed by email and address, "
+                  "gone in their window, a day at most",
     "sandy_device_keys": "a board's own key, keyed by device; unpairing (done first) revokes it",
     "sandy_factory_keys": "the key a board was prepared with, keyed by device; it is the board's "
                           "for whoever owns it next, no person in it",

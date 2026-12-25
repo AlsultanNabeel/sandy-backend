@@ -39,6 +39,12 @@ def test_the_read_has_its_index(booted, name):
     assert WANTED[name] in keys
 
 
+@pytest.mark.parametrize("field", ["logins.google", "logins.apple", "logins.email", "verified_email"])
+def test_one_account_a_way_in_and_one_a_confirmed_address(booted, field):
+    spec = next(s for s in booted["sandy_users"].index_information().values() if s["key"] == [(field, 1)])
+    assert spec.get("unique") is True and spec.get("sparse") is True
+
+
 def test_accounts_without_a_link_stay_out_of_the_link_index(booted):
     spec = next(s for s in booted["sandy_users"].index_information().values()
                 if s["key"] == WANTED["sandy_users"])

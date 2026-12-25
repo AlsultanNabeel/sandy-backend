@@ -10,10 +10,12 @@ import time
 
 import mongomock
 import pytest
+from werkzeug.security import generate_password_hash
 
 from app import db as appdb
 from app.api import auth_handlers
 from app.api.server import create_app
+from app.features import users_store
 from contracts import shapes
 
 SHARED = b"shared-contract-key"
@@ -49,7 +51,9 @@ def server(monkeypatch):
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
     d = mongomock.MongoClient().db
     appdb.configure(d)
-    yield d, create_app(mongo_db=d).test_client()
+    client = create_app(mongo_db=d).test_client()
+    users_store.create_email_user(shapes.CONTRACT_EMAIL, generate_password_hash(shapes.CONTRACT_WORD))
+    yield d, client
     appdb.reset()
 
 

@@ -52,7 +52,7 @@ def _memory_rate_check(ip: str, scope: str = "login") -> Tuple[bool, int]:
         return True, max(0, _RATE_MAX - len(dq))
 
 
-def _jwt_secret() -> str:
+def server_secret() -> str:
     secret = os.getenv("JWT_SECRET", "")
     if not secret:
         raise RuntimeError("JWT_SECRET is not set; refusing to issue or verify tokens")
@@ -96,7 +96,7 @@ def make_token(role: str, user_id: Optional[str] = None, gen: int = 0) -> str:
     if user_id:
         payload["user_id"] = str(user_id)
         payload["gen"] = int(gen)
-    return jwt.encode(payload, _jwt_secret(), algorithm=_JWT_ALGO)
+    return jwt.encode(payload, server_secret(), algorithm=_JWT_ALGO)
 
 
 # A signed-in token is honoured only while its account exists on the same generation.
@@ -195,7 +195,7 @@ def signed_in(user: dict, role: str):
 
 def verify_token(token: str) -> Optional[dict]:
     try:
-        return jwt.decode(token, _jwt_secret(), algorithms=[_JWT_ALGO])
+        return jwt.decode(token, server_secret(), algorithms=[_JWT_ALGO])
     except jwt.ExpiredSignatureError:
         return None
     except jwt.InvalidTokenError:
@@ -309,7 +309,8 @@ _AUTH_COLL = "sandy_auth"
 _auth_index_ready = False
 
 
-def _auth_coll():
+def auth_store():
+    """`sandy_auth`: the tries counted here and the one-time codes (`features/email_codes.py`)."""
     global _auth_index_ready
     try:
         from app.db import get_db
@@ -331,7 +332,9 @@ def _auth_coll():
 # Email sign-in counts failures only, so signing in rightly never uses the limit up: per
 # address, per (email, address), and per email alone with a higher ceiling, so neither a
 # stranger's guesses keep the owner out nor a new address per guess guesses without end.
-EMAIL_LOGIN_LIMITS = {"email_login": 20, "email_login_pair": 5, "email_login_acct": 20}
+EMAIL_LOGIN_LIMITS = {"email_login": 20, "email_login_pair": 5, "email_login_acct": 20,
+                      # Wrong codes from one address; wrong current passwords on one account.
+                      "email_code": 20, "password_change": 5}
 
 
 def _memory_failures(key: str, add: int) -> int:
@@ -349,7 +352,7 @@ def _memory_failures(key: str, add: int) -> int:
 
 def _failures(key: str, add: int) -> int:
     """Failures of ``key`` in the window, after adding ``add`` (1, or -1 for one taken back)."""
-    coll = _auth_coll()
+    coll = auth_store()
     if coll is None:
         logger.warning("[auth] Mongo unavailable; using in-memory failure count")
         return _memory_failures(key, add)
@@ -392,7 +395,7 @@ def give_back(checks) -> None:
 
 def check_rate_limit(ip: str, scope: str = "login") -> Tuple[bool, int]:
     """(allowed, attempts_remaining); ``scope`` keeps limiters independent."""
-    coll = _auth_coll()
+    coll = auth_store()
     if coll is None:
         logger.warning(
             "[auth] Mongo unavailable; using in-memory rate limit fallback"

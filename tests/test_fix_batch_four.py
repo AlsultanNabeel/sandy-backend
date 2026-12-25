@@ -78,7 +78,7 @@ def test_one_address_trying_many_emails_is_stopped(api):
 def test_the_limit_holds_without_the_database(api, monkeypatch):
     from app.api import auth_handlers
     c, _ = api
-    monkeypatch.setattr(auth_handlers, "_auth_coll", lambda: None)
+    monkeypatch.setattr(auth_handlers, "auth_store", lambda: None)
     for _ in range(5):
         assert _login(c, "wrong", ip="6.6.6.6").status_code == 401
     assert _login(c, "wrong", ip="6.6.6.6").status_code == 429

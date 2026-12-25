@@ -24,6 +24,10 @@ to another is treated as the most serious class, ahead of availability.
   and the document. It fails closed: no database or no authenticated tenant means
   no data, not all data. A path that bypasses it is a bug worth reporting even
   without a proof of exploit.
+- **Signing in.** An address opens an account only after its owner proved it: a one-time code
+  mailed to it, or Google or Apple saying it is verified. Ways in are joined to one account only on
+  such an address, and nothing says whether an address has an account
+  (`cloud/app/features/sign_ins.py`, `email_codes.py`).
 - **Device actuation.** `device_store.tenant_owns_address`. A tenant can only
   drive hardware registered to their own account.
 - **The robot's links** (`/voice` for a call or the radio, `/robot` for commands). HMAC

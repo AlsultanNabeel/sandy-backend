@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
+from app.brain.lang_account import ACCOUNT
+
 AR, EN = "ar", "en"
 
 # Arabic letters only: its punctuation («،», «؟») and digits («٢٢») name no language.
@@ -169,6 +171,7 @@ def clock(hour: int, minute: int) -> str:
 
 
 PHRASES = {
+    **ACCOUNT,
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.",
               "en": "Something went wrong, please try again."},
     "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.",
@@ -410,18 +413,6 @@ PHRASES = {
     "time_format": {"ar": "الوقت لازم يكون بصيغة ساعة ودقيقة.", "en": "The time must be in hours and minutes."},
     "note_empty": {"ar": "اكتب ملاحظتك أول.", "en": "Write your note first."},
     "not_saved": {"ar": "ما وصلت، جرّب كمان شوي.", "en": "That didn't go through, try again in a bit."},
-    "account_partial_reset": {"ar": "ما انمسح كل شي، في جزء ضل. جرّب كمان مرّة وبكمّل من وين وقفت.",
-                              "en": "Not everything was erased, some is left. Try again and I'll carry on from where I stopped."},
-    "account_partial_delete": {"ar": "ما انحذف كل شي، في جزء ضل وحسابك لسا موجود. سجّل دخولك من جديد "
-                                     "وجرّب الحذف كمان مرّة، وبكمّل من وين وقفت.",
-                               "en": "Not everything was deleted, some is left and your account still exists. "
-                                     "Sign in again and delete once more, and I'll carry on from where I stopped."},
-    "signup_closed": {"ar": "التسجيل بدعوة هلق. إذا عندك حساب سجّل دخولك فيه.",
-                      "en": "New accounts are by invitation for now. If you have one, sign in to it."},
-    "sign_in_busy": {"ar": "في ضغط على الدخول هاللحظة. جرّب بعد شوي.",
-                     "en": "Sign-in is busy right now. Try again in a moment."},
-    "account_unavailable": {"ar": "ما قدرت أحذف الحساب هلق، وما انمسح ولا شي. جرّب كمان شوي.",
-                            "en": "I couldn't delete the account right now, and nothing was erased. Try again in a bit."},
     "summary_empty": {"ar": "ما في إشي مسجّل بهالفترة.", "en": "There's nothing logged in that period."},
     "sealed_message": {"ar": "(رسالة مختومة لحد موعدها)", "en": "(sealed until its time)"},
     "new_chat": {"ar": "محادثة جديدة", "en": "New chat"},

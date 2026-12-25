@@ -1,6 +1,6 @@
 """User accounts (sandy_users): identity, onboarding profile, persona, subscription.
 
-{_id: user_id, provider, provider_sub, email, name, picture, locale,
+{_id: user_id, provider, provider_sub, logins, verified_email, email, name, picture, locale,
  onboarding: {done, preferred_name, interests, notes, nudge_answers},
  persona: {dialect, custom_instructions}, subscription: {status, plan,
  trial_ends_at, current_period_end, source}, ai_consent: {version, at},
@@ -24,6 +24,13 @@ logger = logging.getLogger(__name__)
 
 _COLL = "sandy_users"
 
+# The other ways into the account beside the one it opened with (`provider`, `provider_sub`):
+# {google: <sub>, apple: <sub>, email: <address>}, at most one of each.
+LOGINS_FIELD = "logins"
+# The address its owner proved is his: a provider said so, or he typed the code mailed to it.
+VERIFIED_FIELD = "verified_email"
+
+
 def init_users_store(mongo_db) -> None:
     configure(mongo_db)
     if mongo_db is None:
@@ -33,6 +40,10 @@ def init_users_store(mongo_db) -> None:
             [("provider", 1), ("provider_sub", 1)], unique=True, background=True
         )
         mongo_db[_COLL].create_index([("email", 1)], background=True)
+        # One account a sign-in, and one a confirmed address (`features/sign_ins.py`).
+        for provider in ("google", "apple", "email"):
+            mongo_db[_COLL].create_index(f"logins.{provider}", unique=True, sparse=True, background=True)
+        mongo_db[_COLL].create_index(VERIFIED_FIELD, unique=True, sparse=True, background=True)
         # A confirmation link, opened signed out (`user_by_notify_token`); few rows hold one.
         mongo_db[_COLL].create_index("notify_email.token", sparse=True, background=True)
         logger.info("[UsersStore] ready")
@@ -159,11 +170,40 @@ def fresh_onboarding() -> Dict[str, Any]:
 
 
 def oauth_user(provider: str, provider_sub: str) -> Optional[Dict[str, Any]]:
-    """The account of a Google or Apple identity, or None."""
+    """The account a sign-in opens (its first way in or one joined later), or None."""
     coll = _coll()
     if coll is None or not provider or not provider_sub:
         return None
-    return coll.find_one({"provider": provider, "provider_sub": provider_sub})
+    return coll.find_one({"$or": [{"provider": provider, "provider_sub": provider_sub},
+                                  {f"{LOGINS_FIELD}.{provider}": provider_sub}]})
+
+
+def hold_address(user_id: str, email: str) -> bool:
+    """Keep that the account's owner proved this address, when it holds none yet; False when it does
+    or another account holds this one."""
+    coll = _coll()
+    if coll is None or not user_id or not email:
+        return False
+    try:
+        return coll.update_one({"_id": user_id, VERIFIED_FIELD: {"$exists": False}},
+                               {"$set": {VERIFIED_FIELD: email}}).matched_count > 0
+    except DuplicateKeyError:
+        logger.info("[users] the address of %s is held by another account", user_id)
+        return False
+
+
+def add_login(user_id: str, provider: str, provider_sub: str) -> bool:
+    """One more way into the account; False when it has one of this provider's already or this one
+    opens another account."""
+    coll = _coll()
+    if coll is None or not user_id or not provider_sub:
+        return False
+    try:
+        return coll.update_one(
+            {"_id": user_id, "provider": {"$ne": provider}, f"logins.{provider}": {"$exists": False}},
+            {"$set": {f"logins.{provider}": provider_sub}}).matched_count > 0
+    except DuplicateKeyError:
+        return False
 
 
 def upsert_from_oauth(
@@ -173,8 +213,11 @@ def upsert_from_oauth(
     name: str = "",
     picture: str = "",
     locale: str = "ar",
+    verified: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """Find-or-create a user from a verified OAuth identity; later sign-ins refresh the profile."""
+    """Find-or-create a user from a verified OAuth identity; later sign-ins refresh the profile.
+    ``verified``: the provider vouched for the address, which a new account then holds. None too
+    when another account took that address meanwhile."""
     coll = _coll()
     if coll is None or not provider or not provider_sub:
         return None
@@ -207,6 +250,8 @@ def upsert_from_oauth(
         "created_at": now,
         "last_seen_at": now,
     }
+    if verified and email:
+        doc[VERIFIED_FIELD] = email.strip().lower()
     try:
         coll.insert_one(doc)
     except DuplicateKeyError:
@@ -216,23 +261,20 @@ def upsert_from_oauth(
 
 
 def get_email_user(email: str) -> Optional[Dict[str, Any]]:
-    """Find an email/password user by (normalized) email, or None."""
-    coll = _coll()
-    e = (email or "").strip().lower()
-    if coll is None or not e:
-        return None
-    return coll.find_one({"provider": "email", "provider_sub": e})
+    """The account a password opens at this (normalized) address, or None."""
+    return oauth_user("email", (email or "").strip().lower())
 
 
 def create_email_user(
-    email: str, password_hash: str, name: str = ""
+    email: str, password_hash: str, name: str = "", verified: bool = False
 ) -> Optional[Dict[str, Any]]:
-    """New email/password user, or None if the email is taken or the store is down."""
+    """New email/password user, or None if the email is taken or the store is down.
+    ``verified``: he typed the code mailed to the address."""
     coll = _coll()
     e = (email or "").strip().lower()
     if coll is None or not e or not password_hash:
         return None
-    if coll.find_one({"provider": "email", "provider_sub": e}):
+    if get_email_user(e):
         return None  # already exists
 
     now = _now()
@@ -252,6 +294,8 @@ def create_email_user(
         "created_at": now,
         "last_seen_at": now,
     }
+    if verified:
+        doc[VERIFIED_FIELD] = e
     try:
         coll.insert_one(doc)
     except DuplicateKeyError:

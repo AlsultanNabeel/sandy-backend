@@ -17,7 +17,7 @@ from flask import jsonify, request
 
 from app.api.auth_handlers import auth_refused, may_sign_up, role_for_email, signed_in
 from app.config import APP_ENV, APPLE_BUNDLE_ID, GOOGLE_OAUTH_CLIENT_ID
-from app.features import users_store
+from app.features import sign_ins, users_store
 
 logger = logging.getLogger(__name__)
 
@@ -197,16 +197,24 @@ def _is_true(value) -> bool:
 
 def _issue_for_identity(*, provider: str, sub: str, email: str, name: str,
                         picture: str, email_trusted: bool = False):
-    """Find-or-create the user (a new one only when `may_sign_up`) and mint our token.
+    """Find the user, join this way in to his account, or create one (only when `may_sign_up`), and
+    mint our token. An address the provider does not vouch for joins nothing and is not kept.
 
     The owner tier needs a provider-verified email and an audience-checked token.
     """
-    if (not may_sign_up(email if email_trusted else "")
-            and users_store.is_available() and not users_store.oauth_user(provider, sub)):
-        return auth_refused("signup_closed", 403, "signup_closed")
-    user = users_store.upsert_from_oauth(
-        provider, sub, email=email, name=name, picture=picture
-    )
+    email = email if email_trusted else ""
+    user = None
+    for _ in range(2):   # again when a first sign-in of his another way took the address meanwhile
+        try:
+            known = sign_ins.account_for(provider, sub, email)
+        except sign_ins.Elsewhere as exc:
+            return auth_refused("account_elsewhere", 409, str(exc))
+        if not known and users_store.is_available() and not may_sign_up(email):
+            return auth_refused("signup_closed", 403, "signup_closed")
+        user = users_store.upsert_from_oauth(
+            provider, sub, email=email, name=name, picture=picture, verified=email_trusted)
+        if user:
+            break
     if not user:
         logger.warning("[social_auth] %s upsert returned no user (store down?)", provider)
         return jsonify({"error": "auth_unavailable"}), 503

@@ -24,6 +24,8 @@ APP_HEADERS = {APP_NOW: {compat.APP_HEADER: str(compat.APP_CURRENT)}, APP_BEFORE
 APP_HELLO = {APP_NOW: {compat.APP_HELLO_FIELD: compat.APP_CURRENT}, APP_BEFORE: {}}
 ROBOT_VERSION = {ROBOT_NOW: compat.ROBOT_CURRENT, ROBOT_BEFORE: compat.ROBOT_PREVIOUS}
 
+# The account the server under test has (`test_shapes.server`).
+CONTRACT_EMAIL, CONTRACT_WORD = "contract@example.com", "a-long-password-1"
 ITEM_ID = "0f3c2a9e4b6d4e1f8a7b5c3d2e1f0a9b"
 
 
@@ -51,8 +53,8 @@ THREE_LINES = [Call("POST", f"/api/conversations/{ITEM_ID}/messages", reads={},
                     body={"role": "user", "text": f"line {i}"}) for i in range(3)]
 
 APP_CALLS = [
-    Call("POST", "/api/auth/email/register", signed_in=False,
-         body={"email": "contract@example.com", "password": "a-long-password-1", "name": "N"},
+    Call("POST", "/api/auth/email/login", signed_in=False,
+         body={"email": CONTRACT_EMAIL, "password": CONTRACT_WORD},
          reads={"token": (str, AUTH), "onboarding_done": (bool, AUTH)}),
     Call("GET", "/api/features", reads={"hidden": (list, FEATURES), "on": (list, FEATURES)}),
     Call("GET", "/api/items?list=shopping",
