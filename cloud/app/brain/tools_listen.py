@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
+from app.brain.when import local_text
 from app.features import listen_store as LS
 
 logger = logging.getLogger(__name__)
@@ -77,9 +78,8 @@ def _row(row: Dict[str, Any]) -> Dict[str, Any]:
     """A session as the app's page shows it, without the words heard."""
     d = LS.digest(row) or {}
     added = set(row.get("tasks_added") or [])
-    started = row.get("started_at")
     return {"id": str(row["_id"]), "status": row.get("status", ""), "channel": row.get("channel", ""),
-            "started_at": started.isoformat() if hasattr(started, "isoformat") else "",
+            "started_at": local_text(row.get("started_at")),
             "minutes": max(1, round(float(row.get("listened_s") or 0) / 60)),
             "title": d.get("title", ""), "summary": d.get("summary", ""),
             "points": list(d.get("points") or []),

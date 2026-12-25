@@ -433,7 +433,7 @@ def task_list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         found = notify.of_task(one["row"]["id"], limit=MAX_RESULTS)
         return {"ok": True, "task": one["row"].get("text", ""),
                 "results": [{"title": r.get("title", ""), "body": r.get("body", ""),
-                             "at": r["at"].isoformat() if hasattr(r.get("at"), "isoformat") else ""}
+                             "at": W.local_text(r.get("at"))}
                             for r in found]}
     rows = _rows()
     if not rows:

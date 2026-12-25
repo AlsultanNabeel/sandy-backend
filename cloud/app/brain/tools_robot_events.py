@@ -11,7 +11,9 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from app.brain.ctx import TurnCtx, refused
+from app.brain.when import local_text
 from app.features import robot_events as RE
+from app.utils.time_awareness import parse_ts
 
 PAGE = 20
 
@@ -36,7 +38,9 @@ def robot_events(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     except (TypeError, ValueError):
         days = 2
     rows = RE.recent(days=days, kind=kind, limit=500)
-    return {"ok": True, "events": rows[:PAGE], "more": max(0, len(rows) - PAGE)}
+    # Each on his clock: «restarted at 23:10» was said two hours early.
+    page = [{**r, "at": local_text(parse_ts(r["at"]))} for r in rows[:PAGE]]
+    return {"ok": True, "events": page, "more": max(0, len(rows) - PAGE)}
 
 
 HANDLERS = {"robot_events": robot_events}
