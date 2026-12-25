@@ -11,9 +11,7 @@ Every link is checked before it is opened, and again at every redirect (`check_u
 https only, no name and password in it, the usual ports, never a site of `BLOCKED` (payment
 pages), and never an internal address (`_public`). The sites of `NO_SESSION` (an official connection is the way to
 his account there, none is built yet) are read as anyone reads them: never signed in, with a
-kept session or for a fill (`check_url(…, session=True)`), and their sign-in page is refused. A name that resolves to a public address when checked and to
-another when the request connects (DNS rebinding) is the risk left; the check is made before
-every request.
+kept session or for a fill (`check_url(…, session=True)`), and their sign-in page is refused.
 
 What the page hides never reaches the model: its own styles read from its markup (`_styled`), or as a live browser drew it (`MARK_HIDDEN_JS`).
 When it speaks to an assistant, or the visible words give one orders (`_ORDERS`), the read

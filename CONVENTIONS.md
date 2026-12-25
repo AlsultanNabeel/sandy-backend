@@ -6,7 +6,7 @@ comments cite the rules by number.
 ## Before you write anything
 
 Read [`ARCHITECTURE_MAP.md`](ARCHITECTURE_MAP.md), the whole file. It describes every
-layer, the contracts between them and the known defects, so nobody has to rediscover them
+layer and the contracts between them, so nobody has to rediscover them
 halfway through a change. [`FEATURES.md`](FEATURES.md) says what each feature does for the
 user. Setup and test commands are in [`README.md`](README.md).
 
