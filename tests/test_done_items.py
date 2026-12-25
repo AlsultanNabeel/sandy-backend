@@ -107,3 +107,12 @@ def test_clearing_the_done_ones_opens_one_transaction(shop, monkeypatch):
     with active_user_profile_context(A):
         assert items.hide_done("shopping") == 2
     assert opened == [1]
+
+
+def test_done_said_twice_keeps_when_it_was_done(shop):
+    """Said again, the milk of nine days ago counted as bought now and came back to the list."""
+    with active_user_profile_context(A):
+        milk = next(r for r in items.list_items("shopping") if r["text"] == "حليب")
+        assert items.update(milk["id"], done=True)
+        assert next(r for r in items.list_items("shopping") if r["text"] == "حليب")["done_at"] == milk["done_at"]
+        assert "حليب" not in {r["text"] for r in items.list_items("shopping", visible=True)}

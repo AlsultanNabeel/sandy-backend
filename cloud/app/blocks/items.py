@@ -109,7 +109,8 @@ def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = N
     coll = _base.coll(_base.ITEMS)
     if coll is None or not item_id:
         return False
-    current = coll.find_one({"_id": item_id}, {"list": 1, "due": 1, "data": 1, "ticks": 1, "month_day": 1})
+    current = coll.find_one({"_id": item_id}, {"list": 1, "done": 1, "due": 1, "data": 1, "ticks": 1,
+                                               "month_day": 1})
     if current is None:
         return False
     changes: Dict[str, Any] = {}
@@ -128,7 +129,8 @@ def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = N
         done = None
     if done is not None:
         changes["done"] = bool(done)
-        changes["done_at"] = _base.now() if done else None
+        if not (done and current.get("done")):    # done already: when it was done stays
+            changes["done_at"] = _base.now() if done else None
         if not done:
             changes["hidden_at"] = None           # open again: shown again
     if due is not _UNSET and "due" not in changes:
