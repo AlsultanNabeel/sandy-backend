@@ -17,6 +17,8 @@ struct ChatMessage: Identifiable {
     /// A line of the user's: the id its send went under, so «أعد المحاولة» sends it again as
     /// the same message (the server answers a turn it already ran from its ledger).
     var clientMsgId: String?
+    /// A reply of Sandy's: the id of the line it answers, as the server keeps it.
+    var replyTo: String?
     /// The id of its send that failed, when it was answered again under another one.
     var failedSend: String?
     /// A line of the user's that found no internet: when. Back within

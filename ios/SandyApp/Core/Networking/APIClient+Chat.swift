@@ -34,6 +34,7 @@ private struct ConversationDetailResponse: Decodable {
         let boards: [ChatBoardLink]?
         let parts: KeptParts?
         let client_msg_id: String?
+        let reply_to: String?
     }
 }
 
@@ -296,7 +297,7 @@ extension APIClient {
             let files = m.attachments ?? []
             guard !(m.text ?? "").isEmpty || !files.isEmpty else { return nil }
             return ChatMessage(role: role, text: m.text ?? "", attachments: files,
-                               clientMsgId: m.client_msg_id, liveJob: m.live?.job,
+                               clientMsgId: m.client_msg_id, replyTo: m.reply_to, liveJob: m.live?.job,
                                boards: m.boards ?? [], parts: m.parts?.parts ?? [], seq: m.seq)
         }
         return ConversationPage(messages: msgs, next: r.next)

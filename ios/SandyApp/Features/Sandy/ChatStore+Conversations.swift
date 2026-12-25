@@ -203,10 +203,15 @@ extension ChatStore {
         // The server sends its newest page: the lines older than it stay as they are.
         let older = Array(messages.prefix(Self.olderThan(r.messages, more: r.next != nil, in: messages)))
         let shown = Array(messages.dropFirst(older.count))
-        guard Self.hasNew(r.messages, shown: shown) else { return false }
+        // A line that did not go and the server never had is not one still being saved.
+        let known = shown.filter { line in
+            !line.failed || r.messages.contains { $0.role == line.role && $0.text == line.text }
+        }
+        guard Self.hasNew(r.messages, shown: known) else { return false }
         // The rows already shown keep their ids: under new ones every row was taken out and put
         // back, and a pull to refresh jittered (11 Dec).
         var fresh = r.messages
+        let answered = Set(fresh.compactMap(\.replyTo))
         // Matched by who said what, not by place: a result put under its job's card (below) is
         // not where the server keeps it.
         var used = Set<Int>()
@@ -220,16 +225,37 @@ extension ChatStore {
             if !shown[j].parts.isEmpty { fresh[i].parts = shown[j].parts }
             // And the job it started: the history does not keep it, and its card would go.
             fresh[i].job = shown[j].job
+            if shown[j].failed { keepFailed(shown[j], in: &fresh[i], answered: answered, api) }
         }
-        let known = Set(shown.map(\.id))
+        let before = Set(shown.map(\.id))
         if let endedJob, let from = fresh.firstIndex(where: { $0.job == endedJob }),
-           let told = fresh.indices.first(where: { !known.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
+           let told = fresh.indices.first(where: { !before.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
            told > from + 1 {
             fresh.insert(fresh.remove(at: told), at: from + 1)
         }
-        messages = older + fresh
+        // What the server never had stays, after what it has.
+        let unsent = shown.indices.filter { !used.contains($0) && shown[$0].failed }.map { shown[$0] }
+        messages = older + fresh + unsent
         saveLines(api, id: id)
         return true
+    }
+
+    /// A line that did not go is still so under the server's copy of it, «أعد المحاولة» and its
+    /// photos with it, unless its reply is there: the turn ran after all.
+    private func keepFailed(_ line: ChatMessage, in row: inout ChatMessage, answered: Set<String>,
+                            _ api: APIClient) {
+        let ids = [line.clientMsgId, line.failedSend].compactMap { $0 }
+        guard answered.isDisjoint(with: ids) else {
+            forgetUnsent(api, line.clientMsgId, line.failedSend)
+            return
+        }
+        row.failed = true
+        row.failedSend = line.failedSend
+        row.offlineSince = line.offlineSince
+        if !line.picks.isEmpty {
+            row.attachments = line.attachments
+            row.picks = line.picks
+        }
     }
 
     /// A reply still coming belongs to the conversation being left: it stops there and what
@@ -272,6 +298,7 @@ extension ChatStore {
                     if let self, !self.conversations.contains(where: { $0.id == id }) {
                         self.conversations.insert(removed, at: min(idx, self.conversations.count))
                     }
+                    return   // back on the list: a reload would still leave it out
                 } catch {}   // gone already
                 await self?.loadList(api: api)
             })
@@ -298,6 +325,5 @@ extension ChatStore {
     private func notChanged(_ error: Error) {
         guard !error.isCancellation else { return }
         NoticeCenter.shared.post((error as? APIError)?.message ?? LanguageManager.shared.s("blocks.errorSave"))
-                    return   // back on the list: a reload would still leave it out
     }
 }

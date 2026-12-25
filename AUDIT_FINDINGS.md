@@ -46,3 +46,4 @@ nothing is open. Security details of a hole still open are never written here.
 | App chat | The history reloading brought back a conversation just deleted; a list asked for before a sign-out could land after it | Keep a deleted conversation off the list while its undo is offered |
 | App radio | A call that began while a reply was read aloud left the radio at a whisper for good | Bring the radio back up when a call cuts a reply being read |
 | App radio | Stopped while a dead station was being replaced, the next one played anyway | Keep the radio off when he stopped it during a station change |
+| App chat | A refresh took «try again» off a line that did not go, or dropped a line the server never had | Keep what did not go marked through a chat refresh |
