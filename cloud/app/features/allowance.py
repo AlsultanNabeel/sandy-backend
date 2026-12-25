@@ -10,7 +10,7 @@ owner's page), else none for the owner's accounts, else `SANDY_MONTHLY_LIMIT_USD
 Past it she is never silent: she goes on with the light model and the tools of `ESSENTIAL`
 (`brain/router`, a call: `brain/voice.declarations`), so talk, a hard moment, his reminders and
 his devices all still work. What costs more waits for the new month: pictures, search, the
-browser, read-aloud, tasks and background work. Nothing already running is cut. A read that
+browser, his outside services, read-aloud, tasks and background work. Nothing already running is cut. A read that
 fails never limits anyone.
 """
 
