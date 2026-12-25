@@ -17,6 +17,7 @@
 #include "sandy_face.h"
 #include "sandy_link.h"
 #include "sandy_ota.h"
+#include "sandy_range.h"
 #include "sandy_voice.h"
 #include "sandy_clock.h"
 #include "sandy_spktest.h"
@@ -120,6 +121,10 @@ void app_main(void) {
 #endif
 #if ENABLE_MIC
         TRY_INIT("mic", mic_init());
+#endif
+#if ENABLE_RANGE
+        // Before the link, which says her parts.
+        TRY_INIT("range", range_init());
 #endif
 #if ENABLE_SPK_TEST
         TRY_INIT("spk_test", spktest_init());

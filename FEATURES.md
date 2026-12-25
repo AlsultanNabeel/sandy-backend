@@ -393,6 +393,9 @@ The robot's screen is her face, with 25 moods.
   clock, never during a call, Focus or the radio, and not when a reminder is about to ring. An
   update you ask for goes in at once. In the morning a «شو الجديد» card on Today says what changed,
   in your language, until you open it; «شو الجديد فيك؟» tells the same.
+- **When you come near** (a robot with the distance sensor, optional; off until you turn it on):
+  she wakes and greets you with her face when you come within about 70 cm, once a visit, with no
+  sound and no microphone. Turn it on or off like any part of hers, in the app or by asking.
 - **Her moves between tasks** (`idle_life`): with nothing running she moves nearly all the time
   by herself: a beat every minute and her own moves a few seconds apart in between (24 of her
   own, more unlocking over her first two weeks), half of them her bored ones. She peeks at the
