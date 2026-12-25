@@ -133,11 +133,11 @@ void ws_close(void);
 #define TX_STUCK_MS  30000
 extern StreamBufferHandle_t s_tx_stream;
 extern volatile uint32_t s_tx_drop_bytes;
-extern volatile uint32_t s_tx_protected;
+extern _Atomic uint32_t s_tx_protected;
 extern volatile bool s_barge_pending;
 extern volatile bool s_listen_end_pending;
 extern _Atomic int64_t s_tx_send_since;
-void mic_send(const void *pcm, size_t bytes);
+bool mic_send(const void *pcm, size_t bytes);   // false: dropped, not queued
 void tx_stream_drain(void);
 void ws_tx_task(void *arg);
 

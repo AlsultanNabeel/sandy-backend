@@ -51,8 +51,7 @@ static void preroll_flush(void) {
     uint8_t tmp[1024];
     size_t n, total = 0;
     while ((n = xStreamBufferReceive(s_preroll, tmp, sizeof(tmp), 0)) > 0) {
-        mic_send(tmp, n);
-        s_tx_protected += (uint32_t)n;   // the catch-up rule leaves these alone
+        if (mic_send(tmp, n)) s_tx_protected += (uint32_t)n;   // the catch-up rule leaves these alone
         total += n;
     }
     if (total) ESP_LOGI(TAG, "sent %u ms of held audio first", (unsigned)(total / 32));

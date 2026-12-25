@@ -37,6 +37,7 @@ void barge(long long now) { rx_barge(&S, now, 5000); }
 void interrupted(void) { rx_interrupted(&S); }
 void end_turn(void) { rx_end_turn(&S); }
 int new_socket(void) { return rx_new_socket(&S); }
+int stale(int queued, int held, int max) { return (int)tx_stale((size_t)queued, (size_t)held, (size_t)max); }
 int keep(int was_open, int words, int talks) { return rx_keep_while_down(was_open, words, talks); }
 """
 
@@ -133,3 +134,24 @@ def test_the_radios_dropped_socket_says_nothing_of_a_call():
     body = _part("case WEBSOCKET_EVENT_DISCONNECTED", "default:")
     radio = body.index("if (s_radio_active)")
     assert radio < body.index("break;", radio) < body.index("status_set(")
+
+
+def test_a_slow_link_never_cuts_the_question_said_with_the_wake_word(rx):
+    """The uplink drops its oldest audio when it falls a second behind, and the oldest is the
+    held question: it was counted as extra room, then cut from its start all the same."""
+    second, question = 32 * 1024, 48 * 1024
+    assert rx.stale(question + second + 4096, question, second) == 0
+    assert rx.stale(question + second + 4096, 1024, second) == 0     # its last piece still waits
+    assert rx.stale(second + 4096, 0, second) == 4096                # gone up: live audio again
+    assert rx.stale(second, 0, second) == 0
+
+
+def test_only_the_part_of_the_question_that_was_queued_is_held_from_the_trim():
+    """Counting what the full buffer refused kept the count above zero for the whole call."""
+    voice = voice_source()
+    flush = voice[voice.index("static void preroll_flush("):]
+    flush = flush[:flush.index("\n}\n")]
+    assert "if (mic_send(tmp, n)) s_tx_protected += (uint32_t)n;" in flush
+    task = voice[voice.index("void ws_tx_task("):]
+    assert "tx_stale(xStreamBufferBytesAvailable(s_tx_stream), s_tx_protected," in task
+    assert "s_tx_protected = 0;" in task
