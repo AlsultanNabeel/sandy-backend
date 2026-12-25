@@ -42,3 +42,4 @@ nothing is open. Security details of a hole still open are never written here.
 | Chat | A reply holding a Unicode line end (U+0085, U+2028, U+2029) was cut in two by the app's reader, lost its end and failed on every retry | Fix a reply with a Unicode line end failing on every try |
 | App lists | On a slow network a delete reached the server before its add, and the row came back | Send a delete after the add it is for, however slow the network |
 | App tasks | A monthly task late past a short month moved to that month's last day (31 January to 28 March) | Keep a late monthly task on its own day |
+| App log | An expense deleted, refused or edited on the phone still counted as first written | Take a deleted expense out of My Life's total |
