@@ -86,7 +86,7 @@ def test_a_task_put_back_tells_nothing_of_before(his):
         items.add("shopping", f"غرض {n}")
     tasks.remove(t)
     assert _run("undo")["ok"] and tasks.get(t)
-    assert tasks.state(t)["made_seq"] == events.last_seq() > 5
+    assert tasks.state(t)["cursor"] == events.last_seq() > 5
 
 
 def test_all_the_expenses_means_all_of_them_and_all_come_back(his):

@@ -16,7 +16,7 @@ results (`notify.forget_task`).
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from app.blocks import _base, schedules
@@ -162,7 +162,7 @@ def edit(task_id: str, *, title: Optional[str] = None, instructions: Optional[st
          delivery: Optional[Mapping[str, Any]] = None, language: Optional[str] = None,
          changes: Optional[str] = None, skill_key: Optional[str] = None) -> bool:
     """One change of a task, whatever asks for it (talk, a call, the Tasks screen): what is not
-    given stays. New words or a new check forget what it saw, so the next run starts afresh.
+    given stays. New words or a new check forget what it saw (`afresh`), so the next run starts from now.
     The caller has checked the values (`probe` reads, `delivery` is clean)."""
     row = get(task_id)
     if not row:
@@ -186,16 +186,20 @@ def edit(task_id: str, *, title: Optional[str] = None, instructions: Optional[st
         payload["changes"] = changes
     changed = schedules.update(task_id, text=title or None, payload=payload,
                                recurrence=_rule(every) if every else None)
-    if instructions is not None or probe is not None:
-        save_state(task_id, {"fingerprint": None, "last_seen": None})
+    was = row.get("payload") or {}
+    if any(payload.get(k) != was.get(k) for k in ("instructions", "probe")):
+        afresh(task_id)
     return bool(changed)
 
 
-def back(task_id: str) -> None:
-    """A removed task put back by undo: what it had seen went with it, so it starts from now, and
-    tells nothing of what changed before."""
+def afresh(task_id: str) -> None:
+    """What it does changed, or an undo put it back: what it had seen, where it stopped in the log
+    and a batch still out are of what it did before. It starts from now, and tells nothing of
+    what changed before."""
     from app.blocks import events
-    save_state(task_id, {"made_seq": events.last_seq()})
+    save_state(task_id, {"fingerprint": None, "last_seen": None, "seen_keys": None, "batch_id": None,
+                         "audit_at": None, "audit_seen": None, "cursor": events.last_seq(),
+                         "ran_at": datetime.now(timezone.utc)})
 
 
 def remove(task_id: str) -> bool:
