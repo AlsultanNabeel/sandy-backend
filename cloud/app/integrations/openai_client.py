@@ -11,6 +11,8 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
+import httpx
+
 from app.utils import http_read
 from app.utils.circuit_breaker import CircuitBreaker, CircuitOpenError
 
@@ -103,6 +105,21 @@ def _note_usage(provider: str, model: str, usage: Any, t0: float) -> None:
     trace_store.note_usage(provider, model, usage, ms=(time.perf_counter() - t0) * 1000)
 
 
+def _as_sdk_errors(stream: Any) -> Iterator[Any]:
+    """The items of an SDK stream. A line that hangs or breaks in the middle of one comes out of
+    the SDK as httpx's own error, not as the `OpenAIError` it makes of the same thing before the
+    first piece: made one here, so whoever goes to the next model on that error does on this."""
+    from openai import APIConnectionError, APITimeoutError
+    try:
+        for item in stream:
+            yield item
+    except httpx.HTTPError as exc:
+        request = getattr(exc, "_request", None) or httpx.Request("POST", "https://model.invalid")
+        if isinstance(exc, httpx.TimeoutException):
+            raise APITimeoutError(request=request) from exc
+        raise APIConnectionError(message="the line broke during the answer", request=request) from exc
+
+
 class _CountingStream:
     """The chunks of ``stream``, each answer's tokens noted from its last chunk. ``close`` is for a
     reader that stops early (the light step at its first tool call): the little that is left is
@@ -114,7 +131,7 @@ class _CountingStream:
         self._counted = False
 
     def __iter__(self) -> Iterator[Any]:
-        for chunk in self._breaker.watched(self._stream):
+        for chunk in self._breaker.watched(_as_sdk_errors(self._stream)):
             self._count(chunk)
             yield chunk
 
@@ -318,7 +335,8 @@ def responses_client() -> Any:
 def create_response(**kwargs: Any) -> Any:
     """One Responses API call behind its own breaker (twice the chat deadline: it thinks)."""
     if kwargs.get("stream"):
-        return _cb_responses.watched(_cb_responses.open(responses_client().responses.create, **kwargs))
+        return _cb_responses.watched(
+            _as_sdk_errors(_cb_responses.open(responses_client().responses.create, **kwargs)))
     return _cb_responses.call(responses_client().responses.create, **kwargs)
 
 
