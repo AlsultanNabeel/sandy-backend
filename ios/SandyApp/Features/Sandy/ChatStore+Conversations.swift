@@ -54,8 +54,10 @@ extension ChatStore {
            let cached = DiskCache.load([ConversationMeta].self, key: "chat.list", userId: api.currentUserId) {
             conversations = cached
         }
-        if let list = try? await api.listConversations() {
-            conversations = list
+        let session = AccountSession.generation
+        if let list = try? await api.listConversations(), session == AccountSession.generation {
+            // One deleted with «تراجع» still offered stays out until its delete is sent.
+            conversations = list.filter { !UndoCenter.shared.hidden.contains($0.id) }
             DiskCache.save(list, key: "chat.list", userId: api.currentUserId)
         }
     }
@@ -70,7 +72,7 @@ extension ChatStore {
         loadingOlder = true
         defer { loadingOlder = false }
         guard let older = try? await api.listConversations(before: last.updatedAt) else { return }
-        let shown = Set(conversations.map(\.id))
+        let shown = Set(conversations.map(\.id)).union(UndoCenter.shared.hidden)
         conversations += older.filter { !shown.contains($0.id) }
     }
 
@@ -256,7 +258,7 @@ extension ChatStore {
         if id == currentID { startNew(api: api) }
         UndoCenter.shared.offer(
             String(format: LanguageManager.shared.s("chat.deletedToast"), removed.title),
-            icon: "trash",
+            icon: "trash", hiding: id,
             undo: { [weak self] in
                 guard let self, !self.conversations.contains(where: { $0.id == id }) else { return }
                 self.conversations.insert(removed, at: min(idx, self.conversations.count))
@@ -296,5 +298,6 @@ extension ChatStore {
     private func notChanged(_ error: Error) {
         guard !error.isCancellation else { return }
         NoticeCenter.shared.post((error as? APIError)?.message ?? LanguageManager.shared.s("blocks.errorSave"))
+                    return   // back on the list: a reload would still leave it out
     }
 }

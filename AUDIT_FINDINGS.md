@@ -43,3 +43,4 @@ nothing is open. Security details of a hole still open are never written here.
 | App lists | On a slow network a delete reached the server before its add, and the row came back | Send a delete after the add it is for, however slow the network |
 | App tasks | A monthly task late past a short month moved to that month's last day (31 January to 28 March) | Keep a late monthly task on its own day |
 | App log | An expense deleted, refused or edited on the phone still counted as first written | Take a deleted expense out of My Life's total |
+| App chat | The history reloading brought back a conversation just deleted; a list asked for before a sign-out could land after it | Keep a deleted conversation off the list while its undo is offered |
