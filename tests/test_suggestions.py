@@ -184,10 +184,14 @@ def _quiet(start, end):
     notify_prefs.save("userA", {"quiet_start": start, "quiet_end": end})
 
 
-@pytest.mark.parametrize("window", [("00:00", "23:59"), ("23:59", "23:58")])
-def test_none_offered_inside_quiet_hours(db, window):
+@pytest.mark.parametrize("hours", [(-1, 1), (2, 1)])
+def test_none_offered_inside_quiet_hours(db, hours):
+    """Around his clock now, not fixed hours: those left one minute of the day out, and the
+    test failed in it. The second window covers all the day but the hour after next."""
+    from app.utils.time import USER_TZ
     _make()
-    _quiet(*window)         # the second one crosses midnight and covers all but a minute
+    now = datetime.now(USER_TZ)
+    _quiet(*((now + timedelta(hours=h)).strftime("%H:%M") for h in hours))
     state = _turn("مرحبا")
     assert state["pending_state"] is None and state["final_response"] == "أهلين!"
 
