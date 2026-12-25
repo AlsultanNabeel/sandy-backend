@@ -11,7 +11,7 @@ import pytest
 from brain_fakes import A, brain_db, call, tools_reply  # noqa: F401
 from openai import BadRequestError, RateLimitError
 
-from app.brain import lang, loop, model, responses
+from app.brain import lang, loop, model, refusals, responses
 from app.brain.model import Reply
 from app.integrations import openai_client
 from app.utils.user_profiles import active_user_profile_context
@@ -58,16 +58,14 @@ def _say(message, language="ar", complete=responses.complete, history=None):
 def test_a_hard_moment_is_answered_with_care_and_a_way_to_reach_someone(brain_db, azure, language, message):  # noqa: F811
     azure(_filter())
     out = _say(message, language)
-    with lang.using(language):
-        assert out["final_response"] == lang.say("care")
+    assert out["final_response"] == refusals.SAID[model.SELF_HARM][language]
     assert "https://findahelpline.com" in out["final_response"] and not out["error"]
 
 
 def test_another_refusal_asks_for_other_words(brain_db, azure):  # noqa: F811
     azure(_filter("violence"))
     out = _say("احكيلي عن المعركة")
-    with lang.using("ar"):
-        assert out["final_response"] == lang.say("not_taken")
+    assert out["final_response"] == refusals.SAID[model.OTHER]["ar"]
 
 
 def test_a_provider_that_is_down_is_still_an_error(brain_db, azure):  # noqa: F811
@@ -92,7 +90,7 @@ def test_one_hard_line_does_not_silence_the_messages_after_it(brain_db):  # noqa
     history = [{"role": "user", "content": "تعبت من كل شي"}, {"role": "assistant", "content": "أنا معك"}]
     out = _say("احكيلي نكتة", complete=complete, history=history)
     assert out["final_response"] == "أهلين، كيف حاسس هلّق؟"
-    assert len(asked) == 2 and loop.UNSEEN_NOTES[model.SELF_HARM] in [m["content"] for m in asked[1]]
+    assert len(asked) == 2 and refusals.UNSEEN_NOTES[model.SELF_HARM] in [m["content"] for m in asked[1]]
     assert asked[1][-1]["content"] == asked[0][-1]["content"]
 
 

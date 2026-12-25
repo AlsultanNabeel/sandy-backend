@@ -23,8 +23,8 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, quick_answer, router,
-                       step_lines, stm, stops, tool_groups, tools, tools_browser,
+from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, quick_answer, refusals,
+                       router, step_lines, stm, stops, tool_groups, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
@@ -78,12 +78,6 @@ PROMISE_NOTE = ("[حكيتي إنك رح تشوفي أو تعملي وما نا�
 # A turn's model steps share this long. With a slow tool after the last of them it stays under the
 # send ledger's own limit (`conversations_api._TURN_STALE_S`), past which a resend runs it again.
 TURN_S = 90
-# What the model is told when his message is answered without what came before it (`_past_a_filter`).
-UNSEEN_NOTES = {
-    model.SELF_HARM: "[اللي قبل هالرسالة من المحادثة مش ظاهر إلك، وكان فيه كلام بيدل إنه يمكن مش بخير. "
-                     "جاوبيه على رسالته بلطف، واسأليه بجملة وحدة كيف حاسس هلّق. ما تحكيله إنه في إشي مش ظاهر.]",
-    model.OTHER: "[اللي قبل هالرسالة من المحادثة مش ظاهر إلك. جاوبي على رسالته، وإذا ناقصك إشي منه اسأليه.]",
-}
 
 
 def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
@@ -120,12 +114,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             # Once something is held the reply is ours, so nothing of the model's is streamed.
             shown = None if held or on_text is None else _after(said, on_text)
             with turn_timing.step("model"):
-                reply = complete(messages, turn.specs, on_text=shown)
-            if reply is not None and reply.refused:
-                reply, refused = _past_a_filter(messages, turn.specs, complete, shown, reply.refused)
-                if refused and not (step or held or replies):
-                    return {"text": lang.say("care" if refused == model.SELF_HARM else "not_taken"),
-                            "pending": None, "tools": used, "alone": True}
+                reply = refusals.step(complete, messages, turn.specs, shown, first=not step)
             if reply is None:
                 if held is not None:
                     return _settled(replies, held, used)
@@ -153,7 +142,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 text = reply.text or ("" if quiet else lang.say("gave_up"))
                 if reply.cut and reply.text:
                     text = f"{text}\n\n{lang.say('reply_cut')}"
-                return {"text": _joined_line(said, text), "pending": None, "tools": used}
+                return {"text": _joined_line(said, text), "pending": None, "tools": used, "alone": bool(reply.refused)}
             if not step and on_text is not None and reply.text and \
                     all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
                 said = reply.text
@@ -198,21 +187,6 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         return _settled(replies, held, used)
     finally:
         turn.used(used)
-
-
-def _past_a_filter(messages: List[Dict[str, Any]], specs: List[Dict[str, Any]], complete: Callable,
-                   on_text: Optional[Callable[[str], None]], why: str):
-    """(reply, "") when his message is answered without the conversation before it, else (None,
-    why). A filter reads the whole prompt: one hard line in it would refuse every message after
-    it, for as long as the conversation keeps it."""
-    before = messages[1:-2]
-    if not before or any(m["role"] not in ("user", "assistant") for m in before):
-        return None, why
-    reply = complete([messages[0], messages[-2], {"role": "system", "content": UNSEEN_NOTES[why]},
-                      messages[-1]], specs, on_text=on_text)
-    if reply is None or reply.refused:
-        return None, why if reply is None else reply.refused
-    return reply, ""
 
 
 def _after(said: str, on_text: Callable[[str], None]) -> Callable[[str], None]:
