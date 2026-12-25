@@ -114,11 +114,18 @@ final class Outbox {
         guard api.currentUserId != nil else { return }
         bind(api)
         if let running = pass { await running.value }
-        guard pass == nil, !ops.isEmpty else { return }
-        let task = Task { @MainActor in await self.sendAll(api) }
+        // Someone else who waited has begun the next pass: it began after this was asked, so
+        // it covers what waits now.
+        if let next = pass { return await next.value }
+        guard !ops.isEmpty else { return }
+        // Cleared by the pass itself: cleared by its starter, whoever else waited on it could
+        // wake first, find it still there and leave a waiting write unsent.
+        let task = Task { @MainActor in
+            await self.sendAll(api)
+            self.pass = nil
+        }
         pass = task
         await task.value
-        pass = nil
     }
 
     /// The parked writes go back at the end of the queue for another round of tries, and

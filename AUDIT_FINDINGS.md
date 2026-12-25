@@ -64,3 +64,6 @@ failing first on GitHub (run 51702379149: these tests failed, the rest passed).
 | App photos | A deleted photo came back when a list read before the delete landed after it | Fix a deleted photo coming back from an older read |
 | App chat replies | A command fenced on one line turned the rest of the reply into code | Fix a one-line code fence swallowing the rest of a reply |
 | App account | A failed read showed him with no robots | Keep the robots listed when reading them fails |
+| App queue | Two waiting on a send that was ending could both leave: a write stayed unsent and a screen said «no connection» (first seen as an app test failing on a slow Mac) | Fix a change left unsent when two waited on one send |
+| Tests | Two tests failed in the last minutes before his midnight, whatever the change | Keep two tests from failing just before midnight |
+| Robot Wi-Fi header | An invisible direction mark in a comment stopped the newer compiler on GitHub | Take an invisible direction mark out of the Wi-Fi header |

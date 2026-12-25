@@ -235,4 +235,21 @@ final class OutboxTests: XCTestCase {
         await Outbox.shared.drain(api)
         XCTAssertEqual(writes(), 1)
     }
+
+    /// Two waited on a pass that was ending: the first to wake found it still there and left,
+    /// so its write stayed unsent and a screen reloading beside it showed «no connection».
+    func testAWriteMadeWhileAPassEndsIsSent() async throws {
+        answer(200)
+        StubNetwork.delay("PUT", by: 0.3)
+        let first = Task { await self.send("PUT") }
+        for _ in 0..<100 where writes("PUT") == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        // The queue it came from is gone, so the pass ends without sending what comes next.
+        Outbox.shared.discard()
+        let reload = Task { await Outbox.shared.drain(self.api) }
+        let second = Task { await self.send() }
+        await reload.value
+        _ = await (first.value, second.value)
+        XCTAssertEqual(writes(), 1, "the write waited with nothing to send it")
+        XCTAssertTrue(Outbox.shared.isEmpty)
+    }
 }
