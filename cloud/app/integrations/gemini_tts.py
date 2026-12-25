@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 _cb = CircuitBreaker(name="gemini_tts", failure_threshold=3, recovery_timeout=120.0)
 
-_GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.1-flash-tts")
+_GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.1-flash-tts-preview")
 
 # Gemini rejects deadlines under 10s with a 400.
 _GEMINI_TTS_MIN_TIMEOUT_MS = 10000

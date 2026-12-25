@@ -12,7 +12,7 @@ This repository holds the whole system: the backend, the iPhone app, and the
 firmware for the robot's one board.
 
 **What she does, in plain words:** [FEATURES.md](FEATURES.md). **How it's built,
-every layer and every known defect:** [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md).
+every layer and why it is shaped that way:** [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md).
 **The rules every change follows:** [CONVENTIONS.md](CONVENTIONS.md). **How the app's pages
 are arranged:** [UI_CUSTOMIZATION.md](UI_CUSTOMIZATION.md). **Security:**
 [SECURITY.md](SECURITY.md).
