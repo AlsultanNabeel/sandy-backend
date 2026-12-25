@@ -381,7 +381,7 @@ user's month is a sum of its own, `sandy_usage_monthly` (`_id` `<user>:<YYYY-MM>
 `by` kind: chat, voice, search, images, browser, background), added to as each row is written.
 The limit in dollars a month is the user's own (`sandy_users.spend_limit_usd`,
 `users_store.set_spend_limit`, 0 for none), else none for an account in `SANDY_OWNER_ACCOUNTS`,
-else `SANDY_MONTHLY_LIMIT_USD` (5; 0 for none). From four fifths of it he is told once a month,
+else `SANDY_MONTHLY_LIMIT_USD` (3; 0 for none). From four fifths of it he is told once a month,
 and once more at its end: in the chat by the app's own line under the reply (`result["allowance"]`,
 `{state, text}`, never in her words, which may be about anything), and on a call by her, when the
 moment suits. **Past it she is never silent and nothing already running is cut**: the fast path, a held
