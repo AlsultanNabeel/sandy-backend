@@ -162,7 +162,9 @@ TIME = {"label": "Time", "name": "slot", "type": "time", "choices": []}
 
 
 @pytest.mark.parametrize("said, time", [("at 3 pm", "15:00"), ("الساعة 3 العصر", "15:00"), ("3:30 م", "15:30"),
-                                        ("الساعة ٩ الصبح", "09:00"), ("at 15:00", "15:00")])
+                                        ("الساعة ٩ الصبح", "09:00"), ("at 15:00", "15:00"),
+                                        ("الساعة 2 الضهر", "14:00"), ("الساعة 12 بالليل", "00:00"),
+                                        ("الساعة 1 بالليل", "01:00")])
 def test_a_time_he_said_is_his_in_both_languages(said, time):
     values = _values(said)
     assert FV.vet_type(values, time, TIME) is None

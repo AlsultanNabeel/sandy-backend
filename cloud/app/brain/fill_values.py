@@ -26,7 +26,7 @@ import re
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-from app.brain import lang
+from app.brain import lang, when
 
 NOT_HIS, A_CHOICE, WRONG_FIELD = "not_his", "a_choice", "wrong_field"
 NAME, EMAIL, PHONE, DATE, TIME, NUMBER, TEXT = "name", "email", "phone", "date", "time", "number", "text"
@@ -40,10 +40,8 @@ _DATE = re.compile(r"(?<!\d)(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})|(\d{1,2})[-/.
 # time («3 people»): it needs its minutes, its half of the day, or «at» / «الساعة» before it.
 _TIME = re.compile(
     r"(?:(?P<at>\bat|الساعة|الساعه|ساعة|ساعه)\s*)?(?<![\d:/.\-])(?P<h>\d{1,2})(?::(?P<m>[0-5]\d))?(?![\d/.\-]|:\d)"
-    r"(?:\s*(?P<half>a\.?m\.?|p\.?m\.?|صباحا|الصبح|الصباح|صباح|مساء|المساء|مسا|العصر|عصرا|الظهر|ظهرا|بالليل|الليل|ليلا|ص|م)"
+    r"(?:\s*(?P<half>a\.?m\.?|p\.?m\.?|صباحا|الصبح|الصباح|صباح|مساء|المساء|مسا|العصر|عصرا|الظهر|الضهر|ظهرا|ضهرا|بالليل|الليل|ليلا|ص|م)"
     r"(?!\w))?", re.I)
-_AM = frozenset("am a.m. a.m صباحا الصبح الصباح صباح ص".split())
-_NOON = frozenset("الظهر ظهرا".split())
 _NUMBER = re.compile(r"(?<![\d:/.\-])\d{1,4}(?![\d:/.\-])")
 _CLAUSES = re.compile(r"[،,;\n؛]+")
 _PAIR = re.compile(r"^\s*([^:：=]{1,30}?)\s*[:：=]\s*(.+?)\s*$")
@@ -127,12 +125,8 @@ def _times(text: str, whole: bool = False) -> Set[str]:
         half = (m.group("half") or "").lower()
         if hour > 23 or (half and not 1 <= hour <= 12):
             continue
-        if half in _AM:
-            hours = {hour % 12}
-        elif half in _NOON:
-            hours = {hour + 12 if hour < 7 else hour}
-        elif half:
-            hours = {hour % 12 + 12}
+        if half:
+            hours = {when.on_the_clock(hour, half.replace(".", ""))}
         else:
             hours = {hour} if hour > 12 or hour == 0 else {hour % 12, hour % 12 + 12}
         out.update(f"{h:02d}:{minute:02d}" for h in hours)

@@ -170,7 +170,6 @@ _AT = re.compile(r"(?:الساعه|at)\s+" + _N + r"(?:[:.](\d{2}))?\s*(am|pm|ا
                  r"بالليل|الليل|العصر|الضهر|الظهر)?")
 _HOURS_ONLY = re.compile(r"(?:بالكتير|على الاكتر|at most|no more than)[^.؟?]*?(?:كل|every)\s+"
                          r"(?:" + _N + r"\s+)?(ساعتين|ساعات|ساعه|hours?)")
-_PM = ("pm", "المسا", "مسا", "مساء", "بالليل", "الليل", "العصر")
 
 
 def _number(word: str) -> int:
@@ -189,11 +188,7 @@ def said_delivery(words: str) -> Optional[Dict[str, Any]]:
     if _SUMMARY.search(text):
         at = _AT.search(text)
         if at:
-            hour, minute = _number(at[1]), int(at[2] or 0)
-            if at[3] in _PM and hour < 12:
-                hour += 12
-            elif at[3] in ("am", "الصبح", "الصباح", "صباحا") and hour == 12:
-                hour = 0
+            hour, minute = W.on_the_clock(_number(at[1]), at[3] or ""), int(at[2] or 0)
             if hour < 24:
                 return {"mode": tasks.DAILY, "at": f"{hour:02d}:{minute:02d}"}
     if _INSTANT.search(text):
