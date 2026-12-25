@@ -17,6 +17,7 @@ import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
+from app.brain import lang_connections
 
 AR, EN = "ar", "en"
 
@@ -1767,10 +1768,9 @@ PHRASES.update({
 
 # The parts under a chat reply (`parts.py`, the `chat_parts` switch).
 PHRASES.update({
-    "part_spending_title": {"ar": "المصاريف حسب الصنف", "en": "Spending by category"},
+    **lang_connections.PHRASES, "part_spending_title": {"ar": "المصاريف حسب الصنف", "en": "Spending by category"},
     "part_table_title": {"ar": "{table} حسب {by}", "en": "{table} by {by}"},
-    "part_budget_near": {"ar": "صرفت {spent} من ميزانية الشهر ({limit}).",
-                         "en": "You've spent {spent} of this month's budget ({limit})."},
+    "part_budget_near": {"ar": "صرفت {spent} من ميزانية الشهر ({limit}).", "en": "You've spent {spent} of this month's budget ({limit})."},
     "part_budget_over": {"ar": "تعدّيت ميزانية الشهر: صرفت {spent} من {limit}.",
                          "en": "You're past this month's budget: {spent} of {limit}."},
     "part_yes": {"ar": "اه", "en": "Yes"}, "part_no": {"ar": "لا", "en": "No"}, "part_undo": {"ar": "تراجع", "en": "Undo"},

@@ -12,6 +12,7 @@ Who calls a route:
   PUBLISHER  `scripts/publish_firmware.py` and `scripts/provision_brain.py`, run by the owner
   WEBHOOK    RevenueCat
   MAIL       a link in an email Sandy sent, opened in a browser
+  SERVICE    an outside service he connects, or his browser on its way back from one
   OPS        a health probe (the uptime workflow asks /health) or the owner by hand, never a
              client that has a version
 """
@@ -24,6 +25,7 @@ DRIVER = ("driver",)
 PUBLISHER = ("publisher",)
 WEBHOOK = ("webhook",)
 MAIL = ("mail",)
+SERVICE = ("service",)
 OPS = ("ops",)
 
 ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
@@ -151,6 +153,13 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/nodes/<node_id>/wifi": ({"POST"}, APP),
     "/api/nodes/pair": ({"POST"}, APP),
     "/api/nodes/pair/confirm": ({"POST"}, APP),
+    # connections
+    "/api/connections": ({"GET"}, APP),
+    "/api/connections/<key>": ({"DELETE"}, APP),
+    "/api/connections/callback": ({"GET"}, SERVICE),
+    "/api/connections/client.json": ({"GET"}, SERVICE),
+    "/api/connections/finish": ({"POST"}, APP),
+    "/api/connections/start": ({"POST"}, APP),
     # notification-settings
     "/api/notification-settings": ({"GET", "POST"}, APP),
     # notify

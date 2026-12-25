@@ -115,7 +115,7 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
     device added or renamed moves no tenant version, and «شغّلي الضو» must land on its name.
     ``live``, the call's live state, keeps the brief composed here (``brief``), so his greeting
     marks seen what it held and nothing that came after (`brief_told`)."""
-    from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_people,
+    from app.brain import (tools_boards, tools_browser, tools_connections, tools_jobs, tools_learning, tools_people,
                            tools_radio, tools_skills, tools_tables, tools_tasks)
     from app.brain.context import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
                                    RADIO_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE, devices_line,
@@ -141,6 +141,7 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
         "switches": lambda: [r.strip() for r, on in switched if who and on(who)],
         "skills": lambda: skills_block(who) if who else "",
         "rules": lambda: rules_block(who) if who else "",
+        "services": lambda: tools_connections.block(who) if who else "",
         "brief": lambda: day_brief.call_brief(who) if who else None,
         "people": lambda: _people_names(who),
         "turns": lambda: _load_stm_context(history),
@@ -149,7 +150,7 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
     if live is not None:
         live["brief"] = brief
     rule = "\n".join([*got["switches"],
-                      *(t for t in (got["skills"], got["rules"], day_brief.call_block(brief),
+                      *(t for t in (got["skills"], got["rules"], got["services"], day_brief.call_block(brief),
                                     got["people"]) if t)])
     return ("\n" + _channel_line() + "\n" + time_awareness_block(history)
             + "\n(هاد وقت بداية المكالمة.)" + (f"\n{devices}" if devices else "")

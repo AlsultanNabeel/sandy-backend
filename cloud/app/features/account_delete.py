@@ -43,6 +43,8 @@ _BY_USER: List[str] = [
     "sandy_task_results",
     # The sites Sandy may open, his level and sealed sign-in on each (`features/browser_sites.py`).
     "sandy_browser_sites",
+    # The outside services he connected, with his sealed sign-ins (`features/connections.py`).
+    "sandy_connections",
     # His fills, a day each (`features/browser_job.py`).
     "sandy_browser_jobs",
     # Each site's form map, for his next fill there (`features/browser_forms.py`).
@@ -197,13 +199,17 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
     # What still runs for him stops first, or it writes again into what was erased: his work in
     # the background, his calls, and his browser's sessions (Steel would keep them a quarter hour).
     from app.api.voice_ws import calls
-    from app.features import browser_sessions, jobs
+    from app.features import browser_sessions, connections, jobs
     jobs.stop_for(user_id)
     calls.end_for(user_id)
     try:
         browser_sessions.stop_for(user_id)
     except (PyMongoError, RuntimeError, OSError):
         logger.warning("[delete] the browser's sessions were not closed for %s", user_id, exc_info=True)
+    try:
+        connections.end_for(user_id)
+    except (PyMongoError, RuntimeError):
+        logger.warning("[delete] his services were not told for %s", user_id, exc_info=True)
 
     forms = _id_forms(user_id)
     removed: Dict[str, int] = {}

@@ -94,6 +94,13 @@ SANDY_BROWSER_DRIVER_APP = os.getenv("SANDY_BROWSER_DRIVER_APP", "").strip()
 SANDY_BROWSER_DRIVER_KEY = os.getenv("SANDY_BROWSER_DRIVER_KEY", "").strip()
 # This server's own address, where that machine calls back (and `notify/mail`'s links lead).
 SANDY_PUBLIC_URL = os.getenv("SANDY_PUBLIC_URL", "").strip()
+# The outside services he can connect (`features/connections.py`): our own app at each, made once
+# by hand there. A service whose two are missing shows as not ready.
+CONNECT_KEYS = {name: (os.getenv(f"SANDY_CONNECT_{name}_ID", "").strip(),
+                       os.getenv(f"SANDY_CONNECT_{name}_SECRET", "").strip())
+                for name in ("GITHUB", "GOOGLE")}
+# The GitHub app's name in its address (github.com/apps/<this>): where he picks the repositories.
+CONNECT_GITHUB_APP = os.getenv("SANDY_CONNECT_GITHUB_APP", "").strip()
 # Background work (`features/jobs`): how many run at once in one process, and how many one
 # account may begin in a day.
 SANDY_JOBS = int(os.getenv("SANDY_JOBS", "2") or 2)

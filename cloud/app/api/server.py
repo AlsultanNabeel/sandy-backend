@@ -245,6 +245,8 @@ def create_app(*, mongo_db=None):
     register_boards_api(app)
     from app.api.browser_api import register_browser_api
     register_browser_api(app)
+    from app.api.connections_api import register_connections_api
+    register_connections_api(app)
     from app.api.skills_api import register_skills_api
     register_skills_api(app)
     from app.api.learning_api import register_learning_api

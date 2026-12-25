@@ -164,7 +164,7 @@ def _answer_held(heard: str, chat_id: str) -> Dict[str, Any]:
             confirm.let_go(held)
             return _ask_next(held, chat_id, {
                 "handled": True, "ok": False,
-                "reply": lang.say("voice_unclear_twice", summary=held["summary"])}, heard=heard)
+                "reply": lang.say("voice_unclear_twice", summary=confirm.named(held["summary"]))}, heard=heard)
         P.save(VOICE_THREAD, chat_id, db, _asked(again, heard), held)
         return {"handled": True,
                 "reply": lang.say("voice_ask_again", question=confirm.question(held["summary"]))}
@@ -193,6 +193,10 @@ def _answer_held(heard: str, chat_id: str) -> Dict[str, Any]:
                 s.get("tool") in ("page_fill", "suggestion_accept") for s in held.get("steps") or []):
             # What his request waited on is done: the live model goes on with the rest of it.
             out["reply"] += "\n" + lang.say("voice_go_on")
+        if result.get("again"):
+            # The service asks him something of its own before it does it (`tools_connections`).
+            return _ask_next(held, chat_id, {"handled": True, "reply": str(result.get("reply") or "")},
+                             result["again"], heard)
     if rest:
         out["reply"] += "\n" + lang.say("voice_said_more")
     return _ask_next(held, chat_id, out, heard=heard)

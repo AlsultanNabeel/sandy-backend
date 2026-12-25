@@ -24,6 +24,7 @@
   <li><strong>وضع الاستماع (إذا فعّلته):</strong> الكلام اللي بتسمعه بيتحوّل لنص. الصوت نفسه ما بينحفظ.</li>
   <li><strong>الروبوت والأجهزة:</strong> رقم الروبوت وحالته ونسخة برنامجه، والأجهزة اللي بتضيفها وأكواد الريموت اللي بتعلّمها.</li>
   <li><strong>المواقع:</strong> إذا سجّلت دخولك على موقع عشان ساندي تقرأ أو تعبّي فيه، بنحفظ جلسة الموقع (الكوكيز) مشفّرة، مش كلمة السر.</li>
+  <li><strong>الخدمات اللي بتربطها إنت (متل GitHub أو تقويم Google):</strong> إذن الدخول اللي بتعطينا إياه الخدمة، محفوظ مشفّر، ومش كلمة السر. ساندي بتقرأ منها لما تطلب، وما بتغيّر ولا بتبعت إشي فيها إلا بموافقتك.</li>
   <li><strong>الإيميل والإشعارات:</strong> الإيميل اللي بتأكّده عشان توصلك نتائج المهام، ورمز الإشعارات بجهازك.</li>
   <li><strong>معلومات تقنية:</strong> عدد الطلبات ووقت ودقة وتكلفة كل طلب، وتقارير الأعطال بعد ما نشيل منها أي بيانات شخصية.</li>
 </ul>
@@ -38,6 +39,7 @@
   <tr><td>Google Gemini</td><td>صوتك والسياق وقت المكالمة، الكلام المسجّل بوضع الاستماع، والنص اللي ساندي بتقرأه بصوت</td><td>المكالمات الصوتية، تحويل الكلام لنص، وصوت ساندي</td></tr>
   <tr><td>Exa</td><td>كلمات البحث</td><td>لما ساندي تدوّر عالإنترنت</td></tr>
   <tr><td>Steel</td><td>الصفحات اللي ساندي بتفتحها إلك، وجلسة الموقع إذا سمحتلها</td><td>قراءة الصفحات وتعبئة النماذج</td></tr>
+  <tr><td>الخدمات اللي بتربطها إنت</td><td>اللي بتطلبه من ساندي فيها</td><td>تقرأ منها أو تعمل اللي وافقت عليه</td></tr>
   <tr><td>wttr.in</td><td>اسم المدينة</td><td>الطقس</td></tr>
   <tr><td>MongoDB Atlas (على AWS بإيرلندا)</td><td>كل بيانات حسابك</td><td>قاعدة البيانات</td></tr>
   <tr><td>Heroku (بالاتحاد الأوروبي)</td><td>طلبات التطبيق والروبوت</td><td>تشغيل السيرفر</td></tr>
@@ -52,7 +54,7 @@
 <h2>3. كيف بنحميها</h2>
 <ul>
   <li>كل الاتصالات مشفّرة (HTTPS و TLS).</li>
-  <li>الأجزاء الحسّاسة محفوظة مشفّرة بقاعدة البيانات: الذاكرة، سجلّ الطلبات، نصوص وضع الاستماع، ملاحظات الناس، بصمة الصوت، وجلسات المواقع.</li>
+  <li>الأجزاء الحسّاسة محفوظة مشفّرة بقاعدة البيانات: الذاكرة، سجلّ الطلبات، نصوص وضع الاستماع، ملاحظات الناس، بصمة الصوت، جلسات المواقع، وأذونات الخدمات اللي بتربطها.</li>
   <li>كل حساب معزول عن غيره. أدواتنا الداخلية بتورّينا وقت وتكلفة الطلبات، مش كلامك.</li>
 </ul>
 
@@ -100,6 +102,7 @@
   <li><strong>Listening mode (if you turn it on):</strong> what is heard is turned into text. The audio itself is not kept.</li>
   <li><strong>Robot and devices:</strong> the robot's ID, status and firmware version, and the devices you add and the remote codes you teach it.</li>
   <li><strong>Websites:</strong> if you sign in to a site so Sandy can read or fill it, we keep that site's session (cookies) encrypted, never your password.</li>
+  <li><strong>Services you connect (such as GitHub or Google Calendar):</strong> the permission the service gives us, stored encrypted, never your password. Sandy reads from it when you ask, and changes or sends nothing there without your yes.</li>
   <li><strong>Email and notifications:</strong> the email address you confirm for task results, and your device's notification token.</li>
   <li><strong>Technical data:</strong> request counts, the time and cost of each request, and error reports with personal data removed.</li>
 </ul>
@@ -114,6 +117,7 @@
   <tr><td>Google Gemini</td><td>Your voice and the context during a call, recorded speech in listening mode, and text Sandy reads aloud</td><td>Voice calls, speech to text, Sandy's voice</td></tr>
   <tr><td>Exa</td><td>Search words</td><td>When Sandy searches the web</td></tr>
   <tr><td>Steel</td><td>Pages Sandy opens for you, and a site's session if you allow it</td><td>Reading pages and filling forms</td></tr>
+  <tr><td>Services you connect</td><td>What you ask Sandy to do there</td><td>Reading from them, or doing what you agreed to</td></tr>
   <tr><td>wttr.in</td><td>The city name</td><td>Weather</td></tr>
   <tr><td>MongoDB Atlas (on AWS in Ireland)</td><td>All your account data</td><td>The database</td></tr>
   <tr><td>Heroku (in the European Union)</td><td>Requests from the app and the robot</td><td>Running the server</td></tr>
@@ -128,7 +132,7 @@
 <h2>3. How we protect it</h2>
 <ul>
   <li>All connections are encrypted (HTTPS and TLS).</li>
-  <li>Sensitive parts are stored encrypted in the database: memories, request logs, listening-mode text, notes about people, voiceprints, and website sessions.</li>
+  <li>Sensitive parts are stored encrypted in the database: memories, request logs, listening-mode text, notes about people, voiceprints, website sessions, and permissions to services you connect.</li>
   <li>Every account is isolated from the others. Our internal tools show the time and cost of requests, not your words.</li>
 </ul>
 

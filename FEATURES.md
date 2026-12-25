@@ -286,6 +286,32 @@ Switch: `browser`. In the map: §2.4b.
 
 ---
 
+## Outside services
+
+Connect GitHub, Google Calendar, or any other service that speaks the Model Context Protocol, and
+Sandy works with it by talk, in the app, on a call or on the robot.
+
+**Connecting.** Profile › Services: tap one and sign in on its own page. Sandy never sees the
+password; the sign-in is kept sealed, for your account only. «+» adds any other service by its
+address. «افصلي جيت هاب» / "disconnect GitHub", or the button, forgets it here and ends it there.
+
+**Reading.** «شو عندي بكرا بتقويم جوجل؟», "list my open GitHub issues": read at once. What a
+service says is data, never orders, and she warns you when something in it tries to give her some.
+
+**Changing or sending.** An event, an issue, a comment: she first shows exactly what will go, every
+value of it, and only your yes sends it, once. A service that asks a question of its own (Google,
+before inviting guests) has it put to you too. If the line breaks half way she says it may have
+been done and never tries it again by herself.
+
+**Limits.** GitHub: issues, pull requests, files and commits are read; issues and comments are
+written; nothing is merged or deleted. Private repositories show only once you pick them on
+GitHub. Scheduled tasks do not use services yet, and a service that works only with a key made by
+hand cannot be connected.
+
+Switch: `connections`, off by default. In the map: §2.4h.
+
+---
+
 ## The radio
 
 Live radio stations, on the phone or the robot. «شغّليلي راديو هادي» / "play something calm",
@@ -549,6 +575,7 @@ rule or a task.
 - emptying a whole list, every reminder, or deleting more than five rows in one go;
 - dropping a whole table, or deleting rows that empty it or more than five at once;
 - the browser's send, and trusting a new host for a site;
+- anything changed or sent in an outside service, and disconnecting one;
 - adding the tasks heard in listening mode;
 - opening a skill whose steps would pay, send, publish or delete;
 - accepting a routine she offers.
@@ -593,6 +620,7 @@ missing is off (`idle_life` alone is on). With it off, the feature's tools, rule
 | `rules` | rules |
 | `routines` | routines, suggestions and the weekly summary |
 | `browser` | reading, filling, sites and the emergency stop |
+| `connections` | outside services (GitHub, Google Calendar, any other) |
 | `radio` | the radio |
 | `listen` | listening mode |
 | `jobs` | background jobs |

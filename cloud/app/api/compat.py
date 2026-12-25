@@ -53,7 +53,7 @@ def robot_supported(said) -> bool:
 NOT_THE_APP = (
     "/api/firmware/", "/webhook/", "/api/notify/task/open", "/api/notify/task/stop",
     "/api/notify/email/confirm", "/api/notify/suggestions/open", "/health", "/static/",
-    "/api/owner/monitor",
+    "/api/owner/monitor", "/api/connections/callback", "/api/connections/client.json",
 )
 
 

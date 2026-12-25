@@ -102,6 +102,7 @@ def init_runtime() -> None:
     from app.features.face_events import init_face_events
     from app.features.browser_forms import init_browser_forms
     from app.features.browser_sites import init_browser_sites
+    from app.features.connections import init_connections
     from app.features.device_store import init_device_store
     from app.features.focus_store import init_focus_store
     from app.features.listen_store import init_listen_store
@@ -125,7 +126,7 @@ def init_runtime() -> None:
     configure(mongo_db)
     for init in (init_users_store, init_speaker_store, init_photo_album, init_focus_store,
                  init_scene_store, init_device_store, init_node_store, init_usage_store,
-                 init_push_tokens_store, init_trace_store, init_browser_sites, init_browser_forms,
+                 init_push_tokens_store, init_trace_store, init_browser_sites, init_connections, init_browser_forms,
                  init_browser_jobs, init_skill_store, init_rules_store, init_suggestions_store,
                  init_listen_store, init_jobs, init_inbox, init_people_store, init_face_events,
                  init_radio_store, init_robot_events, init_idle_life, init_monitor):
