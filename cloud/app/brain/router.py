@@ -14,8 +14,10 @@ its stream is closed at the first tool-call delta: reading the arguments to the 
 
 A message whose words already ask for what only a tool does (`tool_groups.asks`: «ضيفي»,
 «ذكّريني», the weather, a price) skips the light step: its answer would be dropped, and waiting
-for it cost 1.9 s of a 9.2 s web search (24 Dec 2026). The words pick only who is asked first;
-the tool, or none, is still the big model's choice.
+for it cost 1.9 s of a 9.2 s web search (24 Dec 2026). So does a question about herself
+(`self_answer.about`): the light model answered it from its head. So does an Arabic message of a
+user whose dialect the light model does not speak (`BIG_DIALECTS`). This picks only who is asked
+first; the tool, or none, is still the big model's choice.
 
 The light deployment is `SANDY_LIGHT_DEPLOYMENT` on chat completions; unset, it is the chat
 deployment itself (`AZURE_OPENAI_CHAT_DEPLOYMENT`), and only while the big model is the
@@ -43,7 +45,7 @@ from openai import OpenAIError
 from pymongo.errors import PyMongoError
 
 from app import config
-from app.brain import essentials, honesty, model, responses, tool_groups
+from app.brain import essentials, honesty, lang, model, responses, self_answer, tool_groups
 from app.brain.model import Reply
 from app.errors import ConfigError
 from app.features import allowance
@@ -52,6 +54,10 @@ from app.utils import turn_timing
 logger = logging.getLogger(__name__)
 
 Step = Callable[..., Optional[Reply]]
+
+# The dialects the light model does not really speak: tried on 25 Dec 2026, its Moroccan was
+# Palestinian and Gulf words with a «باش» in front, its Gulf was Egyptian. The big model speaks both.
+BIG_DIALECTS = frozenset({"maghrebi", "gulf"})
 
 
 def _big(user_id: str) -> Step:
@@ -64,13 +70,16 @@ def _big(user_id: str) -> Step:
     return lambda messages, tools, on_text=None: model.complete(messages, tools, on_text)
 
 
-def _light(user_id: str) -> Optional[Dict[str, Any]]:
+def _light(user_id: str, message: str = "") -> Optional[Dict[str, Any]]:
     """The light step's ``model_hint`` (None: the chat deployment), or None for no light step."""
     from app.features import users_store
     from app.utils import flags
 
     try:
-        if users_store.get_persona(user_id)["reply_model"] == "big":
+        persona = users_store.get_persona(user_id)
+        if persona["reply_model"] == "big":
+            return None
+        if persona["dialect"] in BIG_DIALECTS and lang.of(message) == lang.AR:
             return None
     except PyMongoError as exc:
         logger.warning("[router] his choice of model was not read, auto it is: %s", exc)
@@ -86,7 +95,8 @@ def for_user(user_id: str, message: str = "") -> Step:
     if allowance.over(user_id):
         return essentials.Step(config.SANDY_LIGHT_DEPLOYMENT or None)
     big = _big(user_id)
-    light = None if tool_groups.asks(message) else _light(user_id)
+    needs_big = tool_groups.asks(message) or self_answer.about(message)
+    light = None if needs_big else _light(user_id, message)
     return big if light is None else _Turn(big, light["model_hint"])
 
 

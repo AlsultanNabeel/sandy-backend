@@ -7,6 +7,7 @@
   POST /api/summary         {period, focus?} -> {text}
   GET  /api/stats           My Life's numbers: entries per day (30), this month's totals
   POST /api/budget          {amount}: the monthly spending limit (0 removes it)
+  POST /api/currency        {currency}: what his spending is counted in (ISO code; "" is none)
 
 A POST may carry its own ``id`` (32 hex): the app makes rows offline and sends them
 later, so the id it already uses must stay, and a resent POST must not double the row.
@@ -39,7 +40,7 @@ from app.brain.lang import say
 from app.config import ROUTE_BUDGET_S
 from app.brain.categorize import categorize_later
 from app.brain import when as W
-from app.features import users_store
+from app.features import trace_store, users_store
 from app.utils.user_profiles import current_user_id
 
 MAX_TEXT_CHARS = 2000
@@ -283,9 +284,10 @@ def register_blocks_api(app):
     @_answers_invalid
     def api_stats(claims):
         """My Life's numbers over the whole log (not the newest page the app holds): this
-        month's spending in all and per category, his limit, and habit progress."""
+        month's spending in all and per category, his limit and currency, and habit progress."""
         out = entries.stats()
         out["budget"] = users_store.get_budget(current_user_id())
+        out["currency"] = users_store.get_currency(current_user_id())
         out["habit_progress"] = habits.progress()
         return jsonify(out), 200
 
@@ -305,8 +307,14 @@ def register_blocks_api(app):
         # `said`: the line the app shows under the message, in his language: what was taken
         # out is back, or (when the turn only added) what it added is gone.
         only_added = all(c.get("op") == "created" for c in picked)
-        return jsonify({"ok": True, "undone": changes.undo(picked),
-                        "said": say("undo_said_removed" if only_added else "undo_said_back")}), 200
+        said = say("undo_said_removed" if only_added else "undo_said_back")
+        names = list(dict.fromkeys(decrypt_field(c.get("label") or "") for c in picked))
+        # On the trace as her own undo is, so «شو آخر شي عملتيه؟» knows of it (`features/self_state`).
+        trace = trace_store.Trace(current_user_id(), "board")
+        done = changes.undo(picked)
+        trace.add_tool("undo", {}, {"ok": bool(done), "reply": f"{said}: " + "، ".join(n for n in names[:3] if n)})
+        trace.finish(reply=said, routed_by="undo")
+        return jsonify({"ok": True, "undone": done, "said": said}), 200
 
     @app.route("/api/budget", methods=["POST"])
     @require_tenant
@@ -319,6 +327,18 @@ def register_blocks_api(app):
         if not users_store.set_budget(current_user_id(), float(amount)):
             raise _Invalid("not_saved", 503)
         return jsonify({"ok": True, "budget": float(amount)}), 200
+
+    @app.route("/api/currency", methods=["POST"])
+    @require_tenant
+    @_answers_invalid
+    def api_currency(claims):
+        """{currency}: the ISO code his spending is counted in; "" is none."""
+        code = _body().get("currency")
+        if not users_store.is_currency(code):
+            raise _Invalid("invalid_currency")
+        if not users_store.set_currency(current_user_id(), code):
+            raise _Invalid("not_saved", 503)
+        return jsonify({"ok": True, "currency": code}), 200
 
     @app.route("/api/entries/<entry_id>", methods=["PATCH"])
     @require_tenant

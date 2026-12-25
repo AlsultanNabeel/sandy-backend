@@ -51,6 +51,25 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertEqual(paths().last, "POST /api/connections/dismiss")
     }
 
+    /// GitHub shows her nothing until he picks: the page for it is what comes after connecting.
+    func testAfterConnectingHeIsTakenToPickWhatSheSees() async throws {
+        StubNetwork.install { request in
+            switch request.url?.path {
+            case "/api/connections/start": return (200, Data(#"{"url": "https://github.com/login"}"#.utf8))
+            case "/api/connections/finish": return (200, Data(#"""
+                {"service": {"key": "github", "name": "g", "status": "on", "own": false,
+                             "pick": "https://github.com/apps/x/installations/new"}}
+                """#.utf8))
+            default: return (200, Data("{}".utf8))
+            }
+        }
+        let store = ConnectionsStore()
+        let back = try url("sandy://connections/back?state=s&code=c&iss=")
+        let done = await store.connect("github", api: TestClient.make()) { _ in back }
+        XCTAssertTrue(done)
+        XCTAssertEqual(store.next, try url("https://github.com/apps/x/installations/new"))
+    }
+
     /// The button under her reply: his sign-in first, then his line so she goes on; closing the
     /// page sends nothing and leaves the button.
     func testTheButtonUnderHerReplyConnectsThenGoesOn() async throws {

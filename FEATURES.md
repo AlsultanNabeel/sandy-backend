@@ -101,7 +101,9 @@ How you use it, by talking:
   it, with the shop, the total, the currency, a category and the lines she can read. Arabic and
   English receipts both work. If one thing isn't clear (the total, the date, the currency) she asks
   for just that. The same receipt sent twice, or a bill that isn't paid yet, waits for your yes; a
-  receipt in another currency, she asks what it came to in yours. «تراجعي» takes it back.
+  receipt in another currency, she asks what it came to in yours. One that shows no currency
+  is counted in the one you chose in settings, and she says so; with none chosen, she asks. Tap the
+  expense in the app to see what was bought and the price of each. «تراجعي» takes it back.
 - «تذكري إني بحب القهوة بلا سكر» / "remember I take my coffee black": a fact.
 - «شو عندي اليوم؟», «شو صرفت هالشهر؟», "summarize my week": she reads it back, and the code
   does the sums, never the model.
@@ -499,6 +501,8 @@ are at that moment, not from a text about her.
 - What she can do on your account, what is switched off, and what failed the last time.
 - The last things she did in the past week, whether each one happened, and why when it did not.
 - What she cannot know she says she does not know.
+- In the chat a question about her is answered from a fresh reading, also with a typo in it; on a call,
+  an answer given without one is checked at once.
 
 In the map: §2.4 `self_state`, §2.8b.
 

@@ -21,7 +21,7 @@ from app.api.voice_ws.playback import _OUT_BYTES_PER_S, _Playback, _pace_line, _
 from app.api.voice_ws.speaker import _RecentAudio
 from app.api.voice_ws.spoken_turn import _Turn
 from app.api.voice_ws.tool_rounds import _ToolRounds
-from app.brain import honesty
+from app.brain import honesty, self_answer
 from app.features import robot_voice, trace_store
 from app.features.day_brief import greets as greeting
 from app.utils import timed
@@ -307,7 +307,9 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 turn.heard.append(user_text)
             carried.trace.end_live_turn()
             sandy_text, in_tool_turn = tools.her_answer(sandy_text)
-            fix = honesty.voice_correction(sandy_text, tools.turn_worked, spoken)
+            fix = honesty.voice_correction(sandy_text, tools.turn_worked, spoken) or (
+                None if in_tool_turn else self_answer.voice_note(
+                    " ".join(turn.heard), tools.turn_worked, sandy_text, spoken))
             redone, _lang_cut["on"] = _lang_cut["on"], False
             _lang_cut["again"] = redone
             if redone:

@@ -22,8 +22,14 @@ DAY = (datetime.now(USER_TZ).date().replace(day=1) - timedelta(days=1)).replace(
 PRINTED = f"{DAY:%d/%m/%Y}"
 
 
+def _foot(total, *more):
+    return [{"label": "المجموع", "amount": total, "is": "total"},
+            *({"label": label, "amount": amount, "is": what} for label, amount, what in more)]
+
+
 def _seen(**over):
-    return {"kind": "receipt", "shop": "كارفور", "total": 120.5, "total_printed": "١٢٠٫٥٠", "currency": "ILS",
+    return {"kind": "receipt", "shop": "كارفور", "total": 120.5, "foot": _foot("١٢٠٫٥٠"),
+            "currency_printed": "₪", "currency": "ILS",
             "date_printed": PRINTED, "date": DAY.isoformat(), "time": "18:20", "number": None,
             "category": "food", "tax": 17.5, "discount": 10,
             "lines": [{"name": "حليب", "qty": 2, "price": 12}, {"name": "خبز", "price": 5}],
@@ -84,7 +90,7 @@ def test_a_printed_amount_is_read_by_the_code(printed, can_be):
 
 
 @pytest.mark.parametrize("over", [
-    {"total": 125.5}, {"total": None}, {"total_printed": ""}, {"unclear": ["total"]}, {"total": -5, "total_printed": "-5"}])
+    {"total": 125.5}, {"total": None}, {"foot": []}, {"foot": None}, {"unclear": ["total"]}, {"total": -5, "foot": _foot("-5")}])
 def test_a_total_that_is_not_the_printed_one_is_asked_about_and_never_summed(reader, over):
     reader.answer = _seen(**over)
     pid = _photo()
@@ -92,6 +98,79 @@ def test_a_total_that_is_not_the_printed_one_is_asked_about_and_never_summed(rea
     assert out["needs"] == "total" and not out["ok"] and _rows() == []
     done = _save(pid, message="دفعت ١٣٠", total=130)
     assert done["ok"] and _rows()[0]["data"]["amount"] == 130 and len(reader.asked) == 1
+
+
+# A market's receipt as it is printed: total, net, cash handed over, change; no currency on it, its
+# address in Egypt, and the month of its date smudged.
+MARKET = {"kind": "receipt", "shop": "Zahran Market", "total": 293.99, "currency_printed": None, "currency": None,
+          "foot": _foot("293.99", ("الصافي", "293.99", "total"), ("المدفوع", "300.00", "cash"),
+                        ("الباقي", "6.01", "change")),
+          "date_printed": "26-1?-2017", "date": None, "time": "18:05",
+          "number": "73492", "category": "food",
+          "lines": [{"name": "زيت صني 870 مل", "qty": 1, "price": 15.5}, {"name": "تونة صن شاين", "qty": 3, "price": 59.25}],
+          "unclear": ["date"]}
+
+
+@pytest.mark.parametrize("over", [
+    {}, {"total": 300}, {"total": 300, "currency": "JOD"},
+    {"total": 300, "foot": [{**row, "is": "total"} for row in MARKET["foot"]]}])
+def test_the_cash_handed_over_is_not_the_total(reader, over):
+    """However the model reads it, and whatever the chat's model adds beside his answers."""
+    reader.answer = {**MARKET, **over}
+    pid = _photo()
+    assert _save(pid)["needs"] == "currency"
+    assert _save(pid, message="جنيه مصري", currency="EGP")["needs"] == "date"
+    out = _save(pid, message="اليوم", date="اليوم", total=300, currency="JOD")
+    [row] = _rows()
+    assert out["ok"] and (row["data"]["amount"], row["data"]["currency"]) == (293.99, "EGP")
+    assert row["text"] == "Zahran Market" and "Zahran Market" in out["reply"] and "المحل" in out["tell"]
+    assert [x["name"] for x in row["data"]["lines"]] == ["زيت صني 870 مل", "تونة صن شاين"]
+    assert "٢٩٣.٩٩ جنيه" in out["reply"] and len(reader.asked) == 1
+
+
+@pytest.mark.parametrize("said, foot, total", [
+    (50, _foot("50.00", ("Cash", "50.00", "cash")), 50),
+    (50, [{"label": "نقداً", "amount": "50", "is": "cash"}], 50),
+    (100, _foot("80", ("Cash", "100", "cash")), None),                      # no change to tell by
+    (100, _foot("100", ("مدفوع مقدماً", "60", "other"), ("المتبقي", "40", "change")), 100),
+    (90, _foot("99", ("Subtotal", "90", "subtotal"), ("Tax", "9", "tax")), None),
+    (6.01, MARKET["foot"], None), (294, MARKET["foot"], None),
+    (300, [{"label": "Cash", "amount": "300", "is": "cash"}, {"label": "Change", "amount": "6", "is": "change"}], None)])
+def test_the_total_is_the_one_the_printed_amounts_bear_out(said, foot, total):
+    assert receipts.total_of(said, foot) == total
+
+
+def test_a_currency_not_printed_is_the_one_he_chose_and_never_a_guess(reader):
+    _save(_photo())                                     # his usual is known, but he chose none
+    unmarked = {"currency_printed": None, "currency": "JOD"}
+    reader.answer = _seen(**unmarked, shop="B", time="10:00")
+    pid = _photo(b"\xff\xd8 two")
+    out = _save(pid)
+    assert out["needs"] == "currency" and "العملة" in out["reply"] and len(_rows()) == 1
+    assert _save(pid, message="شيكل", currency="ILS")["ok"]
+    users_store.set_currency("userA", "ILS")
+    reader.answer = _seen(**unmarked, shop="C", time="11:00")
+    out = _save(_photo(b"\xff\xd8 three"))
+    assert out["ok"] and "العملة مش مكتوبة" in out["reply"] and "شيكل" in out["reply"] and "الدائمة" in out["tell"]
+    # Printed but not readable is asked about even then.
+    reader.answer = _seen(**unmarked, shop="D", time="12:00", unclear=["currency"])
+    assert _save(_photo(b"\xff\xd8 four"))["needs"] == "currency"
+    assert {r["data"]["currency"] for r in _rows()} == {"ILS"}
+
+
+def test_beside_his_answer_nothing_of_the_models_is_taken(reader):
+    reader.answer = _seen(unclear=["date"])
+    pid = _photo()
+    assert _save(pid)["needs"] == "date"
+    assert _save(pid, message="اليوم", date="اليوم", total=300, currency="JOD", in_his_currency=9)["ok"]
+    [row] = _rows()
+    assert (row["data"]["amount"], row["data"]["currency"]) == (120.5, "ILS") and "paid" not in row["data"]
+
+
+def test_a_reading_kept_in_an_older_shape_is_read_again(reader):
+    pid = _photo()
+    attachments.keep_reading(pid, {"of": [pid], "reading": {"kind": "receipt", "total": 300}})
+    assert _save(pid)["ok"] and _rows()[0]["data"]["amount"] == 120.5
 
 
 def test_a_number_he_did_not_say_is_not_taken_for_his(reader):
@@ -173,7 +252,7 @@ def test_two_purchases_alike_are_two(reader):
     _save(_photo())
     reader.answer = _seen(time="21:05")
     assert _save(_photo(b"\xff\xd8 two"))["ok"]
-    reader.answer = _seen(total=90, total_printed="90")
+    reader.answer = _seen(total=90, foot=_foot("90"))
     assert _save(_photo(b"\xff\xd8 three"))["ok"]
     assert len(_rows()) == 3
 
@@ -211,14 +290,14 @@ def test_a_bill_not_paid_waits_and_a_refund_is_not_spending(reader):
     pid = _photo()
     assert _save(pid)["needs_confirmation"] and _rows() == []
     assert _save(pid, message="اه", confirmed=True)["ok"]
-    reader.answer = _seen(kind="refund", total=-40, total_printed="-40.00")
+    reader.answer = _seen(kind="refund", total=-40, foot=_foot("-40.00"))
     out = _save(_photo(b"\xff\xd8 back"))
     assert not out["ok"] and "٤٠" in out["reply"] and len(_rows()) == 1
 
 
 def test_a_receipt_in_another_currency_is_asked_in_his_and_never_converted(reader):
     _save(_photo())
-    reader.answer = _seen(shop="Duty Free", total=20, total_printed="$20.00", currency="USD", time="09:00")
+    reader.answer = _seen(shop="Duty Free", total=20, foot=_foot("$20.00"), currency="USD", time="09:00")
     pid = _photo(b"\xff\xd8 usd")
     out = _save(pid, in_his_currency=72)        # a rate of the model's own
     assert out["needs"] == "in_his_currency" and "دولار" in out["reply"] and "شيكل" in out["reply"]
@@ -229,7 +308,7 @@ def test_a_receipt_in_another_currency_is_asked_in_his_and_never_converted(reade
 
 
 def test_the_currency_he_names_is_kept_as_his(reader):
-    reader.answer = _seen(currency="USD", total=20, total_printed="20", date_printed=PRINTED)
+    reader.answer = _seen(currency="USD", total=20, foot=_foot("20"), date_printed=PRINTED)
     pid = _photo()
     out = _save(pid, message="مصاريفي بالجنيه", with_image=True, his_currency="egp")
     assert out["needs"] == "in_his_currency" and users_store.get_currency("userA") == "EGP"

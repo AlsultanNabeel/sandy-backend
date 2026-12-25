@@ -10,7 +10,7 @@ from types import SimpleNamespace as NS
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
-from app.brain import background, context, stm
+from app.brain import background, past_turns, stm
 from app.utils.user_profiles import active_user_profile_context
 
 
@@ -44,7 +44,7 @@ def test_a_full_thread_still_shows_what_he_said_on_the_call(memory):
     stm.save("userA", "userA", "موعدي مع الدكتور الأحد", "تمام", via="call", source="voice")
     own, shown = stm.history("c", "userA")
     assert len(own) == stm.MAX_STM_MESSAGES
-    seen = [m["content"] for m in context.history_messages(shown)]
+    seen = [m["content"] for m in past_turns.messages(shown)]
     assert "موعدي مع الدكتور الأحد" in seen and "سؤال 0" in seen
 
 

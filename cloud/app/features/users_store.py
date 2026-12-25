@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -328,11 +329,17 @@ def set_onboarding(
 
 
 def get_currency(user_id: str) -> str:
-    """The currency he said his spending is counted in (its ISO code); "" when he never did."""
+    """The currency he chose his spending to be counted in (its ISO code); "" when he never did."""
     return str((get_user(user_id) or {}).get("currency") or "")
 
 
+def is_currency(code: Any) -> bool:
+    """Whether ``code`` can be chosen: three Latin capitals, or "" for none."""
+    return isinstance(code, str) and re.fullmatch(r"([A-Z]{3})?", code) is not None
+
+
 def set_currency(user_id: str, code: str) -> bool:
+    """Counts from the next expense on; what is recorded stays as it was."""
     coll = _coll()
     if coll is None or not user_id:
         return False
@@ -543,6 +550,14 @@ def get_persona(user_id: str) -> Dict[str, Any]:
     }
 
 
+def dialect_changed_at(user_id: str) -> Optional[datetime]:
+    """When he last changed her dialect; None when he never did. What she said before it is in
+    another dialect (`past_turns.messages`)."""
+    if _coll() is None or not user_id:
+        return None
+    return as_utc(((get_user(user_id) or {}).get("persona") or {}).get("dialect_at"))
+
+
 def set_persona(
     user_id: str,
     dialect: Optional[str] = None,
@@ -557,6 +572,9 @@ def set_persona(
     sets: Dict[str, Any] = {}
     if dialect is not None:
         sets["persona.dialect"] = dialect.strip()[:30]
+        # The app's screen saves every field each time: only another dialect is a change.
+        if sets["persona.dialect"] != get_persona(user_id)["dialect"]:
+            sets["persona.dialect_at"] = _now()
     if custom_instructions is not None:
         sets["persona.custom_instructions"] = custom_instructions.strip()[:2000]
     if reply_model is not None:

@@ -5,7 +5,7 @@ import logging
 import time
 from typing import Optional
 
-from app.brain.persona import build_effective_persona
+from app.brain.persona import build_effective_persona, dialect_line
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +19,7 @@ _VISION_CONTEXT = (
 
 def _build_sandy_vision_system(user_id: Optional[str] = None) -> str:
     """ساندي الفعلية (تخصيص المستخدم أو الافتراضية + قفل الهوية) + سياق الصورة."""
-    return f"{build_effective_persona(user_id).strip()}\n\n{_VISION_CONTEXT}"
+    return f"{build_effective_persona(user_id).strip()}\n\n{_VISION_CONTEXT}\n\n{dialect_line(user_id)}"
 
 
 def analyze_image_with_azure(image_bytes: bytes, prompt: str, *,

@@ -22,7 +22,7 @@ from app.brain import lang
 
 _FILE = Path(__file__).with_name("connections_list.json")
 FOUND_MAX = 6
-_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": ""})
+_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": "", **dict.fromkeys(map(chr, range(0x64B, 0x653)), "")})
 _WORD = re.compile(r"\w+")
 
 
@@ -78,6 +78,22 @@ def _forms(word: str) -> List[str]:
     """A word he said, and it without a letter before it or «ي، ك، نا» after it (بنوشن، ملاحظاتي)."""
     heads = [word, *([word[1:]] if re.match(r"[وبلف]\w{3}", word) else [])]
     return [*heads, *(re.sub(r"(?<=\w{3})(?:ي|ك|نا)$", "", h) for h in heads)]
+
+
+def _bare(text: str) -> str:
+    """A name as it is compared: one word, and an Arabic one without its long vowels (جيت هب، جيت هاب)
+    when enough of it is left to be no other word."""
+    whole = "".join(_words(text))
+    short = whole[:1] + re.sub("[اوي]", "", whole[1:])
+    return short if len(short) > 3 else whole
+
+
+def named(text: str) -> List[str]:
+    """The services a text calls by name, however he spells it."""
+    said = _words(text)
+    spoken = {_bare("".join([form, *said[at + 1:at + size]]))
+              for at in range(len(said)) for size in (1, 2, 3) for form in _forms(said[at])}
+    return [key for key in by_key() if any(_bare(n) in spoken for n in names(key))]
 
 
 @lru_cache(maxsize=1)

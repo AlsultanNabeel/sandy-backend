@@ -3,6 +3,7 @@ in both languages: a part of `lang.PHRASES`."""
 
 PHRASES = {
     "connect_where": {"ar": "من شاشة الخدمات: sandy://connections", "en": "from the Services screen: sandy://connections"},
+    "connect_where_button": {"ar": "من الزر تحت", "en": "with the button below"},
     # The card under her reply: its button, and what it sends as his once connected.
     "connect_button": {"ar": "اربط {service}", "en": "Connect {service}"},
     "connect_button_no": {"ar": "لا", "en": "No"},
@@ -20,6 +21,16 @@ PHRASES = {
     "connect_forbidden": {"ar": "{service} ما سمحلي: الإذن اللي أعطيتني إياه ما بيغطّي هالإشي.",
                           "en": "{service} didn't let me: the permission you gave doesn't cover this."},
     "connect_refused": {"ar": "{service} ما قبل هالطلب.", "en": "{service} didn't accept that request."},
+    "connect_missing": {"ar": "ما لقيته على {service}، فما صار إشي.", "en": "I didn't find it on {service}, so nothing was done."},
+    "connect_invalid": {"ar": "{service} ما قبل اللي انكتب، فما صار إشي. خلينا نعدّله ونجرّب.",
+                        "en": "{service} didn't take what was written, so nothing was done. Let's change it and try again."},
+    # GitHub: which of his projects she may work in, picked on its own page.
+    "connect_pick": {"ar": "اختار المشاريع لساندي", "en": "Pick the projects for Sandy"},
+    "connect_no_access": {"ar": "ما عندي إذن على {project} على {service}، فما صار إشي. {where}، وارجع احكيلي أعيدها.",
+                          "en": "I don't have access to {project} on {service}, so nothing was done. {where}, then ask me again."},
+    "connect_that_project": {"ar": "هالمشروع", "en": "that project"},
+    "connect_pick_card": {"ar": "اختاره من البطاقة تحت", "en": "Pick it from the card below"},
+    "connect_pick_screen": {"ar": "اختاره من شاشة الخدمات بالتطبيق", "en": "Pick it from the Services screen in the app"},
     "connect_said_no": {"ar": "{service} ما قبل، وقال: «{said}»", "en": "{service} refused and said: “{said}”"},
     "connect_unsure": {"ar": "انقطع الخط مع {service} بعد ما بعتت، وما بعرف إذا انعملت. شيّك هناك قبل ما نعيدها.",
                        "en": "The line to {service} broke after I sent it, and I can't tell if it was done. "
@@ -73,6 +84,25 @@ PHRASES = {
     "connect_field_state": {"ar": "الحالة", "en": "State"},
     "connect_field_method": {"ar": "النوع", "en": "Kind"},
     "connect_field_labels": {"ar": "التصنيفات", "en": "Labels"},
+    "connect_field_state_reason": {"ar": "السبب", "en": "Reason"},
+    "connect_field_assignees": {"ar": "لمين", "en": "Assigned to"},
+    "connect_field_milestone": {"ar": "المرحلة", "en": "Milestone"},
+    "connect_field_type": {"ar": "التصنيف", "en": "Type"},
+    "connect_field_duplicate_of": {"ar": "مكررة عن", "en": "Duplicate of"},
+    "connect_field_metadata": {"ar": "تفاصيل النشر", "en": "Post details"},
+    # A value a service writes as a code, in his words.
+    "connect_value_open": {"ar": "مفتوحة", "en": "open"},
+    "connect_value_closed": {"ar": "مسكّرة", "en": "closed"},
+    "connect_value_completed": {"ar": "خلصت", "en": "done"},
+    "connect_value_not_planned": {"ar": "ما رح تنعمل", "en": "not planned"},
+    "connect_value_reopened": {"ar": "انفتحت من جديد", "en": "reopened"},
+    "connect_value_duplicate": {"ar": "مكررة", "en": "duplicate"},
+    "connect_value_accepted": {"ar": "جاي", "en": "going"},
+    "connect_value_declined": {"ar": "مش جاي", "en": "not going"},
+    "connect_value_tentative": {"ar": "يمكن", "en": "maybe"},
+    "connect_value_shareNow": {"ar": "هلأ", "en": "now"},
+    "connect_value_addToQueue": {"ar": "بالدور", "en": "in the queue"},
+    "connect_value_customScheduled": {"ar": "بالوقت المحدد", "en": "at the time given"},
     # The app's Services screen.
     "connect_no_store": {"ar": "ما قدرت أحفظ الربط هلأ. جرّب بعد شوي.", "en": "I couldn't keep the connection right now. Try again in a bit."},
     "connect_not_ready": {"ar": "هاي الخدمة لسا مش مجهّزة عندنا.", "en": "This service isn't set up on our side yet."},

@@ -64,11 +64,13 @@ struct LifeStats: Codable, Hashable {
     /// This month's spending per category, and the monthly limit (0 = none).
     var byCategory: [String: Double]?
     var budget: Double?
+    /// The ISO code he chose his spending to be counted in; "" or nil = none yet.
+    var currency: String?
     /// Habit commitment up to yesterday, counted by the server (blocks/habits.py).
     var habitProgress: HabitProgress?
 
     enum CodingKeys: String, CodingKey {
-        case spent, budget
+        case spent, budget, currency
         case byCategory = "by_category"
         case habitProgress = "habit_progress"
     }

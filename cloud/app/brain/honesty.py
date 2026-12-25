@@ -290,7 +290,7 @@ def claims(text: str) -> Set[str]:
 def unbacked(text: str, worked: Iterable[str]) -> Set[str]:
     """The claims in ``text`` that no tool in ``worked`` (the names of the tools of the turn
     that worked) backs; «done» is backed by any of them."""
-    done = set(worked)
+    done = set(worked) - {"self_state"}   # reading what she did is not doing it
     return {k for k in claims(text) if not (done if k == _ANY else BACKED_BY[k] & done)}
 
 
@@ -343,6 +343,7 @@ def honest(text: str, worked: Iterable[str], results: List[Tuple[str, Dict[str, 
     is the held action's question, ours and already true, kept last. A tool's reply the
     kept text already holds is not put in again: a reply rewritten after a first correction
     carries them already (`loop`, the second pass after the language check)."""
+    from app.brain import self_answer
     worked = list(worked)
     body = text[: -len(question)] if question and text.endswith(question) else text
     kept = "".join(s for s in _sentences(body) if not unbacked(s, worked)).strip()
@@ -350,13 +351,20 @@ def honest(text: str, worked: Iterable[str], results: List[Tuple[str, Dict[str, 
             if r.get("reply") and not r.get("needs_confirmation")]
     out = "\n".join(t for t in [*(t for t in dict.fromkeys(said) if t not in kept), kept] if t)
     if not out and not question:
-        out = lang.say("nothing_done")
+        out = self_answer.fallback(results) or lang.say("nothing_done")
     return "\n".join(t for t in (out, question) if t)
+
+
+def with_past(worked: Iterable[str], results: Iterable[Tuple[str, Dict[str, Any]]]) -> List[str]:
+    """``worked`` and the tools the turn's reading says she had done before."""
+    return [*worked, *(n for name, r in results if name == "self_state" for n in r.get("did") or [])]
 
 
 def correct(text: str, worked: Iterable[str], results: List[Tuple[str, Dict[str, Any]]],
             question: str = "") -> str:
-    """The reply to send: ``text`` itself when everything it claims is backed."""
+    """The reply to send: ``text`` itself when everything it claims is backed. What the turn read
+    of her past doings (`self_state`'s ``did``) backs saying them: «آخر شي عملته، حذفت…» is an answer."""
+    worked = with_past(worked, results)
     missing = unbacked(text, worked)
     if not missing:
         return text

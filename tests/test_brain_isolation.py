@@ -5,7 +5,7 @@ from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_r
 
 from app.utils.ltm_crypto import encrypt_field
 from app.blocks import entries, items, schedules, vector_index
-from app.brain import context, loop, tools
+from app.brain import context, loop, past_turns, tools
 from app.brain.ctx import TurnCtx
 from app.utils.user_profiles import active_user_profile_context
 
@@ -106,7 +106,7 @@ def test_misheard_audio_is_left_out_of_the_history():
     turns = [{"role": "user", "content": "<noise>"},
              {"role": "user", "content": "お待たせいたしました"},
              {"role": "user", "content": "مرحبا"}]
-    assert [m["content"] for m in context.history_messages(turns)] == ["مرحبا"]
+    assert [m["content"] for m in past_turns.messages(turns)] == ["مرحبا"]
 
 
 def test_the_voice_reading_a_reply_skips_its_emoji(monkeypatch):

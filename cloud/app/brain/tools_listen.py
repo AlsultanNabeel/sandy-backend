@@ -130,7 +130,8 @@ def _parsed(text: str) -> Dict[str, Any]:
 
 def _ask(words: str, user_id: str) -> Dict[str, Any]:
     from app.brain import background
-    language = "English" if lang.current() == lang.EN else "Levantine Arabic"
+    from app.brain.persona import spoken_arabic
+    language = "English" if lang.current() == lang.EN else spoken_arabic(user_id)
     system = _PROMPT.format(language=language, points=MAX_POINTS, tasks=MAX_TASKS)
     resp = background.call("listen_summary", [{"role": "system", "content": system},
                                               {"role": "user", "content": words}],

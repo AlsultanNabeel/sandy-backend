@@ -55,6 +55,21 @@ def test_a_plain_answer_is_the_light_models_alone(brain_db, steps):  # noqa: F81
     assert asked == [("light", None)]
 
 
+@pytest.mark.parametrize("dialect, message, who", [
+    ("maghrebi", "كيفك اليوم؟", "big"), ("gulf", "كيفك اليوم؟", "big"),
+    ("maghrebi", "how are you today", "light"),
+    ("egyptian", "كيفك اليوم؟", "light"), ("palestinian", "كيفك اليوم؟", "light")])
+def test_a_dialect_the_light_model_does_not_speak_is_the_big_models(
+        brain_db, steps, monkeypatch, dialect, message, who):  # noqa: F811
+    asked, light, big = steps
+    monkeypatch.setattr(users_store, "get_persona", lambda uid: {
+        "dialect": dialect, "custom_instructions": "", "reply_model": "auto", "reply_length": "auto"})
+    answer = "Fine, thanks" if message.isascii() else "لاباس"
+    (big if who == "big" else light).append(model.Reply(text=answer))
+    assert _turn(message)["final_response"] == answer
+    assert asked == [(who, None)]
+
+
 def test_a_tool_hands_the_step_and_the_rest_of_the_turn_to_the_big_model(brain_db, steps):  # noqa: F811
     asked, light, big = steps
     light.append(model.Reply(tool_calls=[model.ToolCall("x1", "list_add",

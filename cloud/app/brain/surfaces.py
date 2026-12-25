@@ -112,6 +112,7 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/stats": t("summarize"),
     "POST /api/summary": t("summarize"),
     "POST /api/budget": t("settings"),
+    "POST /api/currency": t("settings"),
     "POST /api/undo": t("undo"),
     "GET /api/items": t("recall"),
     "GET /api/items/lists": t("recall"),

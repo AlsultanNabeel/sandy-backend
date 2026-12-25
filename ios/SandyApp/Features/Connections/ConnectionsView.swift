@@ -163,6 +163,7 @@ struct ConnectionsView: View {
             try await webSignIn.authenticate(using: page, callbackURLScheme: "sandy")
         }
         if done { Haptics.play(.success) }
+        if done, let page = store.next { openURL(page) }
         return done
     }
 }

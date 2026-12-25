@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Any, Dict, Optional
 
-from app.brain.persona import build_effective_persona
+from app.brain.persona import build_effective_persona, dialect_line
 from app.brain import model, tools_blocks
 from app.brain.ctx import TurnCtx
 from app.features import trace_store
@@ -28,7 +28,7 @@ def summarize_text(user_id: str, period: str, focus: str = "", *,
     from app.features.rules_store import rules_block
     system = "\n\n".join(p for p in (build_effective_persona(user_id or None),
                                      address_instruction(), rules_block(user_id),
-                                     result["instruction"]) if p)
+                                     result["instruction"], dialect_line(user_id)) if p)
     rows = json.dumps({k: result[k] for k in ("period", "from", "to", "rows")},
                       ensure_ascii=False, default=str)
     with trace_store.background(user_id, "summary"):

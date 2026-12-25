@@ -16,6 +16,8 @@ final class ConnectionsStore: LoadableStore {
     @Published var offered: [String] = []
     /// The service being connected or disconnected: its row waits.
     @Published var busy: String?
+    /// Where he goes on to right after connecting one that shows her nothing until he picks.
+    private(set) var next: URL?
 
     var offers: [ListedService] { groups.flatMap(\.services).filter { offered.contains($0.key) } }
 
@@ -61,6 +63,7 @@ final class ConnectionsStore: LoadableStore {
     func connect(_ service: String, api: APIClient, signIn: (URL) async throws -> URL) async -> Bool {
         guard busy == nil else { return false }
         busy = service
+        next = nil
         defer { busy = nil }
         clearNotice()
         do {
@@ -76,7 +79,7 @@ final class ConnectionsStore: LoadableStore {
                     notify("connections.refused")
                     return false
                 }
-                _ = try await api.finishConnection(handed)
+                next = try await api.finishConnection(handed).pickURL
             }
             // Connected already: a list that does not come is the next read's.
             if let page = try? await api.connections() { show(page) }

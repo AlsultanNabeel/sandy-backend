@@ -23,12 +23,12 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, quick_answer, refusals,
-                       router, step_lines, stm, stops, tool_groups, tools, tools_browser,
+from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, past_turns, quick_answer,
+                       refusals, router, self_answer, step_lines, stm, stops, tool_groups, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
-from app.features import day_brief, jobs, trace_store
+from app.features import day_brief, jobs, trace_store, users_store
 from app.utils.tenant_version import turn_scope
 from app.utils import turn_timing
 from app.utils.thread_pool import at_once
@@ -47,7 +47,7 @@ SIDE_BY_SIDE = frozenset({"web_search", "weather", "recall", "summarize", "devic
 # it stays on top of the answer instead of being wiped when the second call starts, so his
 # first words come before the tool and the second call, not after. Never before a change: a
 # line said ahead of an add or a delete would be a promise the tool may not keep.
-LOOKUP_TOOLS = SIDE_BY_SIDE | {"page_read", "person_recall", "service_read"}
+LOOKUP_TOOLS = SIDE_BY_SIDE | {"page_read", "person_recall", "service_read", "self_state"}
 
 
 def _for_model(result: Dict[str, Any]) -> str:
@@ -528,7 +528,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
             body = "\n\n".join(t for t in (_without(question, outcome["text"]), *notices) if t)
             outcome = {**outcome, "text": _joined(body, question)}
     # The fill he can watch is the app's own button (`live`): a link the model wrote is taken out.
-    outcome = {**outcome, "text": _unlinked(outcome.get("text") or "")}
+    outcome = {**outcome, "text": self_answer.greeting(_unlinked(outcome.get("text") or ""), message)}
     shown = None
     # Three reads that need nothing of one another, side by side as `context.build_system`'s:
     # the stream's `done` waits for one round trip after the last word, not three.
@@ -610,7 +610,8 @@ def _parts(ctx: TurnCtx, outcome: Dict[str, Any], text: str, undo: Optional[Dict
 
 def _stood(text: str, ctx: TurnCtx, question: str) -> str:
     """What the reply says of a fill's state stands on a tool that read it (`honesty.fill_state`),
-    for an account with the browser on."""
+    for an account with the browser on, and what it says of her parts on her state (`self_answer`)."""
+    text = self_answer.stood(text, ctx, question)
     if not tools_browser.offered(ctx.user_id):
         return text
     return honesty.fill_state(text, ctx.results, question, lambda: tools_browser.fill_lines(ctx.user_id),
@@ -795,13 +796,12 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
                                                         thread_id=thread_id,
                                                         told=told, memory=memory,
                                                         brief=day_brief.brief_block(brief))
-                tools_browser.remembered(ctx, [*memory, *(m["content"] for m in context.history_messages(history))])
-                if note:
-                    changing += "\n\n" + note
-                # The steady part first and the changing one after the conversation: the provider
-                # caches everything before the first message that changed (`context.build_system`).
-                messages = [{"role": "system", "content": steady},
-                            *context.history_messages(history),
+                past = past_turns.messages(history, users_store.dialect_changed_at(user_id))
+                tools_browser.remembered(ctx, [*memory, *(m["content"] for m in past)])
+                live = "" if attachments else self_answer.reading(message, ctx)
+                changing = "\n\n".join(t for t in (changing, live, note) if t)
+                # The changing part goes last: the provider caches all before it (`context.build_system`).
+                messages = [{"role": "system", "content": steady}, *past,
                             {"role": "system", "content": changing},
                             {"role": "user", "content": _user_content(message, list(attachments))}]
             watch = stops.Watch(user_id, thread_id, began)

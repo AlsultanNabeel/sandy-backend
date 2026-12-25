@@ -234,6 +234,14 @@ def test_a_request_finds_its_service(asked, first):
     assert found[0] == first and len(found) <= connections_list.FOUND_MAX
 
 
+@pytest.mark.parametrize("said, key", [
+    ("مشاريعي ع جيت هب", "github"), ("بالجيتهاب", "github"), ("شو في بمندي اليوم", "monday"),
+    ("بالكليك اب", "clickup"), ("احجز ع الخطوط التركية", "turkish"), ("open Hugging Face", "huggingface")])
+def test_a_service_is_known_by_name_however_he_spells_it(said, key):
+    assert connections_list.named(said) == [key]
+    assert connections_list.named("ارسل الرد على لينا، وافتح كود البرنامج") == []
+
+
 def test_a_request_the_list_does_not_serve_finds_none():
     assert connections_list.find("شو أخبارك اليوم") == [] and connections_list.find("") == []
 
