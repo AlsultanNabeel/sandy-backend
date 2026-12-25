@@ -10,7 +10,8 @@ import UIKit
 enum MarkdownBlock: Equatable {
     case paragraph(String)
     case heading(Int, String)
-    case list(ordered: Bool, items: [String])
+    /// `start`: the number its first item carries.
+    case list(ordered: Bool, items: [String], start: Int = 1)
     case quote(String)
     case code(language: String, body: String)
     case table(header: [String], rows: [[String]])
@@ -121,6 +122,9 @@ enum ChatMarkdown {
 
     private static func readList(_ lines: [String], _ i: inout Int, ordered: Bool) -> MarkdownBlock {
         var items: [String] = []
+        // A paragraph between two items ends the list: the one after it counts on from its own number.
+        let first = lines[i].trimmingCharacters(in: .whitespaces)
+        let start = ordered ? Int(Digits.latin(String(first.prefix { $0.isNumber }))) ?? 1 : 1
         while i < lines.count {
             let t = lines[i].trimmingCharacters(in: .whitespaces)
             let indented = lines[i].first?.isWhitespace == true
@@ -147,7 +151,7 @@ enum ChatMarkdown {
             }
             i += 1
         }
-        return .list(ordered: ordered, items: items)
+        return .list(ordered: ordered, items: items, start: start)
     }
 
     private static func readTable(_ lines: [String], _ i: inout Int, header line: String) -> MarkdownBlock {
@@ -222,9 +226,9 @@ enum ChatMarkdown {
             switch block {
             case .paragraph(let s), .quote(let s): return words(s)
             case .heading(_, let s): return words(s)
-            case .list(let ordered, let items):
+            case .list(let ordered, let items, let start):
                 return items.enumerated()
-                    .map { (ordered ? "\($0.offset + 1). " : "• ") + words($0.element) }
+                    .map { (ordered ? "\($0.offset + start). " : "• ") + words($0.element) }
                     .joined(separator: "\n")
             case .code(_, let body): return body
             case .table(let header, let rows):
@@ -260,11 +264,11 @@ struct MarkdownText: View {
                 .foregroundColor(Theme.Colors.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-        case .list(let ordered, let items):
+        case .list(let ordered, let items, let start):
             VStack(alignment: .leading, spacing: Theme.Spacing.xs + 2) {
                 ForEach(Array(items.enumerated()), id: \.offset) { n, item in
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                        Text(ordered ? "\(n + 1)." : "•")
+                        Text(ordered ? "\(n + start)." : "•")
                             .font(Theme.Typography.body.monospacedDigit())
                             .foregroundColor(Theme.Colors.secondaryText)
                         line(item)
