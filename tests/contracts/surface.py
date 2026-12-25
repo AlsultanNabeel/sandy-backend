@@ -1,13 +1,14 @@
 """Every contract between the server, the app and the robot, in one place.
 
 `ROUTES` is every HTTP route the server registers, with its methods and who calls it;
-`SOCKETS` the three sockets and the frames each side sends; `VERSIONED` what carries a
+`SOCKETS` the sockets and the frames each side sends; `VERSIONED` what carries a
 version on the wire. `tests/contracts/test_surface.py` holds the server's real routes to it
 both ways, so a route nobody listed, or a listed one that went, fails and is named.
 
 Who calls a route:
   APP        the iPhone app (its widget and share extension too), the owner's screens in it
   ROBOT      the robot's brain board
+  DRIVER     the browser's own machine, let in by a ticket the server gave it (§2.4g of the map)
   PUBLISHER  `scripts/publish_firmware.py`, run by the owner
   WEBHOOK    RevenueCat
   MAIL       a link in an email Sandy sent, opened in a browser
@@ -19,6 +20,7 @@ from __future__ import annotations
 APP = ("app",)
 ROBOT = ("robot",)
 APP_AND_ROBOT = ("app", "robot")
+DRIVER = ("driver",)
 PUBLISHER = ("publisher",)
 WEBHOOK = ("webhook",)
 MAIL = ("mail",)
@@ -243,6 +245,8 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     # weather
     "/api/weather": ({"GET"}, APP),
     # (outside /api)
+    "/driver": ({"GET"}, DRIVER),
+    "/driver/page": ({"GET"}, DRIVER),
     "/health": ({"GET"}, OPS),
     "/robot": ({"GET"}, ROBOT),
     "/static/<path:filename>": ({"GET"}, OPS),
@@ -263,7 +267,7 @@ GONE = (
     "/api/nodes/<node_id>/room/light-arm",
 )
 
-# The sockets: the frames each side sends, by their `type` (§3.1, §4.5 of the map).
+# The sockets: the frames each side sends, by their `type` (§3.1, §4.5 of the map; the driver's, §2.4g).
 SOCKETS = {
     "/voice": {
         "users": APP_AND_ROBOT,
@@ -280,6 +284,12 @@ SOCKETS = {
         "to_server": ("hello", "info", "beat", "ack", "event", "ir"),
         "to_client": ("auth_ok", "error", "cmd", "renew", "restart", "beat"),
     },
+    "/driver": {
+        "users": DRIVER,
+        "to_server": ("hello", "act", "told", "stops", "step", "ask", "ran", "failed"),
+        "to_client": ("run", "answer", "stop", "end"),
+    },
+    "/driver/page": {"users": DRIVER, "to_client": ("<the page's DevTools messages>",)},
 }
 
 # What carries a version on the wire today, and where the server reads it.

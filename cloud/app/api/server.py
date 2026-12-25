@@ -165,6 +165,9 @@ def create_app(*, mongo_db=None):
     from app.api.control_ws import register_control_ws
     register_control_ws(app)
 
+    from app.api.driver_ws import register_driver_ws
+    register_driver_ws(app)
+
     from app.api.voice_api import register_voice_api
     register_voice_api(app)
 

@@ -54,6 +54,9 @@ FEES: Dict[str, float] = {
     "steel_tool": 0.005,
     # A browser session, by the hour: $0.10 on Launch, steel.dev/pricing, 1 Nov 2026.
     "steel_hour": 0.10,
+    # The browser's own machine, by the hour: a Basic dyno is $7 a month at most, billed by the
+    # second (help.heroku.com/2XZEBC20, 25 Dec 2026).
+    "driver_hour": 0.01,
     # One picture of about a megapixel (all of ours are 1024x1024): $0.03 for the first, and an
     # edit sends one more in at $0.015; Microsoft's Foundry blog on FLUX.2, read 23 Dec 2026.
     "flux_image": 0.03,

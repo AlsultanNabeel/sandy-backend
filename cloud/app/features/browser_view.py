@@ -8,8 +8,8 @@ import asyncio
 import json
 import logging
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlsplit
 
+from driver.agent import page_of
 from pymongo.errors import PyMongoError
 
 from app.features.browser_sessions import STOP_S
@@ -35,20 +35,12 @@ def _logged(job_id: str, act: str, what: str = "", page: str = "") -> None:
     coll = _coll()
     if coll is None or not job_id:
         return
-    entry = {"at": _now().isoformat(), "act": act, "what": str(what or "")[:60], "page": _page_of(page)}
+    entry = {"at": _now().isoformat(), "act": act, "what": str(what or "")[:60], "page": page_of(page)}
     try:
         coll.update_one({"_id": str(job_id)},
                         {"$push": {"log": {"$each": [encrypt_field(json.dumps(entry))], "$slice": -LOG_STEPS}}})
     except PyMongoError:
         logger.warning("[browser] could not log a step of %s", job_id, exc_info=True)
-
-
-def _page_of(url: str) -> str:
-    """A page as the log names it: its host and path, never its query or fragment."""
-    if not url:
-        return ""
-    where = urlsplit(str(url))
-    return f"{where.hostname or ''}{where.path or ''}"[:120]
 
 
 def _log_of(row: Dict[str, Any]) -> List[Dict[str, Any]]:

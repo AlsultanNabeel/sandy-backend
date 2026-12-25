@@ -24,6 +24,7 @@ def test_fire_and_forget_work_uses_the_shared_pool():
         "features/speaker_id.py",       # one-shot model warm-up
         "utils/stopping.py",            # /api/agent's turns — the request waits (moved from api/server.py)
         "api/voice_ws/radio_relay.py",  # a robot's radio decoder — its socket waits, RADIO_MAX bounds it
+        "integrations/driver_page.py",  # a page's way back to its machine; its socket waits, three fills at most
         "brain/stops.py",               # a running turn's stop watch — one per turn, ends with it
         "utils/thread_pool.py",         # the pool's one waiting thread for `submit_later`
     }

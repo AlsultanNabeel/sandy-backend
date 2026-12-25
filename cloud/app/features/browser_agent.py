@@ -1,25 +1,27 @@
 """browser-use's agent on a fill's page (`browser_job.AGENT`): what it is asked to do, its limits, and
-each of its actions looked at before it is made, so one that would send stops for his yes, one that
-is not his is refused, and a search never commits him to anything."""
+each of its actions looked at before it is made (`Desk`), so one that would send stops for his yes, one
+that is not his is refused, and a search never commits him to anything. browser-use itself is driven
+by `driver/agent.py`, here or on a machine of its own."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-import os
 import re
 import time
-from typing import Any, Dict, List
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional
+
+from driver.agent import label
 
 from app import config
 from app.features.browser_page import (
-    _COMMITS_JS, _KEY_COMMITS_JS, _changes_value, _commits, _filled_now, _focus, _label, _picked,
-    _sending, _vetted,
+    _COMMITS_JS, _KEY_COMMITS_JS, _changes_value, _commits, _filled_now, _focus, _picked, _sending, _vetted,
 )
 from app.features.browser_sessions import STOP_S, _spent
 from app.features.browser_store import BROWSE, DONE, FAILED, HANDED, STOPPED, _save, get
-from app.features.browser_view import LOOK_S, _LOOK_FAULTS, _logged, _look, _note, _page_of
+from app.features.browser_view import LOOK_S, _LOOK_FAULTS, _logged, _look, _note
 
 logger = logging.getLogger(__name__)
 
@@ -118,17 +120,15 @@ def _his_looking(text: str) -> bool:
 
 TYPE_ERROR = ("Not done: never type an email address, a phone number or a card. Type only the words of "
               "what he is looking for.")
+LINE_ERROR = "Type it without a line break: a line break can send the form."
+POINT_ERROR = "Nothing to click at that point: click an element by its index, or a point on one."
 _LINKISH = re.compile(r"https?://\S+|www\.\S+|\]\([^)]*\)|[<>`]")
 
 
-def _found(history) -> str:
+def _found(said: str) -> str:
     """What a search read, as its agent ended with it: no link (it is the page's words, told to
     him), at most `FOUND_CHARS`."""
-    try:
-        text = str((history.final_result() if history is not None else "") or "")
-    except (AttributeError, TypeError, IndexError):
-        return ""
-    text = _LINKISH.sub("", text).replace("[", "").strip()
+    text = _LINKISH.sub("", said).replace("[", "").strip()
     return text[:FOUND_CHARS].rstrip()
 
 
@@ -171,268 +171,258 @@ class Repeats:
         return "refuse" if n >= REPEAT_REFUSED else "ok"
 
 
-async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked: Dict[str, Any]) -> Dict[str, Any]:
-    """browser-use's agent on the session, our model, the site's own domains, no frame of
-    another site, stopped before any action that sends (``asked``) and before a step when it must."""
-    os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
-    os.environ.setdefault("BROWSER_USE_CLOUD_SYNC", "false")
-    from browser_use import Agent, BrowserSession
-    from browser_use.agent.views import ActionResult
-    from browser_use.browser.events import (ClickCoordinateEvent, ClickElementEvent, SelectDropdownOptionEvent,
-                                            SendKeysEvent, TypeTextEvent)
-    from browser_use.tools.service import Tools
+class Desk:
+    """What the agent asks before each thing it does (`driver/agent.py`), decided here, beside the gate
+    and his words, whether browser-use runs in this process or on a machine of its own. ``seen``
+    is the page as the agent sees it, in plain values: the element is looked at on our own
+    connection (``client``), never taken on the agent's word."""
 
-    from app.brain import browser_guard
-    from app.brain.browser_llm import SandyLLM
-    from app.features import stop_all
-    from app.integrations import browser_cdp, steel_client
+    def __init__(self, row: Dict[str, Any], gate, client, tab: str, user_id: str, asked: Dict[str, Any]):
+        self.row, self.gate, self.client, self.tab, self.user_id, self.asked = row, gate, client, tab, user_id, asked
+        self.site = row["site"]
+        self.values = json.loads(row.get("values") or "[]")
+        self.browsing = row.get("mode") == BROWSE
+        self.focus: Dict[str, Any] = {}
+        # The element a click by place is about to land on (`_under`), for the gate when it is made.
+        self.pointed: Dict[str, Any] = {}
+        self.repeats = Repeats()
+        self.reason: Dict[str, str] = {}
+        self.steps = 0
+        self.began = time.monotonic()
+        self._asking = asyncio.Lock()
 
-    site = row["site"]
-    values = json.loads(row.get("values") or "[]")
-    browsing = row.get("mode") == BROWSE
-    session = BrowserSession(cdp_url=steel_client.connect_url(row["steel_id"]),
-                             allowed_domains=[site, f"*.{site}"], keep_alive=True, cross_origin_iframes=False)
-
-    class _Asking(Tools):
-        """The agent's actions, each looked at before it is done: one that would send is not
-        done, and the fill asks him (``asked``)."""
-
-        async def act(self, action, browser_session, *args, **kwargs):
-            for name, params in action.model_dump(exclude_unset=True).items():
-                if not isinstance(params, dict):
-                    continue
-                if name == "input" and re.search(r"[\r\n]", str(params.get("text") or "")):
-                    return ActionResult(error="Type it without a line break: a line break can send the form.")
-                if name == "send_keys" and not _a_key(str(params.get("keys") or "")):
-                    _note("browser_refused", {"site": site, "field": "", "why": "keys"}, ok=False)
-                    return ActionResult(error=KEYS_ERROR)
-                if browsing and name == "input" and _his_looking(str(params.get("text") or "")):
-                    _note("browser_refused", {"site": site, "field": "", "why": "his"}, ok=False)
-                    return ActionResult(error=TYPE_ERROR)
-                picked = None
-                if name == "click":
-                    # By index or by place, the same element is looked at, counted and told to the gate.
-                    picked = await _picked(params, browser_session, gate, client)
-                    if picked is None and params.get("index") is None:
-                        return ActionResult(error="Nothing to click at that point: click an element by its "
-                                                  "index, or a point on one.")
-                    pointed.clear()
-                    pointed.update(picked or {})
-                why = await _vetted(name, params, browser_session, gate, client, values, picked, browsing)
-                if not why and name in ("input", "select_dropdown"):
-                    gate.at = str(gate.last_field or gate.at)
-                if why and why.get("stop"):
-                    reason.update(status=FAILED, reason=why["stop"])
-                    _note("browser_forbidden", {"site": site, "why": why["stop"]}, ok=False)
-                    return ActionResult(is_done=True, success=False,
-                                        extracted_content="Stopped: this field takes a password or a card.")
-                if why:
-                    gate.refused.append(why)
-                    _note("browser_refused", {"site": site, "field": why["field"], "why": why["why"]}, ok=False)
-                    return ActionResult(**NOT_HIS_RESULT)
-                if name in ("click", "send_keys"):
-                    # What he filled, read before the page answers (`_hold`).
-                    gate.filled = await _filled_now(client, tab)
-                if name == "click":
-                    clicked = (picked or {}).get("label", "")
-                    seen = repeats.click((picked or {}).get("node", params.get("index")), gate.filled)
-                    if seen == "stop":
-                        reason.update(status=FAILED, reason="loop")
-                        _note("browser_loop", {"site": site, "element": clicked}, ok=False)
-                        return ActionResult(is_done=True, success=False,
-                                            extracted_content="Stopped: the same click again and again.")
-                    if seen == "refuse":
-                        _note("browser_repeat", {"site": site, "element": clicked}, ok=False)
-                        return ActionResult(**REPEAT_RESULT)
-                if browsing:
-                    # A search: what it clicks or presses goes, but never what would commit him.
-                    on, asks = picked, _COMMITS_JS
-                    if name == "send_keys" and re.search("enter|return|space", str(params.get("keys")), re.I):
-                        on, asks = await _focus(browser_session, gate, client), _KEY_COMMITS_JS
-                    if on and name in ("click", "send_keys") and await _commits(on, client, asks):
-                        _note("browser_commit_refused", {"site": site, "element": on.get("label", "")}, ok=False)
-                        return ActionResult(error=COMMIT_ERROR)
-                    continue
-                if name == "send_keys":
-                    # The field the keys go to: what his yes would tell the change of again.
-                    focus.clear()
-                    focus.update(await _focus(browser_session, gate, client) or {})
-                held = await _sending(name, params, browser_session, gate, client, picked)
-                if held and held.get("step") and gate.can_step():
-                    # A page's Next: it goes, with that page's own sends; only the final send asks him.
-                    gate.step(held["step"], gate.filled)
-                    _note("browser_step", {"site": site, "element": held["label"], "page": gate.steps})
-                    continue
-                gate.end_step()
-                if held:
-                    held.pop("step", None)
-                    asked.update(held)
-                    _note("browser_asked", {"site": site, "element": held["label"]})
-                    _logged(row["_id"], "asked", held["label"])
-                    return ActionResult(is_done=True, success=True,
-                                        extracted_content="Stopped before sending: the user is asked first.")
-            return await super().act(action, browser_session, *args, **kwargs)
-
-    focus: Dict[str, Any] = {}
-    # The element a click by place is about to land on (`_under`), for the gate when it is made.
-    pointed: Dict[str, Any] = {}
-    repeats = Repeats()
-
-    def on_click(event):
-        gate.acted("click", target=event.node.target_id, node=event.node.backend_node_id,
-                   changed=_changes_value(event.node.tag_name, event.node.attributes))
-        _note("browser_click", {"element": _label(event.node)})
-
-    def on_click_point(event):
-        # browser-use clicks a point with no element: the one `_Asking` found under it.
-        gate.acted("click", target=pointed.get("target", ""), node=pointed.get("node"),
-                   changed=bool(pointed.get("changes")))
-        _note("browser_click", {"element": pointed.get("label", ""), "by": "point"})
-
-    def on_type(event):
-        gate.acted("type", str(getattr(event, "text", "") or ""), target=event.node.target_id,
-                   node=event.node.backend_node_id)
-        _note("browser_type", {"field": _label(event.node)})
-
-    def on_select(event):
-        gate.acted("select", str(getattr(event, "text", "") or ""), target=event.node.target_id,
-                   node=event.node.backend_node_id)
-        _note("browser_select", {"field": _label(event.node)})
-
-    def on_keys(event):
-        gate.acted("enter" if re.search("enter|return", str(event.keys), re.I) else "keys", target=focus.get("target", ""),
-                   node=focus.get("node"))
-        _note("browser_keys", {"keys": str(event.keys)[:20]})
-
-    # Before browser-use's own handlers: the gate knows what is about to be done.
-    session.event_bus.on(ClickElementEvent, on_click)
-    session.event_bus.on(ClickCoordinateEvent, on_click_point)
-    session.event_bus.on(TypeTextEvent, on_type)
-    session.event_bus.on(SendKeysEvent, on_keys)
-    session.event_bus.on(SelectDropdownOptionEvent, on_select)
-    reason: Dict[str, str] = {}
-
-    steps = [0]
-    began = [time.monotonic()]
-
-    def on_step(state, output, n):
-        # The agent's own count of its steps (it asks whether to stop more than once a step),
-        # and where it is, for what she says of it (`state_line`).
-        steps[0] = int(n or 0)
-        _save(row["_id"], progress={"steps": steps[0], "field": gate.at})
-        for act, what in _acts(state, output):
-            _logged(row["_id"], act, what, getattr(state, "url", "") or "")
-
-    async def should_stop() -> bool:
-        began[0] = time.monotonic()           # asked as each step begins
-        if asked or gate.breach is not None:
-            return True
-        if steps[0] > MAX_STEPS:
-            reason.update(status=FAILED, reason="steps")
-            return True
-        if _spent(row) >= config.SANDY_BROWSER_FILL_USD:
-            reason.update(status=FAILED, reason="cost")
-            _note("browser_cost", {"site": site}, ok=False)
-            return True
-        now = get(row["_id"]) or {}
-        if now.get("status") in (STOPPED, HANDED) or stop_all.stopped(user_id):
-            reason["status"] = now.get("status") if now.get("status") in (STOPPED, HANDED) else STOPPED
-            return True
-        why = browser_guard.forbidden(json.loads(await browser_cdp.evaluate(client, tab, browser_guard.SNAPSHOT_JS) or "{}"))
+    async def act(self, name: str, params: Dict[str, Any], seen: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """An action looked at before it is done: None and it goes, else what it answers instead
+        (an `ActionResult`'s fields). One that would send is not done, and the fill asks him
+        (``asked``)."""
+        gate, client, site, browsing = self.gate, self.client, self.site, self.browsing
+        page = _Seen(seen)
+        if name == "input" and re.search(r"[\r\n]", str(params.get("text") or "")):
+            return {"error": LINE_ERROR}
+        if name == "send_keys" and not _a_key(str(params.get("keys") or "")):
+            _note("browser_refused", {"site": site, "field": "", "why": "keys"}, ok=False)
+            return {"error": KEYS_ERROR}
+        if browsing and name == "input" and _his_looking(str(params.get("text") or "")):
+            _note("browser_refused", {"site": site, "field": "", "why": "his"}, ok=False)
+            return {"error": TYPE_ERROR}
+        picked = None
+        if name == "click":
+            # By index or by place, the same element is looked at, counted and told to the gate.
+            picked = await _picked(params, page, gate, client)
+            if picked is None and params.get("index") is None:
+                return {"error": POINT_ERROR}
+            self.pointed = dict(picked or {})
+        why = await _vetted(name, params, page, gate, client, self.values, picked, browsing)
+        if not why and name in ("input", "select_dropdown"):
+            gate.at = str(gate.last_field or gate.at)
+        if why and why.get("stop"):
+            self.reason.update(status=FAILED, reason=why["stop"])
+            _note("browser_forbidden", {"site": site, "why": why["stop"]}, ok=False)
+            return _ended("Stopped: this field takes a password or a card.", success=False)
         if why:
-            reason.update(status=FAILED, reason=why)
-            _note("browser_forbidden", {"site": site, "why": why}, ok=False)
+            gate.refused.append(why)
+            _note("browser_refused", {"site": site, "field": why["field"], "why": why["why"]}, ok=False)
+            return dict(NOT_HIS_RESULT)
+        if name in ("click", "send_keys"):
+            # What he filled, read before the page answers (`_hold`).
+            gate.filled = await _filled_now(client, self.tab)
+        if name == "click":
+            again = self._again(picked or {}, params)
+            if again:
+                return again
+        if browsing:
+            # A search: what it clicks or presses goes, but never what would commit him.
+            on, asks = picked, _COMMITS_JS
+            if name == "send_keys" and re.search("enter|return|space", str(params.get("keys")), re.I):
+                on, asks = await _focus(page, gate, client), _KEY_COMMITS_JS
+            if on and name in ("click", "send_keys") and await _commits(on, client, asks):
+                _note("browser_commit_refused", {"site": site, "element": on.get("label", "")}, ok=False)
+                return {"error": COMMIT_ERROR}
+            return None
+        if name == "send_keys":
+            # The field the keys go to: what his yes would tell the change of again.
+            self.focus = dict(await _focus(page, gate, client) or {})
+        held = await _sending(name, params, page, gate, client, picked)
+        if held and held.get("step") and gate.can_step():
+            # A page's Next: it goes, with that page's own sends; only the final send asks him.
+            gate.step(held["step"], gate.filled)
+            _note("browser_step", {"site": site, "element": held["label"], "page": gate.steps})
+            return None
+        gate.end_step()
+        if held:
+            held.pop("step", None)
+            self.asked.update(held)
+            _note("browser_asked", {"site": site, "element": held["label"]})
+            _logged(self.row["_id"], "asked", held["label"])
+            return _ended("Stopped before sending: the user is asked first.", success=True)
+        return None
+
+    def _again(self, picked: Dict[str, Any], params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The same click with nothing on the page changed: refused, then the fill's end."""
+        clicked = picked.get("label", "")
+        seen = self.repeats.click(picked.get("node", params.get("index")), self.gate.filled)
+        if seen == "stop":
+            self.reason.update(status=FAILED, reason="loop")
+            _note("browser_loop", {"site": self.site, "element": clicked}, ok=False)
+            return _ended("Stopped: the same click again and again.", success=False)
+        if seen == "refuse":
+            _note("browser_repeat", {"site": self.site, "element": clicked}, ok=False)
+            return dict(REPEAT_RESULT)
+        return None
+
+    def told(self, kind: str, what: Dict[str, Any]) -> None:
+        """An action about to be made on the page: the gate knows it before the page does."""
+        gate, on = self.gate, what.get("element") or {}
+        text, attrs = str(what.get("text") or ""), on.get("attributes") or {}
+        where = {"target": on.get("target"), "node": on.get("node")}
+        if kind == "click":
+            gate.acted("click", **where, changed=_changes_value(on.get("tag"), attrs))
+            _note("browser_click", {"element": label(attrs)})
+        elif kind == "point":
+            gate.acted("click", target=self.pointed.get("target", ""), node=self.pointed.get("node"),
+                       changed=bool(self.pointed.get("changes")))
+            _note("browser_click", {"element": self.pointed.get("label", ""), "by": "point"})
+        elif kind in ("type", "select"):
+            gate.acted(kind, text, **where)
+            _note(f"browser_{kind}", {"field": label(attrs)})
+        elif kind == "keys":
+            keys = str(what.get("keys") or "")
+            gate.acted("enter" if re.search("enter|return", keys, re.I) else "keys",
+                       target=self.focus.get("target", ""), node=self.focus.get("node"))
+            _note("browser_keys", {"keys": keys[:20]})
+
+    def step(self, n: int, url: str, acts: List[Any]) -> None:
+        """The agent's own count of its steps (it asks whether to stop more than once a step),
+        and where it is, for what she says of it (`state_line`)."""
+        self.steps = n
+        _save(self.row["_id"], progress={"steps": n, "field": self.gate.at})
+        for act, what in acts:
+            _logged(self.row["_id"], act, what, url)
+
+    async def stops(self) -> bool:
+        """As each step begins: whether the agent ends here, and why (``reason``)."""
+        from app.brain import browser_guard
+        from app.features import stop_all
+        from app.integrations import browser_cdp
+        self.began = time.monotonic()
+        if self.asked or self.gate.breach is not None:
+            return True
+        if self.steps > MAX_STEPS:
+            self.reason.update(status=FAILED, reason="steps")
+            return True
+        if self.over_cost():
+            return True
+        now = get(self.row["_id"]) or {}
+        if now.get("status") in (STOPPED, HANDED) or stop_all.stopped(self.user_id):
+            self.reason["status"] = now.get("status") if now.get("status") in (STOPPED, HANDED) else STOPPED
+            return True
+        why = browser_guard.forbidden(json.loads(
+            await browser_cdp.evaluate(self.client, self.tab, browser_guard.SNAPSHOT_JS) or "{}"))
+        if why:
+            self.reason.update(status=FAILED, reason=why)
+            _note("browser_forbidden", {"site": self.site, "why": why}, ok=False)
             return True
         # The page as this step begins, just found free of what is never kept.
         try:
-            await asyncio.wait_for(_look(row["_id"], client, tab, checked=True), LOOK_S)
+            await asyncio.wait_for(_look(self.row["_id"], self.client, self.tab, checked=True), LOOK_S)
         except _LOOK_FAULTS:
             # A look never stops a step.
-            logger.info("[browser] no look at %s", row["_id"])
+            logger.info("[browser] no look at %s", self.row["_id"])
         return False
 
-    task = _task(row)
-    tools = _Asking(exclude_actions=list(EXCLUDED))
-    # A click by place too, for what has no index (a canvas, a custom widget): browser-use offers it
-    # only to the models it names, and it is checked here as any click is.
-    tools.set_coordinate_clicking(True)
-    agent = Agent(task=task, llm=SandyLLM(user_id),
-                  browser_session=session, tools=tools, use_vision=True,
-                  llm_screenshot_size=SCREEN,
-                  use_judge=False, enable_planning=False, register_should_stop_callback=should_stop,
-                  register_new_step_callback=on_step, step_timeout=STEP_S + 5,
-                  directly_open_url=False, **AGENT_LIMITS)
-    run = asyncio.ensure_future(agent.run(max_steps=MAX_STEPS))
+    def over_cost(self) -> bool:
+        if _spent(self.row) < config.SANDY_BROWSER_FILL_USD:
+            return False
+        self.reason.update(status=FAILED, reason="cost")
+        _note("browser_cost", {"site": self.site}, ok=False)
+        return True
+
+    async def ask(self, messages: List[Dict[str, Any]], response_format: Optional[Dict[str, Any]]) -> str:
+        """Our model asked for an agent on a machine of its own, which holds no key: only while
+        its run is on, one call at a time, and never past what the fill may cost, whatever that
+        machine does."""
+        from app.brain import browser_llm
+        async with self._asking:
+            if self.asked or self.gate.breach is not None or self.over_cost():
+                raise RuntimeError("no model for this run any more")
+            return await browser_llm.answer(self.user_id, messages, response_format)
+
+
+def _ended(said: str, *, success: bool) -> Dict[str, Any]:
+    return {"is_done": True, "success": success, "extracted_content": said}
+
+
+class _Seen:
+    """``Desk.act``'s ``seen`` as `browser_page` reads a page: the tab in front, the sizes, the element."""
+
+    def __init__(self, seen: Dict[str, Any]):
+        self.agent_focus_target_id = seen.get("focus")
+        self.llm_screenshot_size = seen.get("shot")
+        self._original_viewport_size = seen.get("window")
+        self._element = seen.get("element")
+
+    async def get_element_by_index(self, index: int):
+        on = self._element
+        return on and SimpleNamespace(target_id=on.get("target"), backend_node_id=on.get("node"),
+                                      tag_name=on.get("tag"), attributes=on.get("attributes") or {})
+
+
+def job_of(row: Dict[str, Any]) -> Dict[str, Any]:
+    """What an agent is told of its run, in plain values: all a machine of its own ever learns."""
+    site = row["site"]
+    return {"task": _task(row), "domains": [site, f"*.{site}"], "excluded": list(EXCLUDED), "screen": list(SCREEN),
+            "max_steps": MAX_STEPS, "step_timeout": STEP_S + 5, "stop_s": STOP_S, "limits": dict(AGENT_LIMITS)}
+
+
+async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked: Dict[str, Any]) -> Dict[str, Any]:
+    """browser-use's agent on the session, our model, the site's own domains, no frame of
+    another site, stopped before any action that sends (``asked``) and before a step when it must
+    (`Desk`). It runs on the fill's own machine when there is one (`driver_link`), else here."""
+    from driver import agent as driven
+
+    from app.brain.browser_llm import SandyLLM
+    from app.integrations import driver_link, steel_client
+
+    machine = driver_link.of(row["_id"])
+    if machine is not None:
+        await machine.ready()          # its start is no step's time
+    desk = Desk(row, gate, client, tab, user_id, asked)
+    job = job_of(row)
+    if machine is not None:
+        run = asyncio.ensure_future(machine.run(job, desk))
+    else:
+        run = asyncio.ensure_future(driven.run({**job, "cdp_url": steel_client.connect_url(row["steel_id"])},
+                                               desk, SandyLLM(user_id)))
 
     async def stuck() -> None:
         # A step past `STEP_S` (a model call or a page that never answers) stops the fill.
         while not run.done():
             await asyncio.sleep(min(1.0, STEP_S / 4))
-            if time.monotonic() - began[0] > STEP_S:
-                reason.update(status=FAILED, reason="step_slow")
-                _note("browser_step_slow", {"site": site}, ok=False)
+            if time.monotonic() - desk.began > STEP_S:
+                desk.reason.update(status=FAILED, reason="step_slow")
+                _note("browser_step_slow", {"site": desk.site}, ok=False)
                 run.cancel()
                 return
     watch = asyncio.ensure_future(stuck())
-    history = None
+    said, reason = "", desk.reason
     try:
-        try:
-            history = await run
-        except asyncio.CancelledError:
-            if reason.get("reason") != "step_slow":
-                raise
+        said = await run
+    except asyncio.CancelledError:
+        if reason.get("reason") != "step_slow":
+            raise
     finally:
         watch.cancel()
-        # Our connection only: the session itself stays open for his yes (keep_alive).
-        await browser_cdp.closing(session.stop(), STOP_S, "agent connection")
+        run.cancel()
     if reason:
         return {"status": reason.pop("status"), **reason}
-    if browsing:
-        found = _found(history)
+    if desk.browsing:
+        found = _found(said)
         return {"status": DONE, "result": found} if found else {"status": FAILED, "reason": "unfinished"}
     if gate.refused and not asked:
         # It stopped short of sending for what he never gave: he is asked for it, nothing sent.
         from app.brain import fill_values
         return {"status": FAILED, "reason": "needs", "asked": fill_values.asked(gate.refused)}
     return {"status": DONE}
-
-
-# browser-use's actions as the log names them; any other is logged by its own name.
-_ACTS = {"click": "click", "input": "type", "select_dropdown": "select", "send_keys": "keys",
-         "scroll": "scroll", "navigate": "go", "go_back": "back", "switch": "tab", "done": "done",
-         "extract": "read", "wait": "wait"}
-
-
-def _acts(state, output) -> List[tuple]:
-    """What a step of the agent is about to do, as ``(act, what)``: each action's kind and the
-    name of the element it is on, never the text it types or picks."""
-    found = []
-    try:
-        chosen = getattr(output, "action", None) or []
-        elements = getattr(getattr(state, "dom_state", None), "selector_map", None) or {}
-        for one in chosen:
-            for name, params in one.model_dump(exclude_unset=True).items():
-                params = params if isinstance(params, dict) else {}
-                what = ""
-                if params.get("index") is not None and params["index"] in elements:
-                    what = _named(elements[params["index"]])
-                elif name == "navigate":
-                    what = _page_of(str(params.get("url") or ""))
-                found.append((_ACTS.get(name, name), what))
-    except (AttributeError, TypeError, ValueError, KeyError):
-        # The log never stops a step.
-        logger.info("[browser] a step was not logged")
-    return found
-
-
-def _named(node) -> str:
-    """An element as he would know it: its own words when it has a few, else its label."""
-    try:
-        words = " ".join(str(node.get_all_children_text(max_depth=2) or "").split())
-    except (AttributeError, TypeError, ValueError):
-        words = ""
-    attrs = getattr(node, "attributes", None) or {}
-    return (words if 0 < len(words) <= 40 else "") or str(attrs.get("aria-label") or "") or _label(node)
 
 
 def _task(row: Dict[str, Any]) -> str:

@@ -17,6 +17,10 @@ def test_no_browser_is_a_requirement():
 
 
 def test_the_fills_agent_is_only_ever_given_steels_session():
-    source = "\n".join(p.read_text() for p in sorted((ROOT / "cloud/app/features").glob("browser_*.py")))
-    sessions = re.findall(r"BrowserSession\(([^)]*)\)", source)
-    assert sessions and all("cdp_url=steel_client.connect_url" in s for s in sessions)
+    driver = "\n".join(p.read_text() for p in sorted((ROOT / "cloud/driver").glob("*.py")))
+    assert re.findall(r"BrowserSession\(([^,)]*)", driver) == ['cdp_url=job["cdp_url"]']
+    # In this process Steel's own address; on a machine of its own, ours, which leads to Steel's.
+    server = "\n".join(p.read_text() for p in sorted((ROOT / "cloud/app").rglob("*.py")))
+    assert "BrowserSession(" not in server
+    assert re.findall(r'"cdp_url": ([^}]*)}', server) == ['steel_client.connect_url(row["steel_id"])']
+    assert re.findall(r'"cdp_url": ([^,]*),', driver) == ["self._server + PAGE_PATH"]
