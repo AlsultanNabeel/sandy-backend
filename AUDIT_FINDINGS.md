@@ -59,3 +59,4 @@ failing first on GitHub (run 51702379149: these tests failed, the rest passed).
 | App picture viewer | A picture kept in the album, changed and kept again was said saved but never was | Fix a changed picture not reaching the album |
 | Robot Wi-Fi setup | A new network was tried once: a wrong password read as «could not reach that network» after the whole wait, and one scan that missed the router lost the try | Fix a wrong Wi-Fi password shown as a network out of reach |
 | Robot uplink | On a slow link the start of the question said with the wake word was dropped first, though it was meant to be held | Fix a slow link cutting the start of the question said with the wake word |
+| Tests | Three sign-in tests asked the real browser service for a page | Keep the sign-in tests off the real browser service |
