@@ -253,17 +253,11 @@ final class ChatStore: ObservableObject {
     /// The whole reply into its bubble, or a new bubble when none was streamed.
     private func showReply(_ result: ChatReply, in sandyID: UUID?) {
         if let id = sandyID, let idx = messages.firstIndex(where: { $0.id == id }) {
-            messages[idx].text = result.reply
-            messages[idx].attachments = result.made
-            messages[idx].liveJob = result.liveJob
-            messages[idx].boards = result.boards
-            messages[idx].job = result.job
-            messages[idx].parts = result.parts
-            messages[idx].robotVoice = result.robotVoice
+            messages[idx].take(result)
         } else if sandyID == nil {
-            messages.append(ChatMessage(role: "sandy", text: result.reply, attachments: result.made,
-                                        liveJob: result.liveJob, boards: result.boards, job: result.job,
-                                        parts: result.parts, robotVoice: result.robotVoice))
+            var bubble = ChatMessage(role: "sandy", text: "")
+            bubble.take(result)
+            messages.append(bubble)
         }
     }
 

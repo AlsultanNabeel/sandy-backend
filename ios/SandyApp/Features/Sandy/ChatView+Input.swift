@@ -149,6 +149,14 @@ extension ChatView {
                 .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        if let line = m.allowanceLine {
+            Label(line, systemImage: "chart.pie")
+                .font(Theme.Typography.caption)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
         if let line = m.undoneLine {
             Label(line, systemImage: "arrow.uturn.backward")
                 .font(Theme.Typography.caption)
