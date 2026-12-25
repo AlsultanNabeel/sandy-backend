@@ -50,14 +50,21 @@ class _ListenMode:
     async def stop_listening(self, lis: "listen.Listening", why: str, *, more: bool = False) -> None:
         """Out of listening: the last batches written, the session ended, talk again, and the
         live model told to ask him what to keep (after two hours: whether to go on)."""
+        lis.leaving = (why, more, self.leave_window(lis))
+        lis.phase = listen.ASKING_MORE if more else listen.ASKED
+        await self.finish_leaving(lis)
+
+    async def finish_leaving(self, lis: "listen.Listening") -> None:
+        """What is left once the window closed (`Listening.leaving`), from its start: writing the
+        last words takes seconds, and Gemini's connection may go meanwhile."""
         from google.genai import types
 
-        took = self.leave_window(lis)
-        lis.phase = listen.ASKING_MORE if more else listen.ASKED
+        why, more, took = lis.leaving
         await lis.drain()
         await self.loop.run_in_executor(None, lis.end_in_store, took)
         await self.play.send_msg({"type": "mode", "mode": "talk"})
         self.live_state["listen_last"] = lis
+        lis.leaving = None
         if not more:
             self.live_state["listen"] = None
             self.live_state.setdefault("listen_ended", []).append(lis)
@@ -94,6 +101,9 @@ class _ListenMode:
             await asyncio.sleep(_LISTEN_TICK_S)
             lis = self.live_state.get("listen")
             if lis is None or self.live_state.get("ended"):
+                continue
+            if lis.leaving is not None:
+                await self.finish_leaving(lis)
                 continue
             now = time.monotonic()
             if lis.phase == listen.ARMING:

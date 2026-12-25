@@ -29,7 +29,7 @@ import os
 import re
 import threading
 import time
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -146,6 +146,9 @@ class Listening:
         self.allowed_s = allowed_s
         self.capped = False
         self.exit_by = ""
+        # (why, whether to ask to go on, the window's seconds) from the moment the window closes
+        # until he is asked what to keep: a connection lost in between is finished by the next.
+        self.leaving: Optional[Tuple[str, bool, float]] = None
         self.batch: List[bytes] = []
         self.batch_s = 0.0
         self.last_utter_at = 0.0

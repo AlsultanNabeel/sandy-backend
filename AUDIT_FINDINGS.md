@@ -29,3 +29,4 @@ nothing is open. Security details of a hole still open are never written here.
 | Subscription | A period extended by the store ended on its old day | Fix an extended subscription ending on its old day |
 | Tables | Undoing a change of the naming field left the rows named by the other one, so they were not found by name | Fix rows keeping the wrong name after an undo |
 | Time words | «الساعة 2 الضهر» could be set for two at night (only «الظهر» was known); a daily summary at «12 بالليل» went at noon, at «1 بالليل» at 13:00 | Fix noon and midnight said in his words |
+| Call | Gemini's connection lost while the last words of listening mode were being written left the device listening for the rest of the call | Fix listening mode left half closed by a lost connection |

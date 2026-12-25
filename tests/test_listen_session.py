@@ -321,6 +321,38 @@ def test_ten_quiet_minutes_cue_save_and_close(call, monkeypatch):
     assert call.db["sandy_items"].count_documents({"list": "tasks"}) == 0
 
 
+def test_gemini_dropping_as_he_ends_it_still_brings_her_back(call, monkeypatch):
+    """The last words take a second to write; the connection lost meanwhile left the device in
+    listening mode for the rest of the call, and him never asked what to keep."""
+    said, sessions = threading.Event(), []
+    real_begin = call.listen.Listening.begin
+    monkeypatch.setattr(call.listen.Listening, "begin",
+                        lambda self, now: (sessions.append(self), real_begin(self, now))[1])
+
+    def slow(parts, hint=""):
+        said.set()
+        time.sleep(3)
+        return ["التسليم الخميس"], {}
+    monkeypatch.setattr("app.integrations.gemini_stt.transcribe", slow)
+
+    class _Drops(_Gemini):
+        async def receive(self):
+            first = self._first
+            async for r in super().receive():
+                yield r
+            if first:
+                yield NS(server_content=None, go_away=None, tool_call=None,
+                         session_resumption_update=NS(resumable=True, new_handle="h1"))
+                while not said.is_set() or sessions[0].phase == call.listen.LISTENING:
+                    await asyncio.sleep(0.05)
+                raise ConnectionError("1011")
+    room = _Room([(2.5, 3.1, "voice"), (4.5, 4.7, '{"type":"listen_end","by":"button"}')], hangup=11.0)
+    gemini = _Drops()
+    call.run(room, gemini)
+    assert room.at(type="mode", mode="talk")
+    assert [t for _at, t in gemini.texts if t.startswith("[خلص وضع الاستماع")]
+
+
 def test_two_hours_ask_whether_to_go_on_and_stop_writing(call, monkeypatch):
     monkeypatch.setattr(call.listen, "MAX_S", 1.5)
     room = _Room([(0.8, 1.2, "voice")], hangup=5.0)

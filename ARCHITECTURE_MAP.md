@@ -938,7 +938,7 @@ Seven switches, each its own (`flags.on`): `brief`, `jobs`, `face_show`, `face_e
 `live_status`, `hub`. **She never speaks aloud on her own**: `tests/test_never_speaks_alone.py`
 walks the code for every send to a robot's `speaker`/`buzzer`/`speaker_test` and every audio
 frame of the call, and allows only the named places (the call's `_Turn.tell`, `_inbox_loop` and
-`_ListenMode.stop_listening`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
+`_ListenMode.finish_leaving`, the voice enrolment's and check's own lines, `api_voice_tts`, the reminder's
 buzzer, and the names the part catalogue and scenes keep for the buzzer and the speaker test);
 anything new that makes a sound fails it.
 
@@ -2546,7 +2546,8 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   `listen_stop`, or at `SANDY_LISTEN_MAX_MIN` (120; she asks whether to go on, `voice_listen_more`).
   Then the last batches are waited for (`DRAIN_S` 20), the session is ended in the store, the
   device gets `{"type":"mode","mode":"talk"}`, and Live gets one text turn (`voice_listen_ask` /
-  `_ask_empty` / `_more`) asking whether to summarise, save and add tasks.
+  `_ask_empty` / `_more`) asking whether to summarise, save and add tasks. What is left of these
+  steps waits on `Listening.leaving`, so a connection to Gemini lost meanwhile is taken up by the next.
 - **Transcription.** Each turn our detector closes becomes a sentence of PCM; batches of
   `CHUNK_S` (30 s) or after `FLUSH_GAP_S` (2 s) of quiet go to `integrations/gemini_stt.transcribe`
   (`SANDY_LISTEN_STT_MODEL`, default `gemini-3.5-flash-lite` at its least thinking; 2.5-flash-lite is refused to new keys, one WAV part per sentence, a JSON list
