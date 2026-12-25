@@ -30,6 +30,8 @@ _ACTIVE_EVENTS = {
     "RENEWAL",
     "UNCANCELLATION",
     "PRODUCT_CHANGE",
+    # The store moved the end of the period later.
+    "SUBSCRIPTION_EXTENDED",
     # Auto-renew off, but access lasts until the period ends.
     "CANCELLATION",
 }

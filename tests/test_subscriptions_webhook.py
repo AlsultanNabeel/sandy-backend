@@ -86,6 +86,15 @@ def test_an_unknown_user_is_acknowledged_and_logged(hook, caplog):
     assert "anonymous-123" in caplog.text
 
 
+def test_an_extended_period_keeps_access_to_its_new_end(hook):
+    send, db = hook
+    now = datetime.now(timezone.utc)
+    send("INITIAL_PURCHASE", now - timedelta(days=30), ends=now - timedelta(minutes=1))
+    assert not _live(db)
+    assert send("SUBSCRIPTION_EXTENDED", now, ends=now + timedelta(days=7)).status_code == 200
+    assert _live(db)
+
+
 def test_a_password_that_is_not_ascii_is_refused_and_no_error(hook, monkeypatch):
     from app.api.server import create_app
     c = create_app(mongo_db=hook[1]).test_client()
