@@ -70,6 +70,8 @@ __MACOSX/
 # ARCHITECTURE_MAP.md مرفوع بقصد: هو أول ملف بيقرا حدا جديد، وبينقرا كله قبل أي شغل.
 # ملف بهالدور مخبّى ع جهاز واحد معناه إنّ كل نسخة تانية بتبلّش عمياء، وإنه بيضيع مع الجهاز.
 /PRODUCT_VISION.md
+/AUDIT*.md
+/HANDOFF*.md
 _release.txt
 _to_delete/
 

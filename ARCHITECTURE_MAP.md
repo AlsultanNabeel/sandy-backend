@@ -8,8 +8,7 @@ It is written from the source, so where it contradicts a comment in the code, on
 two is stale: check, then fix the wrong one. Last full pass against the code: 24 Dec 2026.
 What is described below is what exists; what was removed is in git history.
 
-**§12 is the list of what is still wrong**, ranked by whether a customer can
-feel it. For what she does, in plain words and without the code, read `FEATURES.md`.
+For what she does, in plain words and without the code, read `FEATURES.md`.
 
 **Keep this current.** When you change a contract in here (a channel, a route, an
 ownership rule, a boundary), update the section as part of the same commit. A map
@@ -539,8 +538,7 @@ https, no name and password, ports 80 and 443, never a site of `BLOCKED` (paymen
 `SANDY_BROWSER_BLOCKED`); the ones with an official connection (`NO_SESSION`: Gmail, Google accounts,
 GitHub, Facebook, Messenger, Instagram) are read as anyone reads them and nothing more, since 4 Nov 2026: no session
 is opened on them (`check_url(…, session=True)` in `read_signed_in`, `browser_job.start` and `page_fill`), their
-sign-in page is `no_session`, never a login link, and the app keeps no sign-in and no level above read for them, never an address that is not public (`_public`; DNS rebinding between
-the check and the connect is the risk left). Why a page was not read is told apart (`PageError.code`, `lang` «page_<code>», since 4 Nov 2026): `missing` (404, 410, from the plain request or Steel's `status`: never another step, its error page never read as the page: ar.wikipedia's «/wiki/ESP32» was read as its «no such article» page and she said «ما لقيت»; the reply offers a search by name on the site, none is made), `refused` (401, 403, 429, 451: Steel is still tried, and refusing too it stays a refusal), no permission (`blocked`, `private`, `fill_level_read`: «ما عندي إذن») and `unreachable`, a technical failure. A page is `{url, title, text, links, items, via, warning}`:
+sign-in page is `no_session`, never a login link, and the app keeps no sign-in and no level above read for them, never an address that is not public (`_public`). Why a page was not read is told apart (`PageError.code`, `lang` «page_<code>», since 4 Nov 2026): `missing` (404, 410, from the plain request or Steel's `status`: never another step, its error page never read as the page: ar.wikipedia's «/wiki/ESP32» was read as its «no such article» page and she said «ما لقيت»; the reply offers a search by name on the site, none is made), `refused` (401, 403, 429, 451: Steel is still tried, and refusing too it stays a refusal), no permission (`blocked`, `private`, `fill_level_read`: «ما عندي إذن») and `unreachable`, a technical failure. A page is `{url, title, text, links, items, via, warning}`:
 its words in paragraphs, its content's links (navigation, header, footer and aside dropped) and its
 `items` (`_items`, since 4 Nov 2026): its main repeated content, of the blocks of one tag and class side by side
 (`MIN_BLOCKS`, three) the run whose own links say the most, one link a block, the one in a heading, else (one page linked twice is its first link, the title, since 8 Nov 2026: Mostaql links a longer description too) the one whose words mean most, never
@@ -1457,7 +1455,7 @@ Now:
   channel (`send_service`; the board treats it as "check now", in safe mode too, and never
   takes a URL from it). Behind the `ota_button` switch (`SANDY_FLAGS`), 404 `off` without it.
   `{"force": true}` («update now») sends `force` instead (only a JSON true; anything else
-  is a plain check): the board installs even on a weak signal (0.13.12, §4 OTA pull). It has
+  is a plain check): the board installs even on a weak signal (0.13.12, §4.7). It has
   its own minute (`<node_id>:force`), so it can follow a check that found the signal weak.
   Only the caller's own robot (`get_node`, scoped): another account's is 404 `not_found` and
   nothing is sent. Offline (no link, or silent for 45 s) is 409 `offline`, nothing
@@ -1773,7 +1771,7 @@ The contracts, in short:
   robot's signed hello; `auth_ok` or `{"type": "error", "msg": <code>}`.
 - **The control socket** `/robot` (§4.5): the signed hello, then `info`, `beat`, `ack`, `event`,
   `ir` up and `cmd {id, ch, v}`, `renew`, `restart` down.
-- **OTA** (§4, the OTA pull): `GET /api/firmware/manifest?device_id=&v=`, 204 or
+- **OTA** (§4.7): `GET /api/firmware/manifest?device_id=&v=`, 204 or
   `{version, size, sha256, signature, url}`; then `GET /api/firmware/image/<version>`. Both
   public: the image is checked on the board by its signature.
 
@@ -2810,7 +2808,7 @@ Rules:
 - **What she is busy with, above her brows** (0.13.14, 16 Dec 2026): the `busy` channel's lines (the radio on her, the browser working, background jobs) one at a time in a dark pill with her cyan rim at the top of her face, the next every `BUSY_TURN_MS` (4 s), gone on an empty list; a focus label owns that line while it shows, and a card, a note or a picture covers it; the heartbeat says `screen_busy` (`sandy_face_lines.c::busy_timer_cb`, `face_set_busy`, `sandy_commands.c::_handle_busy`, `tests/test_firmware_busy_line.py`).
 - **Her face stays on in focus** (0.13.13, 16 Dec 2026): a thin ring on the screen's edge around her face, the time under her mouth, a dot per planned round filled green when done, what he is focusing on above her brows, her look following the time and a glance at the ring now and then (`sandy_face_focus.c`).
 - **«Update now» installs on a weak signal** (0.13.12, 16 Dec 2026): the
-  `ota` channel's value `force` skips the `OTA_MIN_RSSI` wait for that check (§ the OTA pull).
+  `ota` channel's value `force` skips the `OTA_MIN_RSSI` wait for that check (§4.7).
 - **Reminders under her small face** (0.13.11, 16 Dec 2026): the `note:` command, numbers drawn in order, her small face and cyan on cards, pictures, QR and text, her eyes in the focus ring (`sandy_screen.c`, `sandy_mini_face.c`).
 - **She says the shown status out loud** (0.13.10, 15 Dec 2026), from clips inside the app
   image, so they reach a robot with a normal signed update and no partition change. `show()`
@@ -2975,9 +2973,6 @@ server sends it `pair_code` and `factory_reset` and nothing else
 sighting (`node_sightings`): no event, code or part is kept. Pairing sends `renew`, and the
 next hello brings the whole link and the board's own key. A release sends the erase, then
 `renew`; a re-key sends `renew` too.
-What is left: whoever holds the factory key can speak as a robot nobody owns yet, and take the
-six digits sent to it while someone pairs it (its id is its box code). A secret per board,
-written at flash time, closes that.
 
 **Storing never holds a link.** One worker thread (`control_ws._INGEST`) writes what boards
 say, in order, with at most 200 waiting; past that a frame is dropped and counted. The counts
@@ -3375,6 +3370,51 @@ ones left, which only opened a call, went on 9 Dec 2026 (§4.1).
 The Arabic display font is done: `main/fonts/` now carries the typeface at
 twenty-four and thirty-two pixels alongside LVGL's built-in sixteen, which is
 what makes the text-size control real rather than decorative.
+
+---
+
+### 4.7 Firmware updates, the OTA pull
+
+Since 19 Sep 2026 the brain pulls signed releases
+(`sandy_ota.c`, `features/firmware_store`, `api/firmware_api`): a manifest
+signed with the owner's ECDSA P-256 key (`scripts/firmware_keygen.py`;
+the private key is never in the repo; the public key is `main/fw_pubkey.pem`), streamed into the
+idle slot with the size and SHA-256 checked before switching, canary ids
+then a stable percentage (`scripts/publish_firmware.py`; a board is offered the newest release
+it is in the rollout of, so a canary held at 0 % never hides the stable one; releases older than
+the newest one out to everyone are deleted with their chunks, `firmware_store._prune`), never a downgrade,
+bootloader rollback if the new image cannot reach Wi-Fi or, within thirteen minutes, the update
+server (`_health_task`, `ota_trial`; time a call or the radio holds the network is not counted,
+and nothing rolls back meanwhile; with the radio on, the server's answer on its own socket
+confirms the image). The version is noted as `trying` before
+the boot slot is switched and stays noted until that image is confirmed (`ota_confirmed`), so an
+old image the bootloader came back to finds it, counts a strike and, after `OTA_FAILED_MAX` (2)
+or `OTA_POWER_CUTS_MAX` (6) when the power went during the trial, is not offered it again. It
+says so in an `update` event (`rolled_back`, `power_cut`, `buried`; the detail is the version). A failed check, download or
+install comes back in five minutes, doubling to an hour (`OTA_FAIL_RETRY_MAX_MS`), not
+after the six-hour period; nothing downloads under `OTA_MIN_RSSI` (-80 dBm), and from
+the download to the restart her face says `UPDATING - DO NOT UNPLUG` (status
+`UPDATING`, part `UPDATE`, above every fault). The `ota`
+command only triggers a check; it no longer takes a URL. Its value `force` (the app's
+«update now», since 0.13.12) skips the `OTA_MIN_RSSI` wait for that one check and nothing
+else: a call, an image on trial, a known-bad release and the signature still stop it, the
+download is still hashed against what was signed, and a retry it schedules is unforced.
+An older board treats `force` as a plain check. Published images
+are always the sale build, which since 6 Dec 2026 is also the plain `idf.py build`
+(the dev build is opt-in, `idf.py -B build-dev -DSANDY_DEV=1`, and its LAN `/update`
+takes only images carrying the release signature: `publish_firmware.py --flash-lan`, and one
+older than the running version only with `--allow-older`; three silent receives end it).
+One exception, the owner's own robot with no cable or shared network: `--dev-to <device>`
+publishes `build-devota` (`-DSANDY_DEV=1 -DSANDY_NO_SECRETS=1`: dev features, the
+placeholder secrets, since anyone can fetch a published image) to that one device,
+rollout 0; it still refuses any value from secrets.h (12 Dec 2026, 0.13.1).
+The sale build compiles `ENABLE_REMOTE` (LAN upload + log on 3333) out; the publish script
+refuses an image that still contains it (`brain_image_refused`: the log task, the upload
+task or its page), one whose version string is not this source's (a stale build-retail
+would install and be offered again for ever), or one carrying a value from the real
+`secrets.h`; `--check` runs the refusals without a key or an upload. The server also checks
+the manifest signature against `fw_pubkey.pem` on publish, and a check skipped for a call
+retries in five minutes.
 
 ---
 
@@ -4233,113 +4273,3 @@ From `CONVENTIONS.md` and the owner's standing instructions:
 - Docs and commit messages in English. Conversation with the owner in Arabic.
 - `docs/` is excluded by `.gitignore`: working notes that exist only on the owner's machine.
   What the project needs written down lives at the repo root.
-
-## 12. Known defects, ranked
-
-What is still wrong and nothing else: an item that is fixed is deleted from here.
-**Ranked by whether a customer can feel it.**
-
-### Reaches a user
-
-0. **Per-board keys: enrolment is limited to the pairing window.** Since 19
-   Sep 2026 a paired board still signing with the shared `SANDY_WS_HMAC_KEY` is
-   issued its own key in `auth_ok` (`features/device_keys`, NVS `sandy_vkey/k`),
-   but only in the `ENROL_WINDOW_MIN` minutes after the owner pairs (or
-   re-pairs) it (`node_store.pair_node` → `open_enrolment`). It then signs
-   with it (`"kv": 2`) and the shared key is refused for that board.
-   Un-pairing revokes it (`key_unknown`). What is left: inside
-   the window, someone holding the shared key who connects as that board first
-   gets its key (the real board is then refused, visible, not silent).
-   Since 6 Dec 2026 the shared key no longer works for a paired board outside
-   its window: it gets `rekey_needed` (no key), the robot shows
-   `RE-SECURE IN APP` and backs off 60 s, and the owner types its pairing code again in
-   the app, or taps «re-secure her» on the robot screen (`POST /api/devices/<node_id>/rekey`). Closing the window race fully still means
-   writing each board's key at flash time.
-0b. **Firmware updates.** Since 19 Sep 2026 the brain pulls signed releases
-   (`sandy_ota.c`, `features/firmware_store`, `api/firmware_api`): a manifest
-   signed with the owner's ECDSA P-256 key (`scripts/firmware_keygen.py`;
-   private key off-repo and off iCloud, encrypted, at `~/.sandy-signing/firmware-signing-key.pem`
-   with the publish token beside it; the script asks the key's password; public key in `main/fw_pubkey.pem`), streamed into the
-   idle slot with the size and SHA-256 checked before switching, canary ids
-   then a stable percentage (`scripts/publish_firmware.py`; a board is offered the newest release
-   it is in the rollout of, so a canary held at 0 % never hides the stable one; releases older than
-   the newest one out to everyone are deleted with their chunks, `firmware_store._prune`), never a downgrade,
-   bootloader rollback if the new image cannot reach Wi-Fi or, within thirteen minutes, the update
-   server (`_health_task`, `ota_trial`; time a call or the radio holds the network is not counted,
-   and nothing rolls back meanwhile; with the radio on, the server's answer on its own socket
-   confirms the image). The version is noted as `trying` before
-   the boot slot is switched and stays noted until that image is confirmed (`ota_confirmed`), so an
-   old image the bootloader came back to finds it, counts a strike and, after `OTA_FAILED_MAX` (2)
-   or `OTA_POWER_CUTS_MAX` (6) when the power went during the trial, is not offered it again. It
-   says so in an `update` event (`rolled_back`, `power_cut`, `buried`; the detail is the version). A failed check, download or
-   install comes back in five minutes, doubling to an hour (`OTA_FAIL_RETRY_MAX_MS`), not
-   after the six-hour period; nothing downloads under `OTA_MIN_RSSI` (-80 dBm), and from
-   the download to the restart her face says `UPDATING - DO NOT UNPLUG` (status
-   `UPDATING`, part `UPDATE`, above every fault). The `ota`
-   command only triggers a check; it no longer takes a URL. Its value `force` (the app's
-   «update now», since 0.13.12) skips the `OTA_MIN_RSSI` wait for that one check and nothing
-   else: a call, an image on trial, a known-bad release and the signature still stop it, the
-   download is still hashed against what was signed, and a retry it schedules is unforced.
-   An older board treats `force` as a plain check. Published images
-   are always the sale build, which since 6 Dec 2026 is also the plain `idf.py build`
-   (the dev build is opt-in, `idf.py -B build-dev -DSANDY_DEV=1`, and its LAN `/update`
-   takes only images carrying the release signature: `publish_firmware.py --flash-lan`, and one
-   older than the running version only with `--allow-older`; three silent receives end it).
-   One exception, the owner's own robot with no cable or shared network: `--dev-to <device>`
-   publishes `build-devota` (`-DSANDY_DEV=1 -DSANDY_NO_SECRETS=1`: dev features, the
-   placeholder secrets, since anyone can fetch a published image) to that one device,
-   rollout 0; it still refuses any value from secrets.h (12 Dec 2026, 0.13.1).
-   The sale build compiles `ENABLE_REMOTE` (LAN upload + log on 3333) out; the publish script
-   refuses an image that still contains it (`brain_image_refused`: the log task, the upload
-   task or its page), one whose version string is not this source's (a stale build-retail
-   would install and be offered again for ever), or one carrying a value from the real
-   `secrets.h`; `--check` runs the refusals without a key or an upload. The server also checks
-   the manifest signature against `fw_pubkey.pem` on publish, and a check skipped for a call
-   retries in five minutes. Still open: secure boot and flash encryption are off.
-   Both burn eFuses and cannot be undone, so they are for sold boards only, set once at
-   provisioning (`scripts/provision_brain.py`), never on a development board: flash
-   encryption in release mode, so esptool reads ciphertext, and secure boot v2, so only an
-   image signed with the owner's key boots. Until then the shared voice key can be read
-   off any robot; the server refuses it for a robot whose own key is confirmed (§4.5), and a
-   robot's own key opens that robot's link only.
-1. **Sentry is wired but only as good as its DSN.** `integrations/error_tracking`
-   starts at boot when `SENTRY_DSN` is set; `before_send` strips request
-   bodies and query strings and, since 19 Sep 2026, log breadcrumbs down to their
-   `[tag]`. Frame variables are off at the source (`include_local_variables=False`)
-   and stripped again if any arrive, and performance traces pass the same scrubber
-   (`before_send_transaction`).
-   Without the DSN, failures are still discovered by the owner using the
-   product.
-2. **The robot's body reacts with its face only.** Her face answers what happens
-   (`features/face_events.py`, the `face_events` switch, §2.4e), and the buzzer plays for a
-   reminder and a focus session. Her neck's gestures and her light effects are still driven by
-   nothing she does: `face_events` never sends a sound or a light, by design (§2.4e).
-3. **A tool turn costs model calls in series.** The big model picks the tool, then writes the
-   answer; the light one is asked before them only when his words do not already ask for a tool
-   (§2.3). Plain conversation is the light call alone. The
-   fast path answers a bare device command with none, and a turn of answer tools only (§2.3)
-   skips the last call. The `[turn]` and `[timing]` log lines (§2.11) give the time per message.
-4. **The chat model must be replaced before 14 Apr 2027.** `sandy-chat` (`gpt-4o-mini`, Azure
-   Spain Central) retires that day. It is the light step, the background work's default and the
-   whole chat of any account without `responses_api`; only that switch's accounts have the big
-   model on the Responses path (`gpt-6.1-terra`, §2.3). It also runs out under load: on 28 Oct
-   2026 it answered 429 «exceeded token rate limit» at about 240 000 tokens a minute, and OpenAI
-   direct, the last fallback, answered 429 «no credits remaining», so the user saw the error
-   sentence (`lang.say("error")`). The other Azure deployment in between
-   (`AZURE_OPENAI_CHAT_FALLBACK_DEPLOYMENT`) helps only while it is set. The fix is a higher
-   token quota, or credit on the fallback.
-5. **Some prices are not the provider's own.** Those in `pricing.UNCONFIRMED` (the Responses
-   models, the live voice, her reading voice) come from outside pages and are to be checked on
-   the first bill; a cost counted from one is a warning in the log, once a process.
-6. **On a call, the first words of a reply in a third language can still be heard.** The
-   native-audio Live models ignore `speech_config.language_code` and pick their language from
-   what they heard (§3). The instruction's rule makes it rare. Since 15 Dec 2026 a reply is cut
-   once its first four words read as a third language and she answers again (§3), so he hears
-   about those words, not the whole reply; a reply of three words or fewer still plays and only
-   the next turn is steered. Holding every reply until its transcript is read would cost the
-   call its speed, so nothing is held. Watch the `third language` warnings in the logs.
-
-### Real, but nobody hits it today
-
-7. **Staging: built, not yet created.** The code side is in (§1, `env_guard`); the Heroku app
-   is not there yet.
