@@ -9,6 +9,7 @@ struct AuthView: View {
     @State private var email = ""
     @State private var emailPassword = ""
     @State private var emailLoading = false
+    @State private var codeFor: EmailCodeReason?
     @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -90,18 +91,23 @@ struct AuthView: View {
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .submitLabel(.go)
-                                .onSubmit { emailAuth(isSignUp: false) }
+                                .onSubmit { emailSignIn() }
                                 .modifier(SandyField())
 
                             HStack(spacing: Theme.Spacing.sm) {
                                 SandyButton(title: lang.s("auth.signIn"),
                                             systemImage: "arrow.right.circle.fill",
                                             isLoading: emailLoading,
-                                            fillWidth: true) { emailAuth(isSignUp: false) }
+                                            fillWidth: true) { emailSignIn() }
                                 SandyButton(title: lang.s("auth.signUp"),
                                             style: .secondary,
-                                            fillWidth: true) { emailAuth(isSignUp: true) }
+                                            fillWidth: true) { codeFor = .signup }
                             }
+
+                            Button(lang.s("auth.forgot")) { codeFor = .forgot }
+                                .font(Theme.Typography.subheadline)
+                                .foregroundColor(Theme.Colors.accent)
+                                .frame(minHeight: 44)
 
                             if !error.isEmpty {
                                 SandyNotice(error, kind: .gentleWarning)
@@ -117,6 +123,9 @@ struct AuthView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
+        }
+        .sheet(item: $codeFor) { why in
+            EmailCodeSheet(why: why, email: email) { state.routeAfterAuth($0) }
         }
         .onAppear {
             guard !appeared else { return }
@@ -159,15 +168,13 @@ struct AuthView: View {
         }
     }
 
-    private func emailAuth(isSignUp: Bool) {
+    private func emailSignIn() {
         let mail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !emailLoading, !mail.isEmpty, !emailPassword.isEmpty else { return }
         emailLoading = true; error = ""
         Task {
             do {
-                let arrival = isSignUp
-                    ? try await state.api.signUpEmail(email: mail, password: emailPassword)
-                    : try await state.api.signInEmail(email: mail, password: emailPassword)
+                let arrival = try await state.api.signInEmail(email: mail, password: emailPassword)
                 state.routeAfterAuth(arrival)
             } catch {
                 self.error = friendlyAuthError(error)
@@ -190,14 +197,7 @@ struct AuthView: View {
         let apiError = error as? APIError
         let msg = apiError?.message ?? error.localizedDescription
         switch apiError?.code ?? msg {
-        case "email_taken":
-            return ar ? "هالإيميل مستعمل — جرّب تسجّل دخول."
-                      : "Email already in use — try signing in."
         case "invalid_credentials": return ar ? "الإيميل أو كلمة السر غلط." : "Wrong email or password."
-        case "weak_password":
-            return ar ? "كلمة السر لازم ثمن خانات على الأقل."
-                      : "Password must be at least 8 characters."
-        case "invalid_email":       return ar ? "الإيميل مش صحيح." : "Invalid email."
         case "auth_unavailable":    return ar ? "تعذّر الاتصال — جرّب بعد شوي." : "Service unavailable — try again."
         case "too_many_attempts":
             return ar ? "محاولات كتير — استنى ربع ساعة وجرّب كمان مرة."

@@ -1542,11 +1542,11 @@ registration block**, not grepping for blueprints. Every route is on the contrac
 
 Who calls what:
 
-- **The iPhone app**: auth (`/api/auth/apple|google|email/login|email/register`; a new account
+- **The iPhone app**: auth (`/api/auth/apple|google|email/login|email/code|email/confirm`; a new account
   opens only on an address in `SANDY_SIGNUP` or `SANDY_OWNER_EMAILS`, or on any when it is `open`:
   `signup_closed` 403 otherwise, and one that exists always signs in; a try is counted before the
   password is looked at and given back when it was right; two passwords are hashed at a time),
-  account (get / reset / delete / `sign-out-others`, which ends every token but a new one it answers with), chat (`/api/agent`, `/api/agent/stream`),
+  account (get / reset / delete / `password` / `sign-out-others`, which ends every token but a new one it answers with), chat (`/api/agent`, `/api/agent/stream`),
   conversations (list, get, rename, delete, messages, search; a thread is made by its first message;
   get with `limit`, at most 200, is a page: the newest lines, oldest first, and `next`, the `seq` to
   pass back as `before` for the page older than it. The app asks for 100 and shows «رسائل أقدم» at
@@ -1818,7 +1818,7 @@ it moves `ROBOT_CURRENT` to it and `ROBOT_PREVIOUS` to the one it replaced.
   neither command, and checks for its update on its own every six hours.
 
 **The contract tests** (`tests/contracts/test_shapes.py`, the shapes in `shapes.py`): for the
-current and the previous app, the calls each makes (sign-up, features, a list and its rows,
+current and the previous app, the calls each makes (sign-in, features, a list and its rows,
 robots, chats, a chat turn, the chat stream, the call's hello) with what each says of its
 version, and the fields it reads back with their types and where in the app it reads them;
 for the current and the previous robot, its signed hello, its `info` kept on its row, a beat
@@ -1841,18 +1841,46 @@ Deleting an account moves it first (`account_delete.revoke_sessions`, before the
 released or a row goes; a store that cannot move it answers 503 `unavailable` and nothing is
 touched), so a delete that stops halfway leaves no live token: the user signs in again to finish it.
 «Sign out my other devices» (`POST /api/account/sign-out-others`) moves it the same way and answers
-the device asking with a new token. There is no password change yet; when one is added it calls
-`account_delete.revoke_sessions` too. Once a day old it comes back renewed in the
+the device asking with a new token. A changed or forgotten password moves
+it in the same write that keeps the new password (`sign_ins.set_password`). Once a day old it comes back renewed in the
 `X-Sandy-Token` header of any `require_auth` response (`renewed_token`), on the same
 generation only: a revoked token, a deleted account or an expired token is never renewed,
 so a session in use does not end, and one left a week unused does. The app keeps the new
 token when it is still the one it sent. Email sign-in counts failed attempts only,
 in a 15-minute window, three ways (`auth_handlers.EMAIL_LOGIN_LIMITS`): 5 per email and
 address, 20 per address, 20 per email alone, so a stranger's guesses never keep the owner
-out and a new address per guess does not guess without end. Registration and pairing keep
+out and a new address per guess does not guess without end. Asking for a code and pairing keep
 `check_rate_limit` (every attempt). Both fall back to an in-process sliding window when
 Mongo is down. Every sign-in answers through
 `auth_handlers.signed_in`: the token, `onboarding_done` and `consent_needed`.
+
+**An address is proved before it opens anything** (`features/email_codes.py`, since 25 Dec 2026). A
+new account by email and a forgotten password are the same two steps: `POST /api/auth/email/code`
+`{email, why}` mails a one-time code through the sender mailbox (`notify/mail.post`), and
+`POST /api/auth/email/confirm` `{email, code, password}` signs in on that password. The password
+comes with the code, never before it, so whoever asks for a code on someone's address leaves
+nothing behind for that person to confirm. A code is eight digits, kept in `sandy_auth` as a hash
+keyed by `JWT_SECRET`, one an address, for 15 minutes; right once, dead after five wrong tries;
+none is mailed within a minute of the last, ten a day to one address (429 past it, whoever asks and
+whether it has an account or not). The answer to asking is the same for any address, the lookup and
+the mail are in the background so its time says nothing either, and a sign-in with no account
+hashes a password all the same. `POST /api/account/password` `{current, password}` changes it from
+a signed-in phone (a wrong current one is 403, five tries a quarter hour); an account without a
+password is given none there. Both end every other session, drop the other phones' push tokens and
+tell the address. A password never carries the owner's tier.
+
+**One account per person** (`features/sign_ins.py`). An account opens with its first way in
+(`provider`, `provider_sub`) and with those joined later (`logins.google|apple|email`, at most one
+each, each unique). `verified_email`, unique too, is the address its owner proved: Google or Apple
+said it is verified in an audience-checked token, or the code was typed. A new way in joins the
+account that holds the address it has just proved; an address the provider does not vouch for
+joins nothing and is not kept. An account from before 25 Dec 2026 holds no address until its owner
+opens it his own way once (a Google or Apple sign-in, a password by code), so until then another
+way in on its address is answered 409 `account_elsewhere` with the sentence that says which: whoever
+opened a password account may have typed someone else's address. When that person proves it, the
+sessions, the push tokens and the results' inbox left by whoever held it go. A second Google or
+Apple identity on a held address is refused: the address was given to someone else. Accounts that
+were already apart stay apart; `scripts/split_accounts.py` counts them and writes nothing.
 
 **Consent before anything reaches the AI services** (App Store 5.1.2(i), since 21 Dec 2026).
 `sandy_users.ai_consent {version, at}` is his yes on the app's consent screen

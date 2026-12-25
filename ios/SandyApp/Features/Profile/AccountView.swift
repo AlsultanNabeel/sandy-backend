@@ -22,6 +22,8 @@ struct AccountView: View {
     @State private var notice = ""
     @State private var busy = false
     @State private var endingOthers = false
+    /// His account opens with a password, so there is one to change.
+    @State private var hasPassword = false
     /// "delete" or "reset", asked in a bubble.
     @State private var asking: BubbleAsk?
     @State private var sellNode: NodeItem?
@@ -34,6 +36,7 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 pairSection
                 if !nodes.isEmpty { robotsSection }
+                if hasPassword { ChangePasswordRow() }
                 devicesSection
                 dangerSection
                 if !notice.isEmpty { SandyNotice(notice, kind: .gentleWarning) }
@@ -175,6 +178,7 @@ struct AccountView: View {
     private func reload() async {
         // A read that failed says nothing about his robots: the ones shown stay.
         if let fresh = try? await state.api.getNodes() { nodes = fresh }
+        if let details = try? await state.api.signInDetails() { hasPassword = details.hasPassword }
     }
 
     private func pair() async {

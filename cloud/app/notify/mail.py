@@ -111,6 +111,11 @@ def _post(to: str, subject: str, body: str, html: str = "") -> None:
         server.send_message(msg)
 
 
+def post(to: str, subject: str, body: str) -> None:
+    """One plain email for another feature (`features/email_codes.py`), once `ready`; `_post`'s errors."""
+    _post(to, subject, body)
+
+
 def _within(smtp: type) -> type:
     """``smtp`` (smtplib's class, read when sending) with one deadline for the whole email:
     `smtplib`'s timeout is for each wait, and a server answering a byte at a time held the

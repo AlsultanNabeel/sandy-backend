@@ -21,6 +21,7 @@ enum L10nAuth {
             "password":     .text("كلمة السر"),
             "signIn":       .text("دخول"),
             "signUp":       .text("حساب جديد"),
+            "forgot":       .text("نسيت كلمة السر؟"),
         ],
         en: [
             "title":        .text("Sandy"),
@@ -32,6 +33,7 @@ enum L10nAuth {
             "password":     .text("Password"),
             "signIn":       .text("Sign in"),
             "signUp":       .text("Sign up"),
+            "forgot":       .text("Forgot password?"),
         ]
     )
 }

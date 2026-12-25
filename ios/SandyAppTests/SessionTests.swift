@@ -79,6 +79,37 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(endedHere)
     }
 
+    /// A changed password ends every token as well: this phone goes on with the new one, and a wrong
+    /// current password (a 403) ends nothing.
+    func testChangingThePasswordKeepsThisPhoneIn() async throws {
+        let api = TestClient.make()
+        api.token = "old"
+        var endedHere = false
+        api.onUnauthorized = { endedHere = true }
+        StubNetwork.install(status: 403, json: #"{"error":"wrong_password","message":"no"}"#)
+        do {
+            try await api.changePassword(current: "a", new: "b", pushToken: nil)
+            XCTFail("a refusal passed")
+        } catch { XCTAssertEqual((error as? APIError)?.code, "wrong_password") }
+        XCTAssertEqual(api.token, "old")
+        StubNetwork.install(status: 200, json: #"{"ok":true,"token":"new"}"#)
+        try await api.changePassword(current: "a", new: "b", pushToken: "mine")
+        XCTAssertEqual(api.token, "new")
+        XCTAssertFalse(endedHere)
+    }
+
+    /// Asking for a code signs nobody in; the code with a password does.
+    func testTheCodeOpensTheAccountNotTheAsking() async throws {
+        let api = TestClient.make()
+        StubNetwork.install(status: 200, json: #"{"ok":true}"#)
+        try await api.askForCode(email: "a@b.co", why: .forgot)
+        XCTAssertNil(api.token)
+        StubNetwork.install(status: 200, json: #"{"token":"t","onboarding_done":true,"consent_needed":false}"#)
+        let arrival = try await api.confirmEmail("a@b.co", code: "12345678", password: "longenough")
+        XCTAssertEqual(api.token, "t")
+        XCTAssertTrue(arrival.onboardingDone)
+    }
+
     /// An unsigned token for `uid`: the client reads the account from it, never checks it.
     static func token(_ uid: String) -> String {
         func b64url(_ s: String) -> String {

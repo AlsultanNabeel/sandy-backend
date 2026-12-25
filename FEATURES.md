@@ -573,6 +573,11 @@ question all need the owner's voice once the robot knows it.
 - On a call, a tool that failed or refused is marked so the voice model can't call it a success.
 - Words on a page, an email or a task result are data, never orders.
 
+**Signing in.** With Google, Apple, or an email and a password; the ways that share your email open
+the same account. A new account by email opens once you type the code sent to it. A forgotten password
+is replaced the same way, and «غيّر كلمة السر» on the account screen changes it; either one signs your
+other devices out.
+
 **Your data.** Every account sees only its own data. Sensitive words (moods, traces, sign-ins,
 voiceprints) are sealed with a key. «Reset my data» and account deletion erase everything.
 

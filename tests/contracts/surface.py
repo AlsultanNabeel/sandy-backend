@@ -31,6 +31,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/": ({"GET"}, OPS),
     # account
     "/api/account": ({"DELETE", "GET"}, APP),
+    "/api/account/password": ({"POST"}, APP),
     "/api/account/reset": ({"POST"}, APP),
     "/api/account/sign-out-others": ({"POST"}, APP),
     # agent
@@ -43,8 +44,9 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/attachments/<attachment_id>/file": ({"GET"}, APP),
     # auth
     "/api/auth/apple": ({"POST"}, APP),
+    "/api/auth/email/code": ({"POST"}, APP),
+    "/api/auth/email/confirm": ({"POST"}, APP),
     "/api/auth/email/login": ({"POST"}, APP),
-    "/api/auth/email/register": ({"POST"}, APP),
     "/api/auth/google": ({"POST"}, APP),
     # boards
     "/api/boards": ({"GET"}, APP),
@@ -265,6 +267,8 @@ GONE = (
     "/api/future-messages", "/api/gifts", "/api/insights/weekly", "/api/timeline",
     "/api/share/saved", "/api/plans", "/api/memory", "/api/guest-usage/status",
     "/api/chat/history",
+    # Sign-up opened an account before its address was confirmed (25 Dec 2026: `code`, `confirm`).
+    "/api/auth/email/register",
     # The camera and the room board (removed 14 Oct 2026).
     "/api/cam/upload", "/api/nodes/<node_id>/snapshot", "/api/nodes/<node_id>/snapshot/<req_id>",
     "/api/nodes/<node_id>/room/light-arm",

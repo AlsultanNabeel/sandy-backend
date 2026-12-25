@@ -31,6 +31,7 @@ def register_account_api(app):
             "user_id": uid,
             "email": user.get("email") or "",
             "provider": user.get("provider") or "",
+            "has_password": bool(user.get("password_hash")),
             "created_at": str(user.get("created_at") or ""),
             "nodes": [
                 {"node_id": n.get("node_id"), "label": n.get("label"),
@@ -45,7 +46,7 @@ def register_account_api(app):
         """Every session of the account ends but the one asking ({push_token?}: its phone's), which
         gets its new token here."""
         from app.api.auth_handlers import make_token
-        from app.features import push_tokens_store, users_store
+        from app.features import sign_ins, users_store
         from app.features.account_delete import revoke_sessions
 
         uid = str(claims.get("user_id") or "")
@@ -58,10 +59,7 @@ def register_account_api(app):
             return jsonify({"error": "unavailable", "message": lang.say("not_saved")}), 503
         # The token he came with is one of the dead now: never renewed after this answer.
         claims.update(gen=gen, iat=time.time())
-        keep = str(body.get("push_token") or "").strip()
-        for token in push_tokens_store.tokens_for_user(uid):
-            if token != keep:
-                push_tokens_store.unregister_token(token, user_id=uid)
+        sign_ins.drop_push(uid, keep=str(body.get("push_token") or "").strip())
         return jsonify({"ok": True, "token": make_token(str(claims.get("role")), user_id=uid, gen=gen)}), 200
 
     @app.route("/api/account/reset", methods=["POST"])

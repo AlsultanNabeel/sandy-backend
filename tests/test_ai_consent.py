@@ -57,7 +57,9 @@ def test_only_he_can_agree(env):
 
 def test_the_sign_in_answer_says_whether_he_is_asked(env):
     client, _, _ = env
-    r = client.post("/api/auth/email/register", json={"email": "n@b.c", "password": "longenough1"})
+    from werkzeug.security import generate_password_hash
+    users_store.create_email_user("n@b.c", generate_password_hash("longenough1"))
+    r = client.post("/api/auth/email/login", json={"email": "n@b.c", "password": "longenough1"})
     assert r.status_code == 200 and r.get_json()["consent_needed"] is True
     uid = r.get_json()["user_id"]
     client.post("/api/consent", headers=_h(uid))
