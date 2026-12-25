@@ -78,6 +78,12 @@ PROMISE_NOTE = ("[حكيتي إنك رح تشوفي أو تعملي وما نا�
 # A turn's model steps share this long. With a slow tool after the last of them it stays under the
 # send ledger's own limit (`conversations_api._TURN_STALE_S`), past which a resend runs it again.
 TURN_S = 90
+# What the model is told when his message is answered without what came before it (`_past_a_filter`).
+UNSEEN_NOTES = {
+    model.SELF_HARM: "[اللي قبل هالرسالة من المحادثة مش ظاهر إلك، وكان فيه كلام بيدل إنه يمكن مش بخير. "
+                     "جاوبيه على رسالته بلطف، واسأليه بجملة وحدة كيف حاسس هلّق. ما تحكيله إنه في إشي مش ظاهر.]",
+    model.OTHER: "[اللي قبل هالرسالة من المحادثة مش ظاهر إلك. جاوبي على رسالته، وإذا ناقصك إشي منه اسأليه.]",
+}
 
 
 def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
@@ -115,6 +121,11 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
             shown = None if held or on_text is None else _after(said, on_text)
             with turn_timing.step("model"):
                 reply = complete(messages, turn.specs, on_text=shown)
+            if reply is not None and reply.refused:
+                reply, refused = _past_a_filter(messages, turn.specs, complete, shown, reply.refused)
+                if refused and not (step or held or replies):
+                    return {"text": lang.say("care" if refused == model.SELF_HARM else "not_taken"),
+                            "pending": None, "tools": used, "alone": True}
             if reply is None:
                 if held is not None:
                     return _settled(replies, held, used)
@@ -187,6 +198,21 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
         return _settled(replies, held, used)
     finally:
         turn.used(used)
+
+
+def _past_a_filter(messages: List[Dict[str, Any]], specs: List[Dict[str, Any]], complete: Callable,
+                   on_text: Optional[Callable[[str], None]], why: str):
+    """(reply, "") when his message is answered without the conversation before it, else (None,
+    why). A filter reads the whole prompt: one hard line in it would refuse every message after
+    it, for as long as the conversation keeps it."""
+    before = messages[1:-2]
+    if not before or any(m["role"] not in ("user", "assistant") for m in before):
+        return None, why
+    reply = complete([messages[0], messages[-2], {"role": "system", "content": UNSEEN_NOTES[why]},
+                      messages[-1]], specs, on_text=on_text)
+    if reply is None or reply.refused:
+        return None, why if reply is None else reply.refused
+    return reply, ""
 
 
 def _after(said: str, on_text: Callable[[str], None]) -> Callable[[str], None]:
@@ -532,7 +558,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
     shown = None
     # Three reads that need nothing of one another, side by side as `context.build_system`'s:
     # the stream's `done` waits for one round trip after the last word, not three.
-    whole = not (outcome.get("error") or outcome.get("stopped"))
+    whole = not (outcome.get("error") or outcome.get("stopped") or outcome.get("alone"))
     with turn_timing.step("after_reads"):
         taken, due_read, undo_read = at_once(
             lambda: stops.take(user_id, thread_id, since=began),
@@ -711,7 +737,7 @@ def _with_suggestion(outcome: Dict[str, Any], ctx: TurnCtx, message: str,
     summary's day, which carries them. With his day's brief on (`features/day_brief`), only on
     the greeting that gave it, on the ``summary`` channel."""
     from app.features import suggestions_store, weekly_summary
-    if ctx.source != "chat" or any(outcome.get(k) for k in ("pending", "error", "stopped", "quiet")):
+    if ctx.source != "chat" or any(outcome.get(k) for k in ("pending", "error", "stopped", "quiet", "alone")):
         return outcome
     # With his day's brief on, a suggestion is its last line: on the greeting that gave one only.
     briefed = day_brief.offered(ctx.user_id)

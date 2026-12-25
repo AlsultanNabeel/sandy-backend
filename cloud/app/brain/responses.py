@@ -165,4 +165,4 @@ def complete(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
         return _call(messages, tools, on_text)
     except (OpenAIError, CircuitOpenError, RuntimeError, ValueError) as exc:
         logger.warning("[brain] Responses API failed, on chat completions instead: %s", exc)
-        return model.complete(messages, tools, on_text)
+        return model.complete(messages, tools, on_text) or model._refusal(exc)
