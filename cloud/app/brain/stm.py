@@ -257,8 +257,10 @@ def rewind(thread_id: str, user_id: str, *, msg_id: str = "",
     return effects
 
 
-def cut_last(thread_id: str, user_id: str, text: str) -> None:
-    """The last reply, as the user saw it before stopping it (the turn was already over)."""
+def cut_last(thread_id: str, user_id: str, text: str, *, msg_id: str = "") -> None:
+    """The last reply, as the user saw it before stopping it (the turn was already over). With
+    ``msg_id`` only the reply to that line: one that never reached memory leaves the reply
+    before it whole."""
     coll = _stm_collection()
     if coll is None:
         return
@@ -267,6 +269,9 @@ def cut_last(thread_id: str, user_id: str, text: str) -> None:
     def as_he_saw_it(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         turns = list(doc.get("history") or [])
         if not turns or turns[-1].get("role") != "assistant":
+            return None
+        line = next((t for t in reversed(turns) if t.get("role") == "user"), {})
+        if msg_id and line.get("msg_id") != msg_id:
             return None
         turns[-1] = {**turns[-1], "content": text}
         return {"history": turns}

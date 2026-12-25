@@ -126,6 +126,24 @@ def test_a_stopped_reply_keeps_what_was_shown(chat):
     assert _lines(chat, cid)[-1] == ("sandy", "ر")
 
 
+def test_a_stop_of_a_line_she_never_got_leaves_the_reply_before_it_in_her_memory(chat):
+    """The turn he stopped had not begun: her memory's last reply is another line's, and it was
+    cut to what this one had shown."""
+    cid, cmid = _new(), _new()
+    _send(chat, cid, cmid=cmid)
+    _wait(chat, cid, cmid)
+    kept = {"role": "assistant", "content": "رد 1"}
+
+    def last():
+        doc = stm._stm_collection().find_one({}) or {}
+        return {k: doc["history"][-1][k] for k in kept}
+    assert last() == kept
+    chat.post(f"/api/conversations/{cid}/stop", headers=chat.his, json={"partial": "", "client_msg_id": _new()})
+    assert last() == kept
+    chat.post(f"/api/conversations/{cid}/stop", headers=chat.his, json={"partial": "ر", "client_msg_id": cmid})
+    assert last() != kept
+
+
 def _rewind(chat, cid, **body):
     return chat.post(f"/api/conversations/{cid}/rewind", headers=chat.his, json=body).get_json()
 

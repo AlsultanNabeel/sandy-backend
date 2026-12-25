@@ -726,7 +726,9 @@ def register_conversations_api(app, mongo_db=None):
         if status == "processing":
             stops.request(uid, cid, partial)
         else:
-            stm.cut_last(cid, uid, stops.cut(partial))
+            # Its memory may still be on its way: `done` goes out before it is written.
+            wait_for_saves(mongo_db, uid)
+            stm.cut_last(cid, uid, stops.cut(partial), msg_id=cmid)
             _cut_line(mongo_db, uid, cid, cmid, partial)
         return jsonify({"ok": True}), 200
 
