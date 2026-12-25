@@ -710,9 +710,7 @@ def _looked_up_ahead(message: str, thread_id: str) -> Optional[Future]:
 
 
 def _entry_line(e: Dict[str, Any]) -> str:
-    at = e.get("at")
-    day = at.strftime("%Y-%m-%d") if hasattr(at, "strftime") else ""
-    return f"- [{e.get('kind')} {day}] {_plain(e)}"
+    return f"- [{e.get('kind')} {_when(e.get('at'))[:10]}] {_plain(e)}"
 
 
 CHAT_CHANNEL = ("هلأ إنتِ بالشات المكتوب بالتطبيق: ردّك بينقرا مش بينسمع، فالإيموجي الدافية "

@@ -153,3 +153,14 @@ def test_her_places_full_with_others_work_is_not_called_his(brain_db, monkeypatc
             jobs.start("compare", "t", user_id=profile["chat_id"], thread_id="t", source="chat", language="en")
         return busy.value.code
     assert code(A) == "too_many" and code(B) == "busy"
+
+
+def test_a_day_told_from_a_row_is_his_day_not_londons():
+    """What he wrote at one in the morning in Cairo carried the day before, in her memory's
+    lines, in his message to himself and on his photos."""
+    from app.brain import context, tools_photos
+    at = datetime(2026, 12, 24, 23, 0, tzinfo=timezone.utc)
+    assert "2026-12-25" in context._entry_line({"kind": "journal", "at": at, "text": "رحنا عالبحر"})
+    assert future._line({"text": "xyz", "created_at": at}) == "(2026/12/25): xyz"
+    assert tools_photos.photo_row({"_id": "p", "created_at": at.isoformat()})["date"] == "2026-12-25"
+    assert future._line({"text": "xyz"}) == "xyz" and tools_photos.photo_row({"_id": "p"})["date"] == ""
