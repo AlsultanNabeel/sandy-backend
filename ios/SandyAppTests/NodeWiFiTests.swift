@@ -26,4 +26,17 @@ final class NodeWiFiTests: XCTestCase {
         XCTAssertEqual(outcome(try node(ssid: "Home", seen: sent.addingTimeInterval(-5))), .unsure)
         XCTAssertEqual(outcome(try node(ssid: "Home", seen: sent.addingTimeInterval(4))), .unsure)
     }
+
+    /// Final audit: the reason was looked for in the words shown, not the server's code, so every
+    /// refusal read as a general failure.
+    @MainActor
+    func testARefusalSaysWhy() {
+        let lang = LanguageManager.shared
+        for (code, key) in ["bad_password": "wifi.err.badPassword", "not_sent": "wifi.err.notSent",
+                            "not_yours": "wifi.err.notYours", "too_long": "wifi.err.tooLong"] {
+            let error = APIError(message: L10nErrors.s("failed"), code: code, kind: .server, status: 400)
+            XCTAssertEqual(NodeWiFiView.reason(error), lang.s(key))
+        }
+        XCTAssertEqual(NodeWiFiView.reason(APIError(message: "x", code: "new_one", kind: .server)), "x")
+    }
 }

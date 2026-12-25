@@ -170,8 +170,7 @@ final class RobotStore: LoadableStore {
             await load(api: api)
             return true
         } catch {
-            notify(error.localizedDescription == "exists"
-                                              ? "robot.nameExists" : "robot.saveError")
+            notify((error as? APIError)?.code == "exists" ? "robot.nameExists" : "robot.saveError")
             return false
         }
     }

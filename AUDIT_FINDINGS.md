@@ -50,3 +50,4 @@ nothing is open. Security details of a hole still open are never written here.
 | App tables | A refused change put the whole table back as before it, and a table being read wiped a row just added | Put back only the row the server refused |
 | App skills | One failed quiet refresh closed the skill he was reading | Keep the open skill open when it cannot be read again |
 | App sign-in | The last account's name could stay for the next one | Drop a profile that lands after a sign-out |
+| App | A taken scene name, a running focus session and every Wi-Fi refusal read as a general failure | Fix a refusal told by the words shown, not its code |
