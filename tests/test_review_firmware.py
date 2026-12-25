@@ -71,6 +71,7 @@ def test_publish_endpoint_needs_the_token(db, monkeypatch, signer):
             "image": (io.BytesIO(b"img"), "fw.bin")}
     assert c.post("/api/firmware/publish", data=data,
                   content_type="multipart/form-data").status_code == 401
+    assert c.post("/api/firmware/publish", headers={"Authorization": "Bearer é"}).status_code == 401
     data["image"] = (io.BytesIO(b"img"), "fw.bin")
     r = c.post("/api/firmware/publish", data=data, content_type="multipart/form-data",
                headers={"Authorization": "Bearer t0k"})

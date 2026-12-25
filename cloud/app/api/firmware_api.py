@@ -66,7 +66,7 @@ def _publisher_ok() -> bool:
     if not SANDY_FIRMWARE_TOKEN:
         return False
     got = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-    return bool(got) and hmac.compare_digest(got, SANDY_FIRMWARE_TOKEN)
+    return bool(got) and hmac.compare_digest(got.encode(), SANDY_FIRMWARE_TOKEN.encode())
 
 
 def register_firmware_api(app):

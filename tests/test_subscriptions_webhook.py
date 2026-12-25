@@ -84,3 +84,9 @@ def test_an_unknown_user_is_acknowledged_and_logged(hook, caplog):
     r = send("RENEWAL", datetime.now(timezone.utc), user="anonymous-123")
     assert r.status_code == 200
     assert "anonymous-123" in caplog.text
+
+
+def test_a_password_that_is_not_ascii_is_refused_and_no_error(hook, monkeypatch):
+    from app.api.server import create_app
+    c = create_app(mongo_db=hook[1]).test_client()
+    assert c.post("/webhook/revenuecat", json={}, headers={"Authorization": "Bearer é"}).status_code == 401

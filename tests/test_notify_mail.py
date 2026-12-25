@@ -426,3 +426,13 @@ def test_a_task_that_ends_while_the_minute_runner_sends_emails_nothing_twice(pos
     post.clock[0] += timedelta(hours=2)
     _deliver(body="after")                       # and the account is free again
     assert len(post.sent) == 2
+
+
+@pytest.mark.parametrize("token", ["é", "abc.é"])
+def test_a_broken_task_link_is_no_link(post, monkeypatch, token):
+    from app import config
+    monkeypatch.setattr(config, "JWT_SECRET", "x" * 32)
+    good = mail.task_link_token("userA", "t1")
+    assert mail.read_task_link(token) is None
+    assert mail.read_task_link(good + "é") is None
+    assert mail.read_task_link(good) == ("userA", "t1")

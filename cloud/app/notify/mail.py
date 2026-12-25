@@ -282,7 +282,7 @@ def read_task_link(token: str) -> Optional[tuple]:
     except (ValueError, UnicodeDecodeError):
         return None
     good = task_link_token(uid, tid)
-    return (uid, tid) if good and hmac.compare_digest(good, token) else None
+    return (uid, tid) if good and hmac.compare_digest(good.encode(), str(token).encode()) else None
 
 
 def _links(row: Dict[str, Any]) -> Optional[tuple]:
