@@ -277,5 +277,8 @@ final class BlockStoreTests: XCTestCase {
         XCTAssertEqual(counted(), 0, "a deleted expense still counts")
         UndoCenter.shared.undo()
         XCTAssertEqual(counted(), 55, "«تراجع» did not count it again")
+        // Its two writes go out in the background: left on their way, they put this account's
+        // queue in the next test's place, and that test's reload gave up on it.
+        try await waitFor { writes().count == 2 && Outbox.shared.isEmpty }
     }
 }
