@@ -2172,7 +2172,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `voice.py` | the voice session's tools: `declarations()` (+ `confirm`, read from his heard words only), `dispatch()`, the C10 marks |
 | `fast_path.py` | the model-free device command (C8b) |
 | `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
-| `lang.py`, `reply_length.py` | every sentence the server says itself, in both languages; how long her replies are |
+| `lang.py`, `lang_hub.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`); how long her replies are |
 | `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |

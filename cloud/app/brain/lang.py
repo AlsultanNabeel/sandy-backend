@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
+from app.brain import lang_hub
+
 AR, EN = "ar", "en"
 
 # Arabic letters only: its punctuation («،», «؟») and digits («٢٢») name no language.
@@ -1574,23 +1576,8 @@ PHRASES.update({
     "step_board_restore": {"ar": "برجّع الصفحة لقبل", "en": "Restoring the page"},
     "step_other": {"ar": "عم اشتغل…", "en": "Working on it…"},
     "step_and": {"ar": "{a} و{b}", "en": "{a} and {b}"},
-    # The hub (`features/hub.py`, `api/hub_api.py`).
-    "hub_question_gone": {"ar": "هالسؤال خلص وقته، اسألني من جديد.", "en": "That question timed out. Just ask me again."},
-    "hub_result": {"ar": "نتيجة «{title}»", "en": "From «{title}»"},
-    "hub_job_done": {"ar": "خلصت «{title}»", "en": "Finished «{title}»"},
-    "hub_job_failed": {"ar": "ما خلصت «{title}»", "en": "Didn't finish «{title}»"},
-    "hub_skill_draft": {"ar": "مسودة مهارة «{name}»", "en": "Draft skill «{name}»"},
-    "hub_fill_held": {"ar": "نموذج على {site} ناطر موافقتك", "en": "A form on {site} waits for your yes"},
-    "hub_fill_needs": {"ar": "نموذج على {site} ناقصه معلومات", "en": "A form on {site} needs a few details"},
-    "hub_fill_handed": {"ar": "نموذج على {site} بين إيديك", "en": "A form on {site} is in your hands"},
-    "hub_question": {"ar": "سؤال ناطر جوابك", "en": "A question waiting for your answer"},
-    "hub_robot_news": {"ar": "شو الجديد: روبوتك صار على نسخة {version}",
-                       "en": "What's new: your robot is on version {version}"},
-    "hub_suggestion": {"ar": "اقتراح", "en": "A suggestion"},
-    # His answer from the hub, kept in the conversation as his line.
-    "hub_said_yes": {"ar": "اه", "en": "Yes"},
-    "hub_said_no": {"ar": "لا", "en": "No"},
 })
+PHRASES.update(lang_hub.PHRASES)
 
 
 # Phase six (`ARCHITECTURE_MAP.md` §2.4f): the radio. Every sentence the code says of it is here.
