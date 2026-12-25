@@ -175,9 +175,10 @@ async def _live_session(ws, remote: str) -> None:
         _context = await _loop.run_in_executor(
             None, session_context_for, _who, _channel, _label, _recent, live_state)
         system_instruction = with_recent_turns(_base, _context)
-        live_state["listen_ok"] = _listen_allowed(_who, _channel)
+        _few = bool(live_state.get("few_tools"))
+        live_state["listen_ok"] = not _few and _listen_allowed(_who, _channel)
         live_tools = _build_live_tools(types, robot=_channel == _ROBOT_CHANNEL, user_id=_who,
-                                       listen=live_state["listen_ok"])
+                                       listen=live_state["listen_ok"], few=_few)
 
         voice_name = (GEMINI_TTS_VOICE or "Aoede").strip()
         config_kwargs: Dict[str, Any] = dict(

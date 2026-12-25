@@ -38,6 +38,8 @@ struct ChatMessage: Identifiable {
     var undoneLine: String?
     /// With his «reply on the robot» switch on: the robot said it, or why it could not.
     var robotVoice: RobotVoiceHeard?
+    /// His month's allowance is near its end, or used: the server's line, once each.
+    var allowanceLine: String?
     /// Its place in the thread as the server keeps it; nil until a line sent here is read back.
     var seq: Int?
 }

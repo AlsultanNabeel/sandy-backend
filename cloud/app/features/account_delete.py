@@ -29,6 +29,7 @@ _BY_USER: List[str] = [
     "sandy_nudge_locks",
     "sandy_usage_daily",
     "sandy_usage_rl",
+    "sandy_usage_monthly",
     "sandy_traces",
     # Cached voice prompt: holds the user's name and lists verbatim.
     "sandy_prompt_cache",
@@ -88,7 +89,8 @@ _BY_USER: List[str] = [
 # What «Reset my data» keeps: the counters (a reset is not a new daily allowance) and the
 # push tokens (notifications would stop until the app registered again). The robot and its
 # devices stay unless asked (`keep_nodes`).
-_KEPT_ON_RESET = frozenset({"sandy_push_tokens", "sandy_usage_daily", "sandy_usage_rl"})
+_KEPT_ON_RESET = frozenset({"sandy_push_tokens", "sandy_usage_daily", "sandy_usage_rl",
+                            "sandy_usage_monthly"})
 
 # Every field of a `sandy_users` row, and what a reset does with it. A field in neither
 # fails `tests/test_reset_keeps_the_account.py`.
@@ -99,6 +101,7 @@ USER_ROW_KEPT = frozenset({
     "locale", "timezone", "language", "created_at", "last_seen_at",
     "subscription", "token_gen",
     "notify_links",     # when confirmation links went: a reset does not lift their daily limit
+    "spend_limit_usd",  # his monthly allowance (`features/allowance.py`), the owner's to set
     "ai_consent",       # his yes to what goes to the AI services: a reset is not a no
 })
 USER_ROW_FORGOTTEN = frozenset({

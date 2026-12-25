@@ -54,6 +54,8 @@ struct ChatReply {
     var parts: [ChatPart] = []
     /// With his «reply on the robot» switch on: said by the robot, or why not (`robot_voice`).
     var robotVoice: RobotVoiceHeard?
+    /// His month's allowance is near its end, or used (`allowance`): said under the reply.
+    var allowanceLine: String?
 
     /// The «تراجع» bar for what the reply did, unless a button under it already offers that:
     /// never two undo buttons for one reply.
@@ -237,7 +239,8 @@ extension APIClient {
         let job = (obj["job"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job,
                          radio: RadioCommand.from(obj["radio"]), parts: ChatPart.list(obj["parts"]),
-                         robotVoice: RobotVoiceHeard.from(obj["robot_voice"]))
+                         robotVoice: RobotVoiceHeard.from(obj["robot_voice"]),
+                         allowanceLine: AllowanceNotice.line(obj["allowance"]))
     }
 
     // MARK: - المرفقات

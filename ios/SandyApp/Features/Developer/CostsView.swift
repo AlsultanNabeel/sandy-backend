@@ -5,12 +5,14 @@ struct CostsView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @StateObject private var store = OwnerStore()
+    @StateObject private var allowances = AllowancesStore()
 
     var body: some View {
         List {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
             }
+            AllowancesSection(store: allowances)
             if let c = store.costs {
                 Section {
                     LabeledContent(lang.s("developer.total"), value: TraceFormat.usd(c.totalUsd))
@@ -45,8 +47,14 @@ struct CostsView: View {
         .overlay { if store.loading && store.costs == nil { ProgressView() } }
         .navigationTitle(lang.s("developer.costs"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await store.loadCosts(api: state.api) }
-        .pullToRefresh { await store.loadCosts(api: state.api) }
+        .task { await load() }
+        .pullToRefresh { await load() }
+    }
+
+    private func load() async {
+        async let limits: Void = allowances.load(api: state.api)
+        await store.loadCosts(api: state.api)
+        await limits
     }
 
     private func turns(_ n: Int) -> String {

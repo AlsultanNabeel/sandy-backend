@@ -29,6 +29,10 @@ SANDY_OWNER_EMAILS: str = os.getenv("SANDY_OWNER_EMAILS", "")
 # sign-in was. Unset means nobody.
 SANDY_OWNER_ACCOUNTS: str = os.getenv("SANDY_OWNER_ACCOUNTS", "")
 
+# What each user may cost to run in a month, in US dollars (`features/allowance.py`); 0 for no
+# limit. The owner's accounts have none, and one user's own is set from the owner's page.
+SANDY_MONTHLY_LIMIT_USD: float = float(os.getenv("SANDY_MONTHLY_LIMIT_USD", "3"))
+
 # Who may open a new account: addresses (comma-separated), or `open` for anyone. Unset, only
 # the owner's own addresses; an account that exists signs in whatever this says.
 SANDY_SIGNUP: str = os.getenv("SANDY_SIGNUP", "")

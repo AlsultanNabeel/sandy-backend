@@ -3,8 +3,8 @@ chat's title, the daily nudge, photo tags, an expense's category, a time read fr
 an image's answer, a web summary, and a task's steps.
 
 Each goes through the chat's own fallback chain (`model.answer`): a failed primary is asked
-of the larger deployment, then OpenAI direct. It is the one place such a call is made, so a limit or a cost cap is a line here when one is
-needed (none is today). Each kind of work (``what``) may run on a deployment of its own
+of the larger deployment, then OpenAI direct. It is the one place such a call is made, so what
+waits once the month's allowance is used is stopped here (`allowance.PAUSED`). Each kind of work (``what``) may run on a deployment of its own
 (`SANDY_BACKGROUND_MODELS`, a JSON object of what → Azure deployment); unset, it is the
 chat's own (`AZURE_OPENAI_CHAT_DEPLOYMENT`, `sandy-chat`). Inside a turn the call is counted
 in the turn's trace; outside one it is a background row for its user (`trace_store.background`).
@@ -25,7 +25,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
-from app.features import trace_store
+from app.features import allowance, trace_store
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,8 @@ def call(what: str, messages: List[Dict[str, Any]], *, priority: str,
          tools: Optional[List[Dict[str, Any]]] = None, as_batch: bool = False,
          budget: Optional[float] = None) -> Any:
     """One model call for ``what``, its answer as chat completions gives it. Raises as the
-    client does (`ConfigError` with no model, `OpenAIError`); the caller says what then.
+    client does (`ConfigError` with no model, `OpenAIError`), and `AllowanceUsed` for work that
+    waits for the new month; the caller says what then.
     ``budget`` bounds every provider's try together (none: each waits the client's own,
     `DEFAULT_CHAT_TIMEOUT_S`).
     With ``as_batch`` it is submitted as a batch job instead (ValueError unless `batching`
@@ -74,6 +75,8 @@ def call(what: str, messages: List[Dict[str, Any]], *, priority: str,
 
     if priority not in PRIORITIES:
         raise ValueError(f"priority must be one of {PRIORITIES}, got {priority!r}")
+    if what in allowance.PAUSED and allowance.over(user_id or ""):
+        raise allowance.AllowanceUsed(f"{what} waits for the new month")
     if as_batch:
         if not batching(priority):
             raise ValueError(f"{what} may not go as a batch now")

@@ -4,6 +4,7 @@ import logging
 from typing import Any, Dict, List
 
 
+from app.features import trace_store
 from app.utils import http_read
 from app.utils.circuit_breaker import CircuitBreaker
 
@@ -25,6 +26,7 @@ def _do_search(
     }
     response = http_read.call("POST", URL, within=timeout, headers=headers, json=payload)
     response.raise_for_status()
+    trace_store.note_fee("exa_search")
     data = response.json()
     results = []
     for item in data.get("results", []):

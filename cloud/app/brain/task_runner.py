@@ -42,7 +42,7 @@ from app.blocks import events, tasks
 from app.brain import background, lang, task_diff, tools
 from app.brain.ctx import TurnCtx
 from app.brain.model import _from_message
-from app.features import face_events, trace_store
+from app.features import allowance, face_events, trace_store
 from app.utils.circuit_breaker import CircuitOpenError
 
 logger = logging.getLogger(__name__)
@@ -405,6 +405,10 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
     from app.features import stop_all
     if stop_all.stopped(uid):
         # The emergency stop: nothing runs, and that is no failure.
+        return None
+    if allowance.over(uid):
+        # It waits for the new month, and goes on from where it was: no failure either.
+        logger.info("[tasks] task %s waits: the month's allowance is used", _id(doc))
         return None
     spec = dict(doc.get("payload") or {})
     before = tasks.state(_id(doc))
