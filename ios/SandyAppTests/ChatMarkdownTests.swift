@@ -85,6 +85,11 @@ final class ChatMarkdownTests: XCTestCase {
                        [.paragraph("خذ:"), .code(language: "python", body: "print(1)")])
     }
 
+    func testCodeFencedOnOneLineDoesNotSwallowTheRest() {
+        XCTAssertEqual(ChatMarkdown.blocks("```git status```\n\nبعدها **ارفع**"),
+                       [.paragraph("```git status```"), .paragraph("بعدها **ارفع**")])
+    }
+
     func testTable() {
         let text = "| النوع | كغ |\n|---|---:|\n| لوز | 20 |\n| كاجو | 12 |"
         XCTAssertEqual(ChatMarkdown.blocks(text),

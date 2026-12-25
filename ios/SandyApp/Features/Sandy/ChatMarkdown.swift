@@ -62,7 +62,8 @@ enum ChatMarkdown {
             let line = lines[i]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
-            if trimmed.hasPrefix("```") {
+            // Backticks again on the same line: code inside a sentence, not a block's opening.
+            if trimmed.hasPrefix("```"), !trimmed.drop(while: { $0 == "`" }).contains("`") {
                 endParagraph()
                 blocks.append(readCode(lines, &i, fence: trimmed))
                 continue

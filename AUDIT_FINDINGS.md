@@ -62,3 +62,4 @@ failing first on GitHub (run 51702379149: these tests failed, the rest passed).
 | Tests | Three sign-in tests asked the real browser service for a page | Keep the sign-in tests off the real browser service |
 | Lists | Saying done again on a done item moved when it was done to now: old shopping came back to the list and into this month | Fix done said twice moving when an item was done |
 | App photos | A deleted photo came back when a list read before the delete landed after it | Fix a deleted photo coming back from an older read |
+| App chat replies | A command fenced on one line turned the rest of the reply into code | Fix a one-line code fence swallowing the rest of a reply |
