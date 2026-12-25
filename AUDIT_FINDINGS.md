@@ -11,8 +11,9 @@ nothing is open. Security details of a hole still open are never written here.
 
 ## Being checked
 
-- iPhone app (being read), robot firmware, and the contract between the three.
-- Server: read whole.
+Nothing: the server, the app, the robot and the contract between them (routes, methods, keys,
+error codes, the sockets' frames, the robot's commands) are read whole. The app's fixes were seen
+failing first on GitHub (run 51702379149: these tests failed, the rest passed).
 
 ## Fixed
 
@@ -56,5 +57,5 @@ nothing is open. Security details of a hole still open are never written here.
 | App sign-in | Closing Google's or Apple's window, or an Apple refusal, showed a raw system message | Fix the system's own words shown when a sign-in window is closed |
 | App chat replies | A numbered list with a paragraph between its items showed every item as 1 | Fix numbered steps in a reply all showing as 1 |
 | App picture viewer | A picture kept in the album, changed and kept again was said saved but never was | Fix a changed picture not reaching the album |
-| Robot Wi-Fi setup | A new network was tried once: a wrong password read as «could not reach that network» after the whole wait, and one scan that missed the router lost the try | 76f03c4 |
-| Robot uplink | On a slow link the start of the question said with the wake word was dropped first, though it was meant to be held | 0ccccb6 |
+| Robot Wi-Fi setup | A new network was tried once: a wrong password read as «could not reach that network» after the whole wait, and one scan that missed the router lost the try | Fix a wrong Wi-Fi password shown as a network out of reach |
+| Robot uplink | On a slow link the start of the question said with the wake word was dropped first, though it was meant to be held | Fix a slow link cutting the start of the question said with the wake word |
