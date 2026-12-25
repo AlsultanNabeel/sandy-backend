@@ -337,6 +337,22 @@ final class ChatStoreTests: XCTestCase {
                        "a reply goes under its send's id, so the server keeps it once")
     }
 
+    /// Final audit: a photo picked while editing the last line was dropped with nothing said.
+    func testAPhotoPickedWhileEditingGoesWithTheLine() async {
+        StubNetwork.install { request in
+            request.url?.path == "/api/agent/stream" ? (200, Self.reply) : (200, Self.ok)
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        func file(_ id: String) -> ChatAttachment { ChatAttachment(id: id, kind: "image", name: id) }
+        _ = await store.send(api: api, text: "شو هاد؟", attachments: [file("a")])
+        _ = await store.editLast(api: api, to: "وهاد؟", adding: [file("b")])
+        XCTAssertEqual(store.messages.first?.attachments.map(\.id), ["a", "b"])
+        _ = await store.editLast(api: api, to: "وهدول؟", adding: ["c", "d", "e"].map(file))
+        XCTAssertEqual(store.messages.first?.attachments.map(\.id), ["a", "c", "d", "e"])
+        await settle { sent("/messages").count >= 6 && listReloads >= 3 }
+    }
+
     /// A line from the history is named too: its id comes with it.
     func testALineFromTheHistoryKeepsItsId() async {
         StubNetwork.install(json: #"{"id":"c7","title":"","messages":[{"role":"user","text":"قديم","# +

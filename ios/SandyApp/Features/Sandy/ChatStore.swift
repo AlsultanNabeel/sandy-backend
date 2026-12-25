@@ -420,9 +420,13 @@ final class ChatStore: ObservableObject {
     }
 
     /// The user's last line, edited: it and its reply go, the new line is sent in their place.
-    func editLast(api: APIClient, to text: String) async -> String? {
+    /// `adding`: what he picked while editing, beside what the line had (four in all, as the
+    /// server keeps: the ones just picked stay); `picks`: those of them still to go up.
+    func editLast(api: APIClient, to text: String, adding: [ChatAttachment] = [],
+                  picks: [WaitingPick] = []) async -> String? {
         guard !sending, !stopping, let idx = messages.lastIndex(where: { $0.role == "user" }) else { return nil }
         let kept = messages[idx]   // the edit changes the words, not what came with them
+        let files = Array(kept.attachments.prefix(max(0, AttachmentComposer.maxItems - adding.count))) + adding
         let dropped = Array(messages[idx...])
         messages.removeSubrange(idx...)
         errorMessage = ""
@@ -435,7 +439,8 @@ final class ChatStore: ObservableObject {
         }
         // The new line takes the old one's place among those that wait, its picks with it.
         Self.forgetUnsent(api, Set([kept.clientMsgId].compactMap { $0 }), droppingPicks: false)
-        let reply = await send(api: api, text: text, attachments: kept.attachments, picks: kept.picks)
+        let reply = await send(api: api, text: text, attachments: files,
+                               picks: (kept.picks + picks).filter { pick in files.contains { $0.id == pick.id } })
         showRewindKept()
         return reply
     }
