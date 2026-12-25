@@ -28,7 +28,21 @@ def hold(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
     """One pending for every held action of a turn: one question, one yes runs them all.
     Each step is {tool, args, summary}."""
     return P.create({"type": PENDING_TYPE, "action": "execute", "steps": steps,
-                     "summary": lang.say("confirm_and").join(s["summary"] for s in steps)})
+                     "summary": _together([s["summary"] for s in steps])})
+
+
+def named(summary: str) -> str:
+    """What a question asks, without the lines said before it (`question`)."""
+    return str(summary).strip().split("\n")[0]
+
+
+def _together(summaries: List[str]) -> str:
+    """Several summaries as one: every action in the question itself, and the lines of each under
+    its own name."""
+    if len(summaries) == 1:
+        return summaries[0]
+    notes = [f"{named(s)}:\n{s.strip().split(chr(10), 1)[1]}" for s in summaries if "\n" in s.strip()]
+    return "\n".join([lang.say("confirm_and").join(named(s) for s in summaries), *notes])
 
 
 def with_step(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
@@ -155,6 +169,7 @@ _VERBS = {"تحذف": ("احذف", "امسح", "شيل"), "تلغي": ("الغ",
           "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel",),
           "remove": ("delete", "remove", "erase", "clear"), "ضيف": ("ضيف", "حط"), "add": ("add",),
           # A form's own (`lang` «fill_summary»).
+          "احذف": ("احذف", "امسح", "شيل"), "اضيف": ("ضيف", "حط"), "افصل": ("افصل",), "disconnect": ("disconnect",),
           "ابعت": ("ابعت", "ارسل", "احجز", "اطلب"), "send": ("send", "submit", "book", "order")}
 # After a yes, only these carry it on to something new («اه وضيفي خبز», "yes and add bread"): a word
 # joined with «و» does too, unless it only begins with one.
@@ -264,7 +279,7 @@ def answer(text: str, held: Optional[Dict[str, Any]] = None) -> str:
 
 def dropped(summary: str) -> str:
     """What is said when a new request took the place of the answer."""
-    return lang.say("dropped", summary=summary)
+    return lang.say("dropped", summary=named(summary))
 
 
 # A held step whose answer is words for her to work by, not a reply to him: a skill opened on his
@@ -275,13 +290,19 @@ OPENS = ("skill_open",)
 def run_held(pending: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """Runs every held action; ok only when all of them were. The yes covers these steps
     only: whatever the same message asks next («اه واحذفي كمان…») asks again. What a step
-    of `OPENS` opened is `opened`, for the model to go on with."""
+    of `OPENS` opened is `opened`, for the model to go on with. A step that needs one more yes to
+    go through (an outside service asking about it itself) is `again`, a hold with the answer in
+    its ``args``."""
     ctx.confirmed = True
-    results, opened = [], []
+    results, opened, again = [], [], None
     try:
         for s in pending.get("steps") or []:
             ctx.held_ids = s.get("ids")
-            results.append(tools.execute(s["tool"], s.get("args") or {}, ctx))
+            result = tools.execute(s["tool"], s.get("args") or {}, ctx)
+            if result.get("needs_confirmation"):
+                again = with_step(again, s["tool"], result.get("args") or s.get("args") or {}, result["summary"])
+                continue
+            results.append(result)
             if s["tool"] in OPENS and results[-1].get("ok"):
                 opened.append(results[-1])
     finally:
@@ -290,6 +311,8 @@ def run_held(pending: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                            "reply": "\n".join(r["reply"] for r in results if r.get("reply"))}
     if opened:
         out["opened"] = opened
+    if again:
+        out["again"] = again
     if any(r.get("broke") for r in results):
         out["broke"] = True
     return out

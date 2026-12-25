@@ -486,6 +486,7 @@ def run_all_due(mongo_db) -> int:
     _sweep_jobs()
     _move_focus(mongo_db)
     _idle_life(mongo_db)
+    _night_updates(mongo_db)
     _ticked["schedules"] = time.monotonic()
     return total
 
@@ -542,6 +543,12 @@ def _idle_life(mongo_db) -> None:
     """A small move on his robots' faces between tasks (`features/idle_life.tick`)."""
     from app.features import idle_life
     idle_life.tick(mongo_db)
+
+
+def _night_updates(mongo_db) -> None:
+    """The robots with an update waiting, told while their owners sleep (`features/ota_night`)."""
+    from app.features import ota_night
+    ota_night.tick(mongo_db)
 
 
 def _sweep_jobs() -> None:

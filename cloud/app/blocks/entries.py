@@ -139,6 +139,25 @@ def list_entries(kind: Optional[str] = None, *, since: Optional[datetime] = None
     return [_base.out(d) for d in cursor]
 
 
+def of_receipt(marks: List[str]) -> List[Dict[str, Any]]:
+    """The expenses recorded from a receipt that carries one of ``marks`` (`features/receipts`)."""
+    coll = _base.coll(_base.ENTRIES)
+    if coll is None or not marks:
+        return []
+    cursor = coll.find({"kind": "expense", "data.receipt": {"$in": marks}}, {"embedding": 0})
+    return [_base.out(d) for d in cursor.sort("at", -1).limit(20)]
+
+
+def usual_currency() -> str:
+    """The currency most of his newest expenses with one are counted in, "" with none."""
+    coll = _base.coll(_base.ENTRIES)
+    if coll is None:
+        return ""
+    rows = coll.find({"kind": "expense", "data.currency": {"$gt": ""}}, {"data.currency": 1})
+    codes = [d["data"]["currency"] for d in rows.sort("at", -1).limit(50)]
+    return max(codes, key=codes.count) if codes else ""
+
+
 def each_in_range(kind: str, *, since: Optional[datetime] = None,
                   until: Optional[datetime] = None) -> Iterator[Dict[str, Any]]:
     """Every entry of a kind in the range, newest first, with no row cap: for totals that

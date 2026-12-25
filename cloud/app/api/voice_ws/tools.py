@@ -378,12 +378,12 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
 
 
 def _build_live_tools(types, robot: bool = False, user_id: str = "",
-                      listen: bool = False) -> List:
+                      listen: bool = False, few: bool = False) -> List:
     """The brain's tools (the task tools for an account with their switch on, `confirm`,
     `end_call`, the face on the robot, listening mode's where the call can hold it) for
     LiveConnectConfig."""
     from app.brain.voice import declarations
-    return [types.Tool(function_declarations=declarations(robot, user_id, listen))]
+    return [types.Tool(function_declarations=declarations(robot, user_id, listen, few))]
 
 
 def _dispatch_tool(name: str, args: Dict[str, Any], user_id: str = "",

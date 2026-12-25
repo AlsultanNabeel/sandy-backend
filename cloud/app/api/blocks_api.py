@@ -30,7 +30,7 @@ from pymongo.errors import DuplicateKeyError
 from app.api._common import iso
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.api.auth_handlers import require_auth, require_tenant
-from app.api.metering import meter_claims
+from app.api.metering import limit_response, paid_extra_or_error
 from app.blocks import _base, changes, entries, habits, items, schedules, tasks
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, KindError, get_kind
 from app.blocks.tables import TableError
@@ -595,9 +595,9 @@ def register_blocks_api(app):
         if period not in W.PERIODS:
             raise _Invalid("invalid_period")
         focus = _text(body.get("focus"), required=False) or ""
-        refusal = meter_claims(claims)
-        if refusal:
-            return jsonify(refusal[0]), refusal[1]
+        code = paid_extra_or_error(claims["role"], str(claims["user_id"]))
+        if code:
+            return jsonify(limit_response(code)), 429
         # Answered in one piece: the model's chain is kept under Heroku's 30 s (H12).
         result = summary.summarize_text(str(current_user_id() or ""), period, focus,
                                         deadline=time.monotonic() + ROUTE_BUDGET_S)

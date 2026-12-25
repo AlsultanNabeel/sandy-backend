@@ -12,6 +12,7 @@ Who calls a route:
   PUBLISHER  `scripts/publish_firmware.py` and `scripts/provision_brain.py`, run by the owner
   WEBHOOK    RevenueCat
   MAIL       a link in an email Sandy sent, opened in a browser
+  SERVICE    an outside service he connects, or his browser on its way back from one
   OPS        a health probe (the uptime workflow asks /health) or the owner by hand, never a
              client that has a version
 """
@@ -24,6 +25,7 @@ DRIVER = ("driver",)
 PUBLISHER = ("publisher",)
 WEBHOOK = ("webhook",)
 MAIL = ("mail",)
+SERVICE = ("service",)
 OPS = ("ops",)
 
 ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
@@ -31,6 +33,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/": ({"GET"}, OPS),
     # account
     "/api/account": ({"DELETE", "GET"}, APP),
+    "/api/account/password": ({"POST"}, APP),
     "/api/account/reset": ({"POST"}, APP),
     "/api/account/sign-out-others": ({"POST"}, APP),
     # agent
@@ -43,8 +46,9 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/attachments/<attachment_id>/file": ({"GET"}, APP),
     # auth
     "/api/auth/apple": ({"POST"}, APP),
+    "/api/auth/email/code": ({"POST"}, APP),
+    "/api/auth/email/confirm": ({"POST"}, APP),
     "/api/auth/email/login": ({"POST"}, APP),
-    "/api/auth/email/register": ({"POST"}, APP),
     "/api/auth/google": ({"POST"}, APP),
     # boards
     "/api/boards": ({"GET"}, APP),
@@ -151,6 +155,14 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/nodes/<node_id>/wifi": ({"POST"}, APP),
     "/api/nodes/pair": ({"POST"}, APP),
     "/api/nodes/pair/confirm": ({"POST"}, APP),
+    # connections
+    "/api/connections": ({"GET"}, APP),
+    "/api/connections/<key>": ({"DELETE"}, APP),
+    "/api/connections/callback": ({"GET"}, SERVICE),
+    "/api/connections/client.json": ({"GET"}, SERVICE),
+    "/api/connections/dismiss": ({"POST"}, APP),
+    "/api/connections/finish": ({"POST"}, APP),
+    "/api/connections/start": ({"POST"}, APP),
     # notification-settings
     "/api/notification-settings": ({"GET", "POST"}, APP),
     # notify
@@ -163,6 +175,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/onboarding": ({"GET", "POST"}, APP),
     # owner
     "/api/owner/costs": ({"GET"}, APP),
+    "/api/owner/allowances": ({"GET", "POST"}, APP),
     "/api/owner/monitor": ({"GET"}, OPS),   # the owner reads it by hand, with his token
     "/api/owner/radio/check": ({"POST"}, APP),
     "/api/owner/radio/health": ({"GET"}, APP),
@@ -192,6 +205,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/robot-voice": ({"GET", "POST"}, APP),
     # robot
     "/api/robot/events": ({"GET"}, APP),
+    "/api/robot/news/seen": ({"POST"}, APP),
     # rules
     "/api/rules": ({"GET", "POST"}, APP),
     "/api/rules/<rule_id>": ({"DELETE", "PATCH"}, APP),
@@ -243,6 +257,8 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     # undo
     "/api/undo": ({"POST"}, APP),
     # voice
+    # usage
+    "/api/usage": ({"GET"}, APP),
     "/api/voice/enroll": ({"GET", "POST"}, APP),
     "/api/voice/tts": ({"POST"}, APP),
     # weather
@@ -265,6 +281,8 @@ GONE = (
     "/api/future-messages", "/api/gifts", "/api/insights/weekly", "/api/timeline",
     "/api/share/saved", "/api/plans", "/api/memory", "/api/guest-usage/status",
     "/api/chat/history",
+    # Sign-up opened an account before its address was confirmed (25 Dec 2026: `code`, `confirm`).
+    "/api/auth/email/register",
     # The camera and the room board (removed 14 Oct 2026).
     "/api/cam/upload", "/api/nodes/<node_id>/snapshot", "/api/nodes/<node_id>/snapshot/<req_id>",
     "/api/nodes/<node_id>/room/light-arm",

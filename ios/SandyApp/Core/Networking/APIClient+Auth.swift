@@ -18,6 +18,19 @@ private struct AuthResponse: Decodable {
     }
 }
 
+/// Why a code is mailed; the server's own words.
+enum EmailCodeReason: String { case signup, forgot }
+
+struct SignInDetails: Decodable {
+    let email: String
+    let hasPassword: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case email
+        case hasPassword = "has_password"
+    }
+}
+
 /// Where a fresh sign-in goes next (`AppState.routeAfterAuth`).
 struct SignInArrival {
     let onboardingDone: Bool
@@ -117,9 +130,18 @@ extension APIClient {
         return r.arrival
     }
 
-    func signUpEmail(email: String, password: String) async throws -> SignInArrival {
-        let r: AuthResponse = try await fetch("/api/auth/email/register", method: "POST",
-                                              body: ["email": email, "password": password], auth: false)
+    /// A code mailed to the address, for a new account or a forgotten password. The answer never
+    /// says whether the address has an account.
+    func askForCode(email: String, why: EmailCodeReason) async throws {
+        try await send("/api/auth/email/code", method: "POST",
+                       body: ["email": email, "why": why.rawValue], auth: false)
+    }
+
+    /// The code typed back, with the password the account opens with from now on.
+    func confirmEmail(_ email: String, code: String, password: String) async throws -> SignInArrival {
+        let r: AuthResponse = try await fetch("/api/auth/email/confirm", method: "POST",
+                                              body: ["email": email, "code": code, "password": password],
+                                              auth: false)
         guard let t = r.token else { throw APIError(message: L10nErrors.s("signupFailed")) }
         token = t
         return r.arrival
@@ -131,6 +153,11 @@ extension APIClient {
         guard let t = r.token else { throw APIError(message: L10nErrors.s("wrongCredentials")) }
         token = t
         return r.arrival
+    }
+
+    /// The address the account opens with, and whether a password opens it.
+    func signInDetails() async throws -> SignInDetails {
+        try await fetch("/api/account")
     }
 
     // ── التنبيه اليومي + الدفع ──

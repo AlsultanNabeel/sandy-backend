@@ -212,6 +212,9 @@ extension ScreenSnapshots {
                                {"id": "c3", "title": "\(ar ? "مصاريف الشهر" : "This month's spending")",
                                 "updated_at": "\(old)"}]}
                     """
+                case "/api/usage":
+                    json = #"{"state": "near", "share": 0.83, "renews_on": "2027-01-01", "by": ["# +
+                        #"{"kind": "voice", "share": 0.7}, {"kind": "chat", "share": 0.3}]}"#
                 default: json = "{}"
                 }
                 return (200, Data(json.utf8))
@@ -229,6 +232,7 @@ extension ScreenSnapshots {
             try await snap("site-add", lang, AddSiteSheet(typed: "", store: BrowserStore()))
             try await snap("paywall", lang, NavigationStack { PaywallView(subs: SubscriptionManager()) })
             try await snap("developer", lang, NavigationStack { DeveloperView() })
+            try await snap("usage", lang, NavigationStack { UsageView() })
             try await snap("name-bubbles", lang, VStack(spacing: Theme.Spacing.lg) {
                 RenameCard(heading: LanguageManager.shared.s("weather.change"),
                            placeholder: LanguageManager.shared.s("weather.cityPlaceholder"),

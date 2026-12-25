@@ -45,6 +45,7 @@ _PLUMBING = "the app's own plumbing, not an action of his"
 _OWNER = "the owner's operations tools, not a user's action"
 _BOARD = "called by the robot itself, not by him"
 _DRIVER = "called by the browser's own machine, not by him"
+_SERVICE = "called on the way back from an outside service's sign-in, not by him"
 _MAIL = "a page a mail link opens; talk does the same through the tool named in its line"
 _SIGN_IN = "signing in or up happens on the phone before there is anyone to talk to"
 _CHAT = "the chat itself: what he types is the request"
@@ -71,8 +72,10 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/auth/apple": a(_SIGN_IN),
     "POST /api/auth/google": a(_SIGN_IN),
     "POST /api/auth/email/login": a(_SIGN_IN),
-    "POST /api/auth/email/register": a(_SIGN_IN),
+    "POST /api/auth/email/code": a(_SIGN_IN),
+    "POST /api/auth/email/confirm": a(_SIGN_IN),
     "GET /api/account": a("his sign-in details on the profile screen"),
+    "POST /api/account/password": a("a password is typed, never said aloud"),
     "POST /api/account/reset": a(_NO_UNDO),
     "POST /api/account/sign-out-others": a("signing his other devices out hands this phone a new key"),
     "DELETE /api/account": a(_NO_UNDO),
@@ -228,6 +231,13 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/browser/sites/<site>/session": a("a sign-in made in the phone's browser, with his password"),
     "DELETE /api/browser/sites/<site>/session": t("browser_logins"),
     "DELETE /api/browser/sites/<site>/hosts/<host>": t("browser_logins"),
+    "GET /api/connections": t("services"),
+    "POST /api/connections/start": a("he signs in to the service with his own hands; `services` leads him there"),
+    "POST /api/connections/finish": a("the end of that sign-in, handed over by the phone"),
+    "POST /api/connections/dismiss": a("his no to a card in the app; in talk a no needs no tool, she offers once"),
+    "DELETE /api/connections/<key>": t("services"),
+    "GET /api/connections/callback": a(_SERVICE),
+    "GET /api/connections/client.json": a(_SERVICE),
     # ── his home: devices, scenes, the robot ─────────────────────────────────────
     "GET /api/devices": t("device_state"),
     "POST /api/devices": a("a new device is wired and chosen in a form; a part the robot declares "
@@ -249,6 +259,7 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/nodes/pair": a("pairing types the code the robot shows, before the robot is his"),
     "POST /api/nodes/pair/confirm": a("pairing types the code the robot shows, before the robot is his"),
     "GET /api/robot/events": t("robot_events"),
+    "POST /api/robot/news/seen": a("the Done on the card of what is new; her status tells the same"),
     "GET /api/life/scenes": t("scene_apply"),
     "POST /api/life/scenes": t("scene_save"),
     "POST /api/life/scenes/actions": t("scene_save"),
@@ -283,6 +294,9 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/owner/traces/<trace_id>": a(_OWNER),
     "GET /api/owner/costs": a(_OWNER),
     "GET /api/owner/monitor": a(_OWNER),
+    "GET /api/owner/allowances": a(_OWNER),
+    "POST /api/owner/allowances": a(_OWNER),
+    "GET /api/usage": s("she is told once his month's allowance is used, and tells him near its end"),
     "GET /api/owner/radio/health": a(_OWNER),
     "POST /api/owner/radio/check": a(_OWNER),
     "POST /api/owner/radio/kill": a(_OWNER),

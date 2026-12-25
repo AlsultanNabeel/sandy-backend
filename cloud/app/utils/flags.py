@@ -23,8 +23,9 @@ from typing import Any, Dict, List
 logger = logging.getLogger(__name__)
 
 # On for everyone unless SANDY_FLAGS sets them: her moves between tasks (his words, 20 Dec 2026,
-# that she should be alive nearly all the time).
-DEFAULT_ON = frozenset({"idle_life"})
+# that she should be alive nearly all the time), and her robot's updates kept for the night
+# (`features/ota_night`).
+DEFAULT_ON = frozenset({"idle_life", "night_update"})
 
 
 def _switches() -> Dict[str, Any]:

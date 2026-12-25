@@ -204,6 +204,8 @@ def create_app(*, mongo_db=None):
 
     from app.api.owner_api import register_owner_api
     register_owner_api(app)
+    from app.api.allowance_api import register_allowance_api
+    register_allowance_api(app)
 
     from app.api.persona_api import register_persona_api
     register_persona_api(app)
@@ -245,6 +247,8 @@ def create_app(*, mongo_db=None):
     register_boards_api(app)
     from app.api.browser_api import register_browser_api
     register_browser_api(app)
+    from app.api.connections_api import register_connections_api
+    register_connections_api(app)
     from app.api.skills_api import register_skills_api
     register_skills_api(app)
     from app.api.learning_api import register_learning_api
@@ -264,7 +268,7 @@ def create_app(*, mongo_db=None):
 
     # Sign-in is Apple, Google or email (the shared owner-password /api/auth is gone).
     from app.api.metering import limit_response as _limit_response
-    from app.api.metering import meter_or_error as _meter_or_error
+    from app.api.metering import meter_or_error as _meter_or_error, paid_extra_or_error
 
     def _reserve_media(claims):
         """Take the unit for one image-model call before it runs, so parallel requests cannot
@@ -272,7 +276,7 @@ def create_app(*, mongo_db=None):
         ``(body, status)`` refusal, or None."""
         if claims.get("role") not in ("owner", "user"):
             return {"error": "forbidden"}, 403
-        over = _meter_or_error(claims.get("role", "user"), claims.get("user_id") or "")
+        over = paid_extra_or_error(claims.get("role", "user"), claims.get("user_id") or "")
         if over:
             return _limit_response(over), 429
         return None
@@ -316,7 +320,7 @@ def create_app(*, mongo_db=None):
         """
         from app.brain import context, pending, stm
         from app.brain.loop import Writes, run_turn
-        from app.features import robot_voice
+        from app.features import allowance, robot_voice
         from app.utils.thread_pool import at_once
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
 
@@ -396,6 +400,10 @@ def create_app(*, mongo_db=None):
         robot = robot_voice.reply(user_id, text)
         if robot is not None:
             result["robot_voice"] = robot
+        told = allowance.notice(user_id, "chat")
+        if told is not None:
+            # Near the end of his month's allowance, or past it: the app's line under the reply.
+            result["allowance"] = told
         img_bytes = made.get("image_bytes")
         if img_bytes:
             # Kept as an attachment: the chat shows it, and its history brings it back.

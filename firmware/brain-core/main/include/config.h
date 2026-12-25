@@ -9,6 +9,7 @@
 #define ENABLE_MOTORS   0
 #define ENABLE_TOUCH    0
 #define ENABLE_MIC      0   // MAX9814 clap mic
+#define ENABLE_RANGE    1   // HC-SR04 distance sensor, optional: found at boot, or nothing
 #define ENABLE_OTA      1   // needs WIFI: signed releases from the server
 #define ENABLE_LINK     1   // needs WIFI: the control link, commands and heartbeat
 #define ENABLE_VOICE    1   // needs WIFI
@@ -72,6 +73,11 @@
 
 // TTP223 capacitive touch
 #define PIN_TOUCH               14
+
+// HC-SR04 distance sensor. Its echo is as high as its supply: a 5 V one goes through a
+// divider (WIRING.md), never straight to the pin.
+#define PIN_RANGE_TRIG          13
+#define PIN_RANGE_ECHO          15
 
 // WS2812 RGB LED, on-board.
 #define PIN_W2812               48

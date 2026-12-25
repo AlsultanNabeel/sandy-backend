@@ -3,10 +3,11 @@ and everything that waits for his answer, read from the stores that already hold
 section only with its own switch on. Nothing new is kept here.
 
 - results: his tasks' results he has not seen (`notify.unseen`), his background jobs that ended
-  unseen (`features/jobs`).
+  unseen (`features/jobs`), what is new on his robot after it updated itself (`robot_news`).
 - drafts: his draft skills (`skill_store`), a form filled and waiting (`browser_job`).
 - waiting: every live held question of his conversations (`pending.waiting`), and his routine
-  suggestions not yet answered (`suggestions_store`).
+  suggestions not yet answered (`suggestions_store`), and a service she offered on a call
+  (`connections.left`).
 
 Each item: {kind, id, title, line, at, actions, thread?, nonce?, expires_at?, parts?}, its words in his
 language, at most `SECTION_MAX` a section. A held question is answered with `answer` (the app's
@@ -57,8 +58,12 @@ def _results(user_id: str) -> List[Dict[str, Any]]:
     from app import notify
     from app.blocks import tasks
     from app.brain import lang
-    from app.features import jobs
+    from app.features import jobs, robot_news
     out: List[Dict[str, Any]] = []
+    news = robot_news.current()
+    if news:
+        out.append(_item("robot_news", news["version"], lang.say("hub_robot_news", version=news["version"]),
+                         news["text"], news["at"], ["open", "seen"]))
     if flags.on(tasks.SWITCH, user_id):
         out += [_item("result", r["id"], lang.say("hub_result", title=r.get("title") or ""),
                       r.get("body") or "", r.get("at"), ["open", "seen"], task=r.get("task_id"))
@@ -98,7 +103,7 @@ def _drafts(user_id: str) -> List[Dict[str, Any]]:
 def _waiting(user_id: str) -> List[Dict[str, Any]]:
     from app.brain import confirm, lang, pending
     from app.db import get_db
-    from app.features import suggestions_store
+    from app.features import connections, connections_list, suggestions_store
     out: List[Dict[str, Any]] = []
     for thread, held in pending.waiting(user_id, get_db()):
         choose = held.get("action") == confirm.CHOOSE
@@ -111,6 +116,10 @@ def _waiting(user_id: str) -> List[Dict[str, Any]]:
             if row.get("status") in (suggestions_store.NEW, suggestions_store.OFFERED):
                 out.append(_item("suggestion", row["id"], lang.say("hub_suggestion"),
                                  suggestions_store.text(row), row.get("created_at"), ["accept", "refuse"]))
+    if connections.offered(user_id):
+        out += [_item("connect", row["key"], lang.say("hub_connect", service=connections_list.name(row["key"])),
+                      connections_list.line(row["key"]), row.get("offered_at"), ["open", "refuse"])
+                for row in connections.left()]
     return out[:SECTION_MAX]
 
 

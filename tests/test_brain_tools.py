@@ -41,8 +41,9 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     # Twenty with the two scene tools, behind the `scenes` switch since 14 Dec 2026; his focus
     # session's and his notification settings' since 16 Dec 2026, and what happened on his robot;
     # his remotes' buttons and his devices' names, rooms and deletes, her dialect and his budget,
-    # and how his screens are arranged, since 20 Dec 2026.
-    assert len(specs) == 24
+    # and how his screens are arranged, since 20 Dec 2026; her own state and a receipt from its
+    # photo since 25 Dec 2026.
+    assert len(specs) == 26
     # His album's tools for every account, while the album store is up (`tools_photos`).
     from app.brain import tools_photos
     monkeypatch.setattr(tools_photos, "offered", lambda user_id: bool(user_id))
@@ -56,7 +57,7 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
                "browser_logins"}
     tables_tools = {n for n in tools.HANDLERS if n.startswith("table_")}
     # A suggestion's yes is never the model's to call: only an offer's question or the app's button.
-    never = {"suggestion_accept"}
+    never = tools.NEVER_OFFERED
     weekly = {"weekly_summary_set"}
     listening = {"listen_save", "listen_discard", "listen_tasks_add", "listen_sessions"}
     pages = {n for n in tools.HANDLERS if n.startswith("board_")}
@@ -72,13 +73,15 @@ def test_seventeen_tools_and_every_one_has_a_handler(monkeypatch):
     nine |= {"scene_apply", "room_restore", "scene_save", "scene_delete"}
     # His robot's update from talk, behind the same switch as the app's update buttons.
     nine |= {"robot_update"}
+    # The outside services he connects, behind their own switch.
+    nine |= {"services", "service_read", "service_act"}
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - browser - skills - rules - tables_tools - weekly - listening - pages - never - nine
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - skills - rules - tables_tools - weekly - listening - pages - never - nine
     monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - pages - never - nine
     # His pages need their own switch and the tables' too.
-    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"], "brief": ["u1"], "jobs": ["u1"], "people": ["u1"], "face_show": ["u1"], "radio": ["u1"], "scenes": ["u1"], "ota_button": ["u1"], "idle_life": ["u1"]}')
+    monkeypatch.setenv("SANDY_FLAGS", '{"tasks": ["u1"], "browser": ["u1"], "skills": ["u1"], "rules": ["u1"], "routines": ["u1"], "tables": ["u1"], "listen": ["u1"], "boards": ["u1"], "brief": ["u1"], "jobs": ["u1"], "people": ["u1"], "face_show": ["u1"], "radio": ["u1"], "scenes": ["u1"], "ota_button": ["u1"], "idle_life": ["u1"], "connections": ["u1"]}')
     assert {s["function"]["name"] for s in tools.openai_tools("u1")} == set(tools.HANDLERS) - never
     assert not never & {d["name"] for d in tools.declarations("u1")}
 

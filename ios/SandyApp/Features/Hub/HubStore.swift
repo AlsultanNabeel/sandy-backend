@@ -90,6 +90,8 @@ final class HubStore: LoadableStore {
             try await api.markBackgroundJobSeen(id: item.id)
         case ("result", "seen"):
             if let task = item.task { try await api.markScheduledTaskSeen(id: task) }
+        case ("robot_news", "seen"):
+            try await api.markRobotNewsSeen(version: item.id)
         case ("skill", "activate"):
             try await api.activateSkill(id: item.id)
         case ("skill", "delete"):
@@ -98,6 +100,8 @@ final class HubStore: LoadableStore {
             _ = try await api.acceptSuggestion(id: item.id)
         case ("suggestion", "refuse"):
             _ = try await api.refuseSuggestion(id: item.id, never: false)
+        case ("connect", "refuse"):
+            try await api.dismissConnection(key: item.id)
         default:
             break
         }

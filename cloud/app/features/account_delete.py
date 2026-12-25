@@ -29,6 +29,7 @@ _BY_USER: List[str] = [
     "sandy_nudge_locks",
     "sandy_usage_daily",
     "sandy_usage_rl",
+    "sandy_usage_monthly",
     "sandy_traces",
     # Cached voice prompt: holds the user's name and lists verbatim.
     "sandy_prompt_cache",
@@ -43,6 +44,8 @@ _BY_USER: List[str] = [
     "sandy_task_results",
     # The sites Sandy may open, his level and sealed sign-in on each (`features/browser_sites.py`).
     "sandy_browser_sites",
+    # The outside services he connected, with his sealed sign-ins (`features/connections.py`).
+    "sandy_connections",
     # His fills, a day each (`features/browser_job.py`).
     "sandy_browser_jobs",
     # Each site's form map, for his next fill there (`features/browser_forms.py`).
@@ -86,16 +89,19 @@ _BY_USER: List[str] = [
 # What «Reset my data» keeps: the counters (a reset is not a new daily allowance) and the
 # push tokens (notifications would stop until the app registered again). The robot and its
 # devices stay unless asked (`keep_nodes`).
-_KEPT_ON_RESET = frozenset({"sandy_push_tokens", "sandy_usage_daily", "sandy_usage_rl"})
+_KEPT_ON_RESET = frozenset({"sandy_push_tokens", "sandy_usage_daily", "sandy_usage_rl",
+                            "sandy_usage_monthly"})
 
 # Every field of a `sandy_users` row, and what a reset does with it. A field in neither
 # fails `tests/test_reset_keeps_the_account.py`.
 USER_ROW_KEPT = frozenset({
     "_id", "provider", "provider_sub", "email", "password_hash",   # how they sign in
+    "logins", "verified_email",  # the other ways in, and the address he proved (`features/sign_ins.py`)
     "name", "picture",          # the sign-in provider's, never read by Sandy
     "locale", "timezone", "language", "created_at", "last_seen_at",
     "subscription", "token_gen",
     "notify_links",     # when confirmation links went: a reset does not lift their daily limit
+    "spend_limit_usd",  # his monthly allowance (`features/allowance.py`), the owner's to set
     "ai_consent",       # his yes to what goes to the AI services: a reset is not a no
 })
 USER_ROW_FORGOTTEN = frozenset({
@@ -104,6 +110,7 @@ USER_ROW_FORGOTTEN = frozenset({
     "ui_layout", "ui_layout_history",  # his pages and their undo (`features/screen_layout.py`)
     "layouts",          # the same before 20 Dec 2026, until his first change migrates it
     "notify_email",     # where a task's results are emailed (`notify/mail.py`)
+    "currency",         # what his spending is counted in (`brain/tools_receipts.py`)
     "stopped_at",       # the emergency stop (`features/stop_all.py`)
     "skills_auto",      # a draft skill may turn on by itself (`features/skill_store.py`)
     "reply_on_robot",   # her replies spoken by the robot (`features/robot_voice.py`)
@@ -131,7 +138,8 @@ _STM = "sandy_stm"
 # Collections no account deletion touches, each with why. Every collection the code opens
 # is erased or named here (`tests/test_every_collection_is_erased_or_excused.py`).
 NOT_ERASED: Dict[str, str] = {
-    "sandy_auth": "sign-in attempt counters keyed by email and address, gone in their window",
+    "sandy_auth": "sign-in attempt counters and one-time codes (hashed) keyed by email and address, "
+                  "gone in their window, a day at most",
     "sandy_device_keys": "a board's own key, keyed by device; unpairing (done first) revokes it",
     "sandy_factory_keys": "the key a board was prepared with, keyed by device; it is the board's "
                           "for whoever owns it next, no person in it",
@@ -197,13 +205,17 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
     # What still runs for him stops first, or it writes again into what was erased: his work in
     # the background, his calls, and his browser's sessions (Steel would keep them a quarter hour).
     from app.api.voice_ws import calls
-    from app.features import browser_sessions, jobs
+    from app.features import browser_sessions, connections, jobs
     jobs.stop_for(user_id)
     calls.end_for(user_id)
     try:
         browser_sessions.stop_for(user_id)
     except (PyMongoError, RuntimeError, OSError):
         logger.warning("[delete] the browser's sessions were not closed for %s", user_id, exc_info=True)
+    try:
+        connections.end_for(user_id)
+    except (PyMongoError, RuntimeError):
+        logger.warning("[delete] his services were not told for %s", user_id, exc_info=True)
 
     forms = _id_forms(user_id)
     removed: Dict[str, int] = {}

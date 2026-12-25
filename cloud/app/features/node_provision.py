@@ -43,20 +43,26 @@ ROBOT_LED = [
 # output id -> how to present it. `name` is the device slug, unique per tenant.
 # `levels_only`: a dimmer the board takes only a number for (an angle, a gain, a volume);
 # «on»/«off» there is refused rather than sent, and the app draws no switch.
+# `watch`: the name the part's fault has in the heartbeat's `faults` (`status_faults_json`); a
+# part with none is there but the board cannot tell whether it works (`features/self_state`).
+# `part_of`: a control of another part (a mic's gain), not a part of its own.
 # `unit`: what a level counts, for the app to write beside it in his language (`deg` an
 # angle, `percent` a share of the most); a code, never words.
 PART_CATALOGUE: Dict[str, Dict[str, Any]] = {
     "mood": {
+        "part_of": "screen",
         "name": "sandy_face", "label": "وش ساندي", "label_en": "Sandy's face", "control_type": "enum",
         "meta": {"values": ROBOT_MOODS},
     },
     "gesture": {
+        "part_of": "servo",
         "name": "sandy_gesture", "label": "حركات ساندي", "label_en": "Sandy's gestures", "control_type": "enum",
         # `momentary`: the values that are one-shot commands, drawn as buttons (a picker
         # sends only when its value changes, so the same one twice was nothing).
         "meta": {"values": ROBOT_GESTURES, "momentary": ROBOT_GESTURES},
     },
     "servo": {
+        "watch": "neck",
         "name": "sandy_head", "label": "رقبة ساندي", "label_en": "Sandy's neck", "control_type": "dimmer",
         # Degrees: 90 is centre.
         "meta": {"min": 0, "max": 180, "levels_only": True, "unit": "deg"},
@@ -66,11 +72,13 @@ PART_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "meta": {"values": ROBOT_LED},
     },
     "screen_size": {
+        "part_of": "screen",
         "name": "sandy_screen_size", "label": "حجم الكتابة", "label_en": "Text size",
         "control_type": "enum",
         "meta": {"values": ["small", "medium", "large"]},
     },
     "screen": {
+        "watch": "screen",
         "name": "sandy_screen", "label": "شاشة ساندي", "label_en": "Sandy's screen", "control_type": "text",
         # نص حر؛ القيمة `dismiss` بتشيله وبترجّع الوش.
         "meta": {"placeholder": "اكتب اللي بدك يظهر ع وشها", "max_bytes": 255},
@@ -80,29 +88,41 @@ PART_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "meta": {"values": ROBOT_MELODIES, "momentary": ROBOT_MELODIES},
     },
     "mic_l": {
+        "watch": "voice",
         "name": "sandy_mic_left", "label": "المايك الشمال", "label_en": "Left mic", "control_type": "switch",
     },
     "mic_r": {
+        "watch": "voice",
         "name": "sandy_mic_right", "label": "المايك اليمين", "label_en": "Right mic", "control_type": "switch",
     },
     "mic_l_gain": {
+        "part_of": "mic_l",
         "name": "sandy_mic_left_gain", "label": "مكسب المايك الشمال", "label_en": "Left mic gain",
         "control_type": "dimmer",
         # 100 is unity; the firmware also clamps at 300.
         "meta": {"min": 0, "max": 300, "levels_only": True, "unit": "percent"},
     },
     "mic_r_gain": {
+        "part_of": "mic_r",
         "name": "sandy_mic_right_gain", "label": "مكسب المايك اليمين", "label_en": "Right mic gain",
         "control_type": "dimmer", "meta": {"min": 0, "max": 300, "levels_only": True, "unit": "percent"},
     },
     "volume": {
+        "watch": "voice",
         "name": "sandy_volume", "label": "صوت ساندي", "label_en": "Sandy's volume", "control_type": "dimmer",
         "meta": {"min": 0, "max": 100, "levels_only": True, "unit": "percent"},
     },
     "speaker_test": {
+        "part_of": "volume",
         "name": "sandy_speaker_test", "label": "أصوات السماعة", "label_en": "Speaker sounds", "control_type": "enum",
         "meta": {"values": ["beep", "chime", "alert", "sweep", "soft", "happy"],
                  "momentary": ["beep", "chime", "alert", "sweep", "soft", "happy"]},
+    },
+
+    # Only a board whose distance sensor answered declares it (`sandy_range.c`).
+    "near": {
+        "name": "sandy_near", "label": "تصحى لما حدا يقرّب", "label_en": "Wakes when someone comes near",
+        "control_type": "switch",
     },
 
     "ir": {
@@ -216,7 +236,7 @@ def _refresh_from_catalogue(name: str, existing: Dict[str, Any],
 
 def board_states(telemetry: Dict[str, Any]) -> Dict[str, str]:
     """The brain's heartbeat read as its outputs' states: the volume and the mics' gain as
-    levels, a mic as on unless muted. Only what the heartbeat carries."""
+    levels, a mic as on unless muted, the distance sensor's switch. Only what the heartbeat carries."""
     tel = telemetry if isinstance(telemetry, dict) else {}
     states: Dict[str, str] = {}
     for key in ("volume", "mic_l_gain", "mic_r_gain"):
@@ -225,6 +245,8 @@ def board_states(telemetry: Dict[str, Any]) -> Dict[str, str]:
     for mic in ("mic_l", "mic_r"):
         if isinstance(tel.get(f"{mic}_muted"), bool):
             states[mic] = "off" if tel[f"{mic}_muted"] else "on"
+    if isinstance(tel.get("near_on"), bool):
+        states["near"] = "on" if tel["near_on"] else "off"
     return states
 
 

@@ -42,10 +42,13 @@ def register_voice_api(app) -> None:
 
         # Read aloud counts against the same minutes as a call.
         from app.api.metering import limit_response, take_voice_seconds
+        from app.features import allowance
         from app.features.usage_store import add_voice_seconds
 
-        # Taken before the speech is made, and put right by its real length after.
         uid = str(claims.get("user_id") or "")
+        if allowance.over(uid):
+            return jsonify(limit_response(allowance.CODE)), 429
+        # Taken before the speech is made, and put right by its real length after.
         taken = len(text) / _CHARS_PER_S
         if uid and not take_voice_seconds(uid, taken):
             return jsonify(limit_response("call_minutes_exceeded")), 429

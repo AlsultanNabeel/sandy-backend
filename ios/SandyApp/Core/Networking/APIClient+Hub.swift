@@ -5,7 +5,7 @@ import Foundation
 // routine). A question is answered here; the others through their own routes.
 
 struct HubItem: Decodable, Identifiable, Hashable {
-    /// result, job, skill, fill, question, suggestion.
+    /// result, job, robot_news, skill, fill, question, suggestion.
     let kind: String
     let id: String
     let title: String
@@ -73,6 +73,10 @@ private struct HubAnswerBody: Encodable {
     let said: String
 }
 
+private struct RobotNewsBody: Encodable {
+    let version: String
+}
+
 extension APIClient {
     func hub() async throws -> HubPage {
         try await fetch("/api/hub")
@@ -82,5 +86,10 @@ extension APIClient {
     func answerHub(thread: String, nonce: String, said: String) async throws -> HubAnswer {
         try await fetch("/api/hub/answer", method: "POST",
                         body: HubAnswerBody(thread: thread, nonce: nonce, said: said))
+    }
+
+    /// He read what is new after his robot updated itself: its card goes everywhere.
+    func markRobotNewsSeen(version: String) async throws {
+        try await send("/api/robot/news/seen", method: "POST", body: RobotNewsBody(version: version))
     }
 }

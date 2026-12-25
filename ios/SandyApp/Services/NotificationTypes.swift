@@ -69,7 +69,7 @@ extension UNUserNotificationCenter: NotificationScheduler {
 }
 
 enum NotifRoute: String, Identifiable {
-    case reminders, tasks, future, dailyNudge, insights, scheduledTasks, suggestions
+    case reminders, tasks, future, dailyNudge, insights, scheduledTasks, suggestions, connections
     var id: String { rawValue }
 }
 

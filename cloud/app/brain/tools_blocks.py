@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.blocks import _base, changes, entries, items, schedules
 from app.blocks.kinds import LIST, LOG, SCHEDULE, KindError, by_alias, get_kind, names
 from app.blocks.tables import TableError
-from app.brain import lang, takeback
+from app.brain import budget, lang, takeback
 from app.brain import when as W
 from app.brain.categorize import categorize_later
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
@@ -24,6 +24,8 @@ MAX_ROWS = 30
 # «احذفي كل المصاريف»: at most this many in one yes, each its own write that undo puts back.
 DELETE_AT_ONCE = 500
 SUMMARY_ROWS = 200
+# Up to this many rows found, a receipt's own lines come with it.
+WITH_LINES = 3
 # The moods strong enough to keep as an emotional moment.
 SIGNIFICANT_MOODS = ("stressed", "frustrated", "sad", "angry", "happy", "excited")
 
@@ -32,11 +34,18 @@ SIGNIFICANT_MOODS = ("stressed", "frustrated", "sad", "angry", "happy", "excited
 
 def _entry_row(e: Dict[str, Any]) -> Dict[str, Any]:
     data = dict(e.get("data") or {})
+    data.pop("receipt", None)  # a receipt's marks say nothing to read
     text = e.get("text", "")
     if data.pop("encrypted", False):
         text = decrypt_field(text)
     return {"id": e["id"], "kind": e.get("kind"), "text": text,
             "at": W.iso(e.get("at")), **({"data": data} if data else {})}
+
+
+def _without_lines(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The rows with no receipt's lines: what was bought on it is told of one or a few, never a month's."""
+    return [{**r, "data": {k: v for k, v in r["data"].items() if k != "lines"}}
+            if "lines" in (r.get("data") or {}) else r for r in rows]
 
 
 def _item_row(i: Dict[str, Any]) -> Dict[str, Any]:
@@ -117,37 +126,8 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     out = {"ok": True, "id": eid, "reply": lang.say("logged", text=text)}
     categorize_later(eid, kind, text, args.get("data"))
     if kind == "expense":
-        spending = _spending(ctx.user_id)
-        note = budget_note(ctx.user_id, spending)
-        if note:
-            out["budget"] = note
-            # The same numbers for the app's warning under the reply (`parts`), not the model's.
-            ctx.artifacts["budget"] = {"spent": spending[0], "limit": spending[1]}
-        if spending and spending[0] >= spending[1]:
-            # Past his month's limit: her face is worried, with no sound (`face_events`).
-            from app.features import face_events
-            face_events.on(ctx.user_id, "urgent")
+        budget.after_expense(ctx, out)
     return out
-
-
-def _spending(user_id: str) -> Optional[Tuple[float, float]]:
-    """(this month's spending, his limit), or None with no limit."""
-    from app.features import users_store
-
-    budget = users_store.get_budget(user_id)
-    return (entries.stats()["spent"], budget) if budget else None
-
-
-def budget_note(user_id: str, spending: Optional[Tuple[float, float]] = None) -> str:
-    """A line for the model once this month's spending passes 80% of the limit, else ""."""
-    spending = spending or _spending(user_id)
-    if not spending:
-        return ""
-    spent, budget = spending
-    if spent < budget * 0.8:
-        return ""
-    state = "تعدّى ميزانية الشهر" if spent >= budget else "قرّب يخلّص ميزانية الشهر"
-    return f"{state}: صرف {spent:g} من {budget:g}. نبّهيه بلطف."
 
 
 # An expense and the list item it paid for are one purchase («اشتريت خبز بخمسة»: a tick and
@@ -455,6 +435,8 @@ def recall(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     # A filter already chose the rows; leftover words ("هالشهر") must not empty them.
     if narrowed or not (kind or list_name):
         rows = narrowed
+    if len(rows) > WITH_LINES:
+        rows = _without_lines(rows)
     out = {"ok": True, "count": len(rows), "rows": rows if ctx.whole else rows[:MAX_ROWS]}
     if spent:
         out["spending"] = spent
@@ -465,8 +447,11 @@ def _period_spending(since, until, keep, *, keep_all: bool = False) -> Optional[
     """The spending of every expense in the range, read whole (not the capped rows shown),
     narrowed by `keep`; with `keep_all`, a filter that matches none leaves them all (the
     same rule `recall` uses for its rows)."""
-    rows = [_entry_row(e) for e in entries.each_in_range("expense", since=since, until=until)]
+    whole = [_entry_row(e) for e in entries.each_in_range("expense", since=since, until=until)]
+    rows = _without_lines(whole)
     kept = [r for r in rows if keep(r)]
+    if not kept and any(keep(r) for r in whole):
+        return None  # only a line of a receipt says it: its price is there, the receipt's total is not it
     return _spent(kept if (kept or not keep_all) else rows)
 
 
@@ -507,7 +492,8 @@ def summarize(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused(f"period must be one of {W.PERIODS}")
     start, end = W.period_range(period)
     focus = str(args.get("focus") or "")
-    rows = [_entry_row(e) for e in entries.list_entries(since=start, until=end, limit=SUMMARY_ROWS)]
+    rows = _without_lines([_entry_row(e) for e in entries.list_entries(since=start, until=end,
+                                                                       limit=SUMMARY_ROWS)])
     rows += [_item_row(i) for i in items.touched_between(start, end, limit=SUMMARY_ROWS)]
     rows += [_schedule_row(s) for s in schedules.list_schedules(since=start, until=end,
                                                                 limit=SUMMARY_ROWS)

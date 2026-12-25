@@ -23,7 +23,7 @@ final class APIClient {
     /// Answers land on other threads: the token is read, compared and written under one lock.
     private let tokenLock = NSLock()
     private var kept: String?
-    /// The token `signOutOthers` is having replaced: a 401 on it meanwhile is not the session's end.
+    /// The token `replaceToken` is having replaced: a 401 on it meanwhile is not the session's end.
     private var beingReplaced: String?
     /// Where the token is kept (the shared Keychain) and whether the address is mirrored for
     /// the widget and the share extension. A test passes its own, so it never signs the app out.
@@ -253,12 +253,22 @@ final class APIClient {
     /// Every other device signed out: the server ends all the account's tokens and answers with a
     /// new one for this phone. `pushToken` is this phone's, the one that keeps its notifications.
     func signOutOthers(pushToken: String?) async throws {
+        try await replaceToken("/api/account/sign-out-others", body: ["push_token": pushToken ?? ""])
+    }
+
+    /// A new password: every other device is signed out, this phone goes on.
+    func changePassword(current: String, new: String, pushToken: String?) async throws {
+        try await replaceToken("/api/account/password",
+                               body: ["current": current, "password": new, "push_token": pushToken ?? ""])
+    }
+
+    /// A call that ends every token of the account and answers with this phone's new one.
+    private func replaceToken(_ path: String, body: [String: String]) async throws {
         struct Reply: Decodable { let token: String }
         let old = token
         tokenLock.withLock { beingReplaced = old }
         defer { tokenLock.withLock { beingReplaced = nil } }
-        let reply: Reply = try await fetch("/api/account/sign-out-others", method: "POST",
-                                           body: ["push_token": pushToken ?? ""])
+        let reply: Reply = try await fetch(path, method: "POST", body: body)
         tokenLock.withLock {
             guard kept == old else { return }   // he signed out meanwhile: that stays
             kept = reply.token

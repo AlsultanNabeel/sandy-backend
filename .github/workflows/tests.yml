@@ -84,13 +84,14 @@ jobs:
         # against the server's. It needs the cJSON the component manager would fetch: the commit
         # espressif/cjson 1.7.19~2 carries (firmware/brain-core/dependencies.lock). With CI set the
         # test fails without it, it no longer skips.
+        # The retries last about two minutes: GitHub's file host can answer 503 for a while.
         if: steps.touched.outputs.server == 'true'
         run: |
           dir=firmware/brain-core/managed_components/espressif__cjson/cJSON
           at=https://raw.githubusercontent.com/DaveGamble/cJSON/b2890c8d76bbb64e710585ebc0a917196b9c67e7
           mkdir -p "$dir"
-          curl -sSfL --retry 3 -o "$dir/cJSON.c" "$at/cJSON.c"
-          curl -sSfL --retry 3 -o "$dir/cJSON.h" "$at/cJSON.h"
+          curl -sSfL --retry 7 --retry-all-errors -o "$dir/cJSON.c" "$at/cJSON.c"
+          curl -sSfL --retry 7 --retry-all-errors -o "$dir/cJSON.h" "$at/cJSON.h"
           sha256sum -c - <<EOF
           607e756460fa0de37d20a7a9181f2de29c97bfb7ce5a0e6c2f548243836cd852  $dir/cJSON.c
           25b0145150d500498e4d209cec69c18c42cf818bffcc54690be3b895a2a16dee  $dir/cJSON.h

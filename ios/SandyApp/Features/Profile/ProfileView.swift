@@ -35,7 +35,8 @@ struct ProfileView: View {
                         }
                         row("sparkles", "persona.title", nil) { PersonaView() }
                     }
-                    if state.showsTasks || state.showsSkills || state.showsSuggestions || state.showsBrowser {
+                    if state.showsTasks || state.showsSkills || state.showsSuggestions || state.showsBrowser
+                        || state.showsConnections {
                         group("profile.group.own") {
                             if state.showsTasks {
                                 row("checklist", "tasks.title", counts.tasks) { ScheduledTasksView() }
@@ -45,6 +46,9 @@ struct ProfileView: View {
                                 row("lightbulb", "learning.suggestionsTitle", counts.suggestions) { SuggestionsView() }
                             }
                             if state.showsBrowser { row("safari", "browser.title", counts.sites) { BrowserView() } }
+                            if state.showsConnections {
+                                row("link", "connections.title", counts.services) { ConnectionsView() }
+                            }
                         }
                     }
                     group("profile.group.devices") {
@@ -202,6 +206,7 @@ final class ProfileCounts: ObservableObject {
     @Published var skills: String?
     @Published var suggestions: String?
     @Published var sites: String?
+    @Published var services: String?
     @Published var devices: String?
     @Published var robotOnline: Bool?
 
@@ -226,10 +231,11 @@ final class ProfileCounts: ObservableObject {
         async let k = state.showsSkills ? try? api.skills() : nil
         async let s = state.showsSuggestions ? try? api.suggestions() : nil
         async let b = state.showsBrowser ? try? api.browserSites() : nil
+        async let c = state.showsConnections ? try? api.connections() : nil
         async let d = try? api.getDevices()
         async let n = try? api.getRobotLive()
-        let (facts, people, rules, tasks, skills, suggestions, sites, devices, nodes)
-            = await (f, p, r, t, k, s, b, d, n)
+        let (facts, people, rules, tasks, skills, suggestions, sites, services, devices, nodes)
+            = await (f, p, r, t, k, s, b, c, d, n)
         self.facts = Self.text(facts?.count, limit: Self.factsLimit)
         self.people = Self.text(people?.people.count)
         self.rules = Self.text(rules?.rules.count)
@@ -237,6 +243,7 @@ final class ProfileCounts: ObservableObject {
         self.skills = Self.text(skills?.skills.count)
         self.suggestions = Self.text(suggestions?.suggestions.count)
         self.sites = Self.text(sites?.count)
+        self.services = Self.text(services?.services.count)
         self.devices = Self.text(devices?.filter { !DevicesStore.isRobotPart($0) }.count)
         self.robotOnline = nodes?.isEmpty == false ? nodes?.contains { $0.online } : nil
     }
@@ -258,6 +265,8 @@ struct ProfileSettingsView: View {
                     link("bell.badge", "settings.notifications") { NotificationSettingsView() }
                     divider
                     link("cloud.sun", "weather.title") { WeatherView() }
+                    divider
+                    link("chart.pie", "usage.title") { UsageView() }
                     divider
                     Button { showPaywall = true } label: { rowLabel("crown", lang.s("paywall.title"),
                                                                     trailing: "chevron.forward") }

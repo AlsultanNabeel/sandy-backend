@@ -761,13 +761,14 @@ def build_system(user_id: str, message: str,
     before, the first block that fails leaves it and the blocks after it out."""
     from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_listen,
                            tools_people, tools_radio, tools_skills, tools_tables, tools_tasks)
-    from app.brain import parts
+    from app.brain import parts, tools_connections
     from app.features import scene_store
     from app.features.rules_store import rules_block
 
     ahead = _looked_up_ahead(message, thread_id)
     looked_up = ahead is None and _worth_looking_up(message)
-    untold, *blocks, vector = at_once(
+    services, untold, *blocks, vector = at_once(
+        lambda: tools_connections.block(user_id),
         (lambda: []) if brief else (lambda: untold_results(user_id, thread_id=thread_id)),
         # Changes only when a skill does: in the steady part the provider caches.
         lambda: skills_block(user_id),
@@ -798,6 +799,7 @@ def build_system(user_id: str, message: str,
              COMPARE_RULE if user_id and parts.on(user_id) else "",
              PEOPLE_RULE if user_id and tools_people.offered(user_id) else "",
              RADIO_RULE if user_id and tools_radio.offered(user_id) else "",
+             services.result(),
              CHAT_CHANNEL,
              LOOKUP_LINE_RULE,
              reply_length.rule(user_id)]

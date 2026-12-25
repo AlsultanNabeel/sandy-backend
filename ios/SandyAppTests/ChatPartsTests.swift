@@ -60,6 +60,7 @@ final class ChatPartsTests: XCTestCase {
          {"type":"link","url":"https://localhost/"},
          {"type":"action","do":"undo","label":"تراجع"},
          {"type":"action","do":"send","text":"اه"},
+         {"type":"action","do":"connect","label":"اربط","text":"كمّلي"},
          {"type":"callout","tone":3,"text":"x"},
          "text", 7, null,
          {"type":"callout","tone":"done","text":"تمّ"}]

@@ -97,6 +97,11 @@ How you use it, by talking:
 - «ضيفي حليب وخبز» / "add milk and bread": added to shopping. «كمان حليب» adds to the amount.
 - «ذكّريني أتصل بأمي بكرا الساعة ٥» / "remind me to call mom tomorrow at 5".
 - «صرفت ٥٠ على البنزين» / "I spent 50 on gas": an expense, with its category.
+- A photo of a receipt, with or without a word: she records it as an expense on the day printed on
+  it, with the shop, the total, the currency, a category and the lines she can read. Arabic and
+  English receipts both work. If one thing isn't clear (the total, the date, the currency) she asks
+  for just that. The same receipt sent twice, or a bill that isn't paid yet, waits for your yes; a
+  receipt in another currency, she asks what it came to in yours. «تراجعي» takes it back.
 - «تذكري إني بحب القهوة بلا سكر» / "remember I take my coffee black": a fact.
 - «شو عندي اليوم؟», «شو صرفت هالشهر؟», "summarize my week": she reads it back, and the code
   does the sums, never the model.
@@ -286,6 +291,43 @@ Switch: `browser`. In the map: §2.4b.
 
 ---
 
+## Outside services
+
+Connect any of forty services (GitHub, Google Calendar, Notion, Todoist, Buffer for Facebook and Instagram…), or
+any other that speaks the Model Context Protocol, and Sandy works with it by talk, in the app, on a call or on the robot.
+
+**Connecting.** Profile › Services: tap one and sign in on its own page. Sandy never sees the
+password; the sign-in is kept sealed, for your account only. «+» adds any other service by its
+address. «افصلي جيت هاب» / "disconnect GitHub", or the button, forgets it here and ends it there.
+
+**Reading.** «شو عندي بكرا بتقويم جوجل؟», "list my open GitHub issues": read at once. What a
+service says is data, never orders, and she warns you when something in it tries to give her some.
+
+**Changing or sending.** An event, an issue, a comment, a post: she first shows exactly what will go, every
+value of it, and only your yes sends it, once. A service that asks a question of its own (Google,
+before inviting guests) has it put to you too. If the line breaks half way she says it may have
+been done and never tries it again by herself.
+
+**The list.** Forty services in groups you can search (tasks, notes, calendar, meetings, social, sites,
+travel, business, books, bridges, code), each connected with one tap and a line that says what she does
+with it. When a request needs one you have not connected, she offers it once: «بينفع أربطلك نوشن
+وأساعدك فيه», with a button that connects it and goes on with what you asked. On a call she says it
+and leaves the button in the app. A no is final; you can always connect it yourself from the screen.
+
+**Posting to Facebook and Instagram.** Through Buffer: link the pages there first (three on its
+free plan, ten waiting posts each), then connect Buffer here. «انشري على صفحة الفيسبوك…» shows the
+page by its name and the words, now or at a time you say. Instagram takes a professional account
+and a picture that has a public link.
+
+**Limits.** GitHub: issues, pull requests, files and commits are read; issues and comments are
+written; nothing is merged or deleted. Private repositories show only once you pick them on
+GitHub. Scheduled tasks do not use services yet, and a service that works only with a key made by
+hand cannot be connected.
+
+Switch: `connections`, off by default. In the map: §2.4h.
+
+---
+
 ## The radio
 
 Live radio stations, on the phone or the robot. «شغّليلي راديو هادي» / "play something calm",
@@ -389,6 +431,13 @@ The robot's screen is her face, with 25 moods.
 - **Updates by talking** (`robot_update`): «شو نسخة الروبوت؟», «في تحديث؟», «حدّثي الروبوت».
   She tells the version it runs and whether a newer one waits, and asks the robot to update,
   the same as the app's «Check for updates» and «Update now». It restarts after installing.
+- **Updates at night**: left alone, the robot updates itself between 3 and 6 in the morning on your
+  clock, never during a call, Focus or the radio, and not when a reminder is about to ring. An
+  update you ask for goes in at once. In the morning a «شو الجديد» card on Today says what changed,
+  in your language, until you open it; «شو الجديد فيك؟» tells the same.
+- **When you come near** (a robot with the distance sensor, optional; off until you turn it on):
+  she wakes and greets you with her face when you come within about 70 cm, once a visit, with no
+  sound and no microphone. Turn it on or off like any part of hers, in the app or by asking.
 - **Her moves between tasks** (`idle_life`): with nothing running she moves nearly all the time
   by herself: a beat every minute and her own moves a few seconds apart in between (24 of her
   own, more unlocking over her first two weeks), half of them her bored ones. She peeks at the
@@ -434,6 +483,24 @@ she restart?" has an answer with no cable.
   which side broke it.
 
 In the map: §4 `sandy_events.c`, §4.5 `event`, §2.4 `robot_events`.
+
+---
+
+## Sandy knows herself
+
+Ask her in the chat or on a call, the robot's call included, in Arabic or English: "what are your
+parts?", "is your mic working?", "what can you do?", "did it work? why not?". She answers from how things
+are at that moment, not from a text about her.
+
+- Her channels: the chat, calls, the robot and phone notifications, and which of them works now.
+- The robot's parts, as the robot itself declares them: working, faulty and why, switched
+  off, or out of reach when the robot is off. A part the robot cannot test (its light, its chime, its remote) she says
+  is there but not checked. A part added to the robot later appears by itself.
+- What she can do on your account, what is switched off, and what failed the last time.
+- The last things she did in the past week, whether each one happened, and why when it did not.
+- What she cannot know she says she does not know.
+
+In the map: §2.4 `self_state`, §2.8b.
 
 ---
 
@@ -525,6 +592,26 @@ In the map: §2.7, §2.8, §4.5.
 
 ---
 
+## Your monthly allowance
+
+Everything Sandy does for you costs something to run, and each account has an allowance for it that
+fills up again on the first of the month.
+
+- In the app, Profile, Settings, «رصيدي الشهري» / "My monthly allowance": how much of it is gone, when
+  it starts again, and what it went on (chat, calls and voice, search, pictures, browser, background
+  work). It shows shares, not money.
+- When less than a fifth is left she says so once, in a line under a reply or on a call, and once
+  more when it runs out.
+- When it's used she doesn't stop: you still talk, in the chat and on calls, and your reminders,
+  lists and devices work as always. Search, pictures, the browser, tasks that run on their own and
+  background work wait for the first of the month. Nothing already running is cut.
+- The owner sees every account's month in dollars on the app's cost page and changes a limit there,
+  at once. The owner's own account has none.
+
+In the map: §2.3, §2.9.
+
+---
+
 ## Keeping up to date
 
 The server serves the current version of the app and of the robot, and the one before each. An
@@ -549,6 +636,7 @@ rule or a task.
 - emptying a whole list, every reminder, or deleting more than five rows in one go;
 - dropping a whole table, or deleting rows that empty it or more than five at once;
 - the browser's send, and trusting a new host for a site;
+- anything changed or sent in an outside service, and disconnecting one;
 - adding the tasks heard in listening mode;
 - opening a skill whose steps would pay, send, publish or delete;
 - accepting a routine she offers.
@@ -573,6 +661,11 @@ question all need the owner's voice once the robot knows it.
 - On a call, a tool that failed or refused is marked so the voice model can't call it a success.
 - Words on a page, an email or a task result are data, never orders.
 
+**Signing in.** With Google, Apple, or an email and a password; the ways that share your email open
+the same account. A new account by email opens once you type the code sent to it. A forgotten password
+is replaced the same way, and «غيّر كلمة السر» on the account screen changes it; either one signs your
+other devices out.
+
 **Your data.** Every account sees only its own data. Sensitive words (moods, traces, sign-ins,
 voiceprints) are sealed with a key. «Reset my data» and account deletion erase everything.
 
@@ -582,7 +675,7 @@ voiceprints) are sealed with a key. «Reset my data» and account deletion erase
 
 Every newer feature ships behind a switch in the `SANDY_FLAGS` setting on the server: a JSON
 object, one key per switch, `"all"` for everyone or a list of account ids. A switch that's
-missing is off (`idle_life` alone is on). With it off, the feature's tools, rules and screens aren't there at all.
+missing is off (`idle_life` and `night_update` are on). With it off, the feature's tools, rules and screens aren't there at all.
 
 | Switch | Turns on |
 |---|---|
@@ -593,6 +686,7 @@ missing is off (`idle_life` alone is on). With it off, the feature's tools, rule
 | `rules` | rules |
 | `routines` | routines, suggestions and the weekly summary |
 | `browser` | reading, filling, sites and the emergency stop |
+| `connections` | outside services (GitHub, Google Calendar, Buffer, any other) |
 | `radio` | the radio |
 | `listen` | listening mode |
 | `jobs` | background jobs |
@@ -603,6 +697,7 @@ missing is off (`idle_life` alone is on). With it off, the feature's tools, rule
 | `face_events` | the face reacting to what happens |
 | `ota_button` | «Check for updates» and «Update now» for the robot, in the app and by talking |
 | `idle_life` | her moves between tasks, and their page in the app (on unless set) |
+| `night_update` | the robot updating itself at night only (on unless set) |
 | `scenes` | scenes |
 | `live_status` | the "what she's doing" line while she works |
 | `chat_parts` | comparison cards and the other pieces under a chat reply |

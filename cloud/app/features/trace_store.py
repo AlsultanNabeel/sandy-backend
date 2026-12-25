@@ -8,7 +8,10 @@ none are kept, only the numbers, never plain text.
 A turn collects into a `Trace` that is current for its thread (`using`, a context
 variable, so the side-by-side tools of one step see it); the model client and the tools
 report into whatever is current (`note_model_call`, `note_tool`) and do nothing when
-nothing is. `finish` writes the row and never raises: a trace never breaks a turn.
+nothing is, except on the month's sum: `finish` writes the row and adds its cost to the user's
+month (`allowance`), a call that ends after it (a background job begun in the turn) is added to
+both, and a paid call with no trace is added to the month alone. None of it ever raises: a
+trace never breaks a turn.
 
 Rows are written under their user (`ScopedCollection`). Only the owner reads them
 (`api/owner_api.py`), across users, and the words open for the owner's own turns only.
@@ -29,9 +32,10 @@ from pymongo.errors import PyMongoError
 
 from app.blocks._base import new_id
 from app.db import get_db
-from app.features import pricing
+from app.features import allowance, pricing
 from app.utils import ltm_crypto
 from app.utils.tenant_db import ScopedCollection
+from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +127,12 @@ class Trace:
         # The live model's turn being counted (`note_live_usage`); one voice turn of ours can
         # span two of its turns, each billed on its own.
         self._live: Optional[Dict[str, Any]] = None
+        # Its row is being written, or never will be (`skip`): what is counted after that waits in
+        # ``_late`` until the row is there (``_kept``), then is added to it (`_add_late`).
+        self._closed = False
+        self._kept: Optional[bool] = None
+        self._late: List["tuple[str, Dict[str, Any]]"] = []
+        self._routed_by = ""
 
     def end_live_turn(self) -> None:
         """The live model's turn ended: its next usage is a model call of its own."""
@@ -139,8 +149,38 @@ class Trace:
                 "tokens_reasoning": int(tokens_reasoning or 0), "ms": round(float(ms or 0))}
         if what:
             call["what"] = what
+        self._count("model_calls", call)
+
+    def _count(self, field: str, entry: Dict[str, Any]) -> None:
+        """One more model call or fee (``field``), also after the row was written."""
         with self._lock:
-            self.model_calls.append(call)
+            if not self._closed:
+                getattr(self, field).append(entry)
+                return
+            self._late.append((field, entry))
+            if self._kept is None:
+                return
+        self._add_late()
+
+    def _add_late(self) -> None:
+        with self._lock:
+            late, self._late = self._late, []
+        if not late or not self.user_id or get_db() is None:
+            return
+        calls = [e for f, e in late if f == "model_calls"]
+        fees = [e for f, e in late if f == "fees"]
+        spent = _spent(self.source, self._routed_by, calls, fees)
+        allowance.add(self.user_id, spent)
+        if not self._kept:
+            return
+        try:
+            _collection(self.user_id).update_one({"_id": self.id}, {
+                "$push": {"model_calls": {"$each": calls}, "fees": {"$each": fees}},
+                "$inc": {"cost_usd": round(sum(spent.values()), 8),
+                         **{k: sum(c.get(k, 0) for c in calls)
+                            for k in ("tokens_in", "tokens_out", "tokens_reasoning")}}})
+        except PyMongoError as exc:  # a trace never breaks the work it counts
+            logger.warning("[traces] a late call of %s not kept: %s", self.id, exc)
 
     def add_tool(self, name: str, args: Any, result: Any, ms: float = 0) -> None:
         ok = bool(result.get("ok")) if isinstance(result, dict) else False
@@ -153,16 +193,13 @@ class Trace:
             self.skills.append(dict(skill))
 
     def add_fee(self, what: str, usd: float) -> None:
-        with self._lock:
-            self.fees.append({"what": str(what), "usd": float(usd or 0)})
+        self._count("fees", {"what": str(what), "usd": float(usd or 0)})
 
     def cost(self) -> float:
         """What it has cost so far, in dollars: its model calls and its fees."""
         with self._lock:
             calls, fees = list(self.model_calls), list(self.fees)
-        return sum(f["usd"] for f in fees) + sum(
-            pricing.cost(c["model"], tokens_in=c["tokens_in"], tokens_out=c["tokens_out"],
-                         tokens_cached=c["tokens_cached"]) for c in calls)
+        return sum(_spent(self.source, self._routed_by, calls, fees).values())
 
     def _row(self, request: str, reply: str, routed_by: str, error: Optional[str]) -> Dict[str, Any]:
         with self._lock:
@@ -198,12 +235,45 @@ class Trace:
             return None
         if get_db() is None:
             return None
+        self._routed_by = routed_by
+        with self._lock:
+            self._closed = True
+        kept = False
         try:
             _collection(self.user_id).insert_one(self._row(request, reply, routed_by, error))
-            return self.id
+            kept = True
         except Exception as exc:  # noqa: BLE001 — a trace never breaks the turn
             logger.warning("[traces] %s turn %s not kept: %s", self.source, self.id, exc)
-            return None
+        allowance.add(self.user_id, _spent(self.source, routed_by, self.model_calls, self.fees))
+        self._settle(kept)
+        return self.id if kept else None
+
+    def skip(self, routed_by: str) -> None:
+        """No row for it: nothing was counted. What is counted later still goes on the month."""
+        self._routed_by = routed_by
+        with self._lock:
+            self._closed = True
+        self._settle(False)
+
+    def _settle(self, kept: bool) -> None:
+        with self._lock:
+            self._kept = kept
+        self._add_late()
+
+
+def _spent(source: str, doing: str, calls: List[Dict[str, Any]],
+           fees: List[Dict[str, Any]]) -> Dict[str, float]:
+    """What ``calls`` and ``fees`` cost in dollars, by the month's kinds (`allowance.KINDS`)."""
+    out: Dict[str, float] = {}
+    for c in calls:
+        kind = allowance.kind_of(source, doing)
+        out[kind] = out.get(kind, 0.0) + pricing.cost(
+            c["model"], tokens_in=c["tokens_in"], tokens_out=c["tokens_out"],
+            tokens_cached=c["tokens_cached"])
+    for f in fees:
+        kind = allowance.kind_of_fee(f["what"])
+        out[kind] = out.get(kind, 0.0) + f["usd"]
+    return out
 
 
 @contextmanager
@@ -226,6 +296,12 @@ def note_model_call(provider: str, model: str, *, tokens_in: int = 0, tokens_out
         trace.add_model_call(provider, model, tokens_in=tokens_in, tokens_out=tokens_out,
                              tokens_cached=tokens_cached, tokens_reasoning=tokens_reasoning, ms=ms,
                              what=_doing.get())
+        return
+    # Outside any trace (a memory looked up before the turn, an entry the app adds): no row of
+    # its own, but still on his month.
+    allowance.add(current_user_id() or "", {
+        allowance.kind_of("", _doing.get() or ""): pricing.cost(
+            model, tokens_in=tokens_in, tokens_out=tokens_out, tokens_cached=tokens_cached)})
 
 
 def note_usage(provider: str, model: str, usage: Any, ms: float = 0) -> None:
@@ -256,18 +332,21 @@ def note_live_usage(trace: Optional[Trace], model: str, usage: Any) -> None:
     if trace is None or usage is None:
         return
     seen_in = _context_tokens(usage)
-    out = int(getattr(usage, "response_token_count", 0) or 0)
+    thought = int(getattr(usage, "thoughts_token_count", 0) or 0)
+    out = int(getattr(usage, "response_token_count", 0) or 0) + thought   # billed as output
     cached = int(getattr(usage, "cached_content_token_count", 0) or 0)
     with trace._lock:
         call = trace._live
         if call is None:
             trace._live = {"provider": "gemini", "model": str(model or ""), "tokens_in": seen_in,
-                           "tokens_out": out, "tokens_cached": cached, "ms": 0}
+                           "tokens_out": out, "tokens_cached": cached, "tokens_reasoning": thought,
+                           "ms": 0}
             trace.model_calls.append(trace._live)
             return
         call["tokens_in"] = max(call["tokens_in"], seen_in)
         call["tokens_cached"] = max(call["tokens_cached"], cached)
         call["tokens_out"] += out
+        call["tokens_reasoning"] += thought
 
 
 def note_tool(name: str, args: Any, result: Any, ms: float = 0) -> None:
@@ -311,6 +390,9 @@ def note_fee(name: str, count: float = 1) -> None:
     trace = _current.get()
     if trace is not None:
         trace.add_fee(name, pricing.fee(name) * count)
+    else:
+        allowance.add(current_user_id() or "",
+                      {allowance.kind_of_fee(name): pricing.fee(name) * count})
 
 
 @contextmanager
@@ -337,10 +419,15 @@ def background(user_id: str, what: str, task_id: Optional[str] = None,
     names its task): a row of numbers, written when a model call or a paid one was made or an error noted,
     or always with ``keep`` (a fill, whose every action on a page is on it)."""
     trace = Trace(user_id, "background", task_id=task_id)
-    with using(trace):
-        yield trace
-    if keep or trace.model_calls or trace.fees or trace.error:
-        trace.finish(routed_by=what, error=trace.error)
+    try:
+        with using(trace):
+            yield trace
+    finally:
+        # Also when the work raised: what it had spent by then was spent.
+        if keep or trace.model_calls or trace.fees or trace.error:
+            trace.finish(routed_by=what, error=trace.error)
+        else:
+            trace.skip(what)
 
 
 def tools_between(user_id: str, since: datetime) -> List[Dict[str, Any]]:
@@ -366,6 +453,20 @@ def tools_between(user_id: str, since: datetime) -> List[Dict[str, Any]]:
                 request = _open(row.get("request"), False) or ""
             out.append({"at": row["at"], "name": t.get("name"), "args": args, "request": request})
     return out
+
+
+def recent_tools(user_id: str, *, days: int = 7, turns: int = 60) -> List[Dict[str, Any]]:
+    """His own newest tool runs, newest first: {at, source, name, ok, result}, from his last
+    ``turns`` turns that ran one. ``result`` opens the sealed result when called (None without the
+    memory key). A read that fails raises: nothing found and not read are two answers."""
+    if get_db() is None or not user_id:
+        return []
+    rows = _collection(user_id).find(
+        {"at": {"$gte": _now() - timedelta(days=days)}, "tools.0": {"$exists": True}},
+        {"at": 1, "source": 1, "tools": 1}).sort("at", -1).limit(turns)
+    return [{"at": row["at"], "source": row.get("source") or "", "name": t.get("name") or "",
+             "ok": bool(t.get("ok")), "result": lambda sealed=t.get("result"): _open(sealed, True)}
+            for row in rows for t in reversed(row.get("tools") or [])]
 
 
 # ── the owner's reads, across users ──────────────────────────────────────────

@@ -7,8 +7,9 @@ from typing import Any, Dict, List, Optional
 from pymongo.errors import PyMongoError
 
 from app.api.voice_ws._config import logger
-from app.brain import stm
+from app.brain import essentials, stm
 from app.brain.context import RECENT_TURNS
+from app.features import allowance
 
 # Session identity, channel (robot vs app call) and speaker name live in context
 # variables: per async task, safe across concurrent sessions. They don't reach
@@ -115,7 +116,7 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
     device added or renamed moves no tenant version, and «شغّلي الضو» must land on its name.
     ``live``, the call's live state, keeps the brief composed here (``brief``), so his greeting
     marks seen what it held and nothing that came after (`brief_told`)."""
-    from app.brain import (tools_boards, tools_browser, tools_jobs, tools_learning, tools_people,
+    from app.brain import (tools_boards, tools_browser, tools_connections, tools_jobs, tools_learning, tools_people,
                            tools_radio, tools_skills, tools_tables, tools_tasks)
     from app.brain.context import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
                                    RADIO_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE, devices_line,
@@ -141,16 +142,19 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
         "switches": lambda: [r.strip() for r, on in switched if who and on(who)],
         "skills": lambda: skills_block(who) if who else "",
         "rules": lambda: rules_block(who) if who else "",
+        "services": lambda: tools_connections.block(who) if who else "",
         "brief": lambda: day_brief.call_brief(who) if who else None,
         "people": lambda: _people_names(who),
+        "allowance": lambda: _allowance_lines(who),
         "turns": lambda: _load_stm_context(history),
     })
     devices, brief = got["devices"], got["brief"]
     if live is not None:
         live["brief"] = brief
+        live["few_tools"] = essentials.NOTE in got["allowance"]
     rule = "\n".join([*got["switches"],
-                      *(t for t in (got["skills"], got["rules"], day_brief.call_block(brief),
-                                    got["people"]) if t)])
+                      *(t for t in (got["skills"], got["rules"], got["services"], day_brief.call_block(brief),
+                                    got["people"], got["allowance"]) if t)])
     return ("\n" + _channel_line() + "\n" + time_awareness_block(history)
             + "\n(هاد وقت بداية المكالمة.)" + (f"\n{devices}" if devices else "")
             + (f"\n{rule}" if rule else "") + got["turns"])
@@ -180,6 +184,18 @@ def _timed_at_once(reads: Dict[str, Any]) -> Dict[str, Any]:
     logger.info("[voice_ws] call context: %.0fms (%s)", (time.monotonic() - t0) * 1000,
                 " ".join(f"{n}={ms:.0f}" for n, ms in took.items()))
     return out
+
+
+def _allowance_lines(who: str) -> str:
+    """This month's allowance used: she has few tools on this call (`essentials.NOTE`). Near its
+    end or just reached, she tells him once, never when he is upset. A call is never refused
+    for it nor cut: its minutes a day bound it as always."""
+    told = allowance.notice(who, "voice")
+    lines = [essentials.NOTE] if allowance.over(who) else []
+    if told is not None:
+        lines.append(f"[خبّريه مرة وحدة بهالمكالمة، لما يكون الوقت مناسب وبلطف: «{told['text']}». "
+                     "إذا متضايق، ولا كلمة عنه.]")
+    return "\n".join(lines)
 
 
 def _people_names(who: str) -> str:

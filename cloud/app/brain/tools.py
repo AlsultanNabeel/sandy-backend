@@ -15,14 +15,17 @@ from app.brain import tools_blocks as B
 from app.brain import tools_boards as BD
 from app.brain import tools_brief as BR
 from app.brain import tools_browser as BW
+from app.brain import tools_connections as CN
 from app.brain import tools_devices as DV
 from app.brain import tools_face as FC
 from app.brain import tools_focus as FO
 from app.brain import tools_idle as ID
 from app.brain import tools_ir as IR
 from app.brain import tools_notify as NO
+from app.brain import tools_receipts as RC
 from app.brain import tools_robot_events as RV
 from app.brain import tools_robot_update as RU
+from app.brain import tools_self as SF
 from app.brain import tools_settings as ST
 from app.brain import tools_skills as SK
 from app.brain import tools_jobs as J
@@ -248,24 +251,28 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     "skill_update": SK.skill_update, "skill_rollback": SK.skill_rollback, "skill_delete": SK.skill_delete,
     "rule_save": L.rule_save, "rule_list": L.rule_list, "rule_update": L.rule_update,
     "rule_delete": L.rule_delete,
-    # Never offered to the model: only an offer's held question or the app's button runs it.
     "suggestion_accept": L.suggestion_accept,
     "weekly_summary_set": L.weekly_summary_set,
     **TB.HANDLERS, **BD.HANDLERS,
-    **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS, **RA.HANDLERS, **PH.HANDLERS,
+    **LI.HANDLERS, **BR.HANDLERS, **J.HANDLERS, **PE.HANDLERS, **RA.HANDLERS, **PH.HANDLERS, **RC.HANDLERS,
     **FO.HANDLERS,
     **NO.HANDLERS,
     **IR.HANDLERS,
+    **CN.HANDLERS,
     **DV.HANDLERS,
     **ST.HANDLERS,
     **LY.HANDLERS,
     **RU.HANDLERS,
     **RV.HANDLERS,
+    **SF.HANDLERS,
     **ID.HANDLERS,
     # Offered on the robot's call alone (`voice.declarations`).
     **FC.HANDLERS,
 }
 
+
+# Run by an offer's yes or the app's button, never offered to the model.
+NEVER_OFFERED = frozenset({"suggestion_accept"})
 
 # What a held action keeps open, closed when its question is let go (`confirm.let_go`).
 LET_GO: Dict[str, Callable[[Dict[str, Any]], None]] = {"page_fill": BW.page_fill_let_go,
@@ -303,11 +310,13 @@ def _offered_core(user_id: str) -> List[Dict[str, Any]]:
     settings (`tools_notify`) are every account's, as the app's screens for them are, and so is
     what happened on his robot (`tools_robot_events`), as the app's page for it is, and his remotes'
     buttons (`tools_ir`) and his devices' names, rooms and deletes (`tools_devices`), as the device
-    sheet's are, her dialect and his budget (`tools_settings`), as the app's fields are, and how
-    his screens are arranged (`tools_layout`), as the app's editor is."""
+    sheet's are, her dialect and his budget (`tools_settings`), as the app's fields are, how
+    his screens are arranged (`tools_layout`), as the app's editor is, and her own state
+    (`tools_self`), and a receipt he sends as a photo (`tools_receipts`), as an expense said
+    in words is."""
     from app.features import scene_store
     # His album (`tools_photos`) whenever the album store is up.
-    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS, *IR.SCHEMAS, *DV.SCHEMAS, *ST.SCHEMAS, *LY.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
+    more = [*FO.SCHEMAS, *NO.SCHEMAS, *RV.SCHEMAS, *IR.SCHEMAS, *DV.SCHEMAS, *ST.SCHEMAS, *LY.SCHEMAS, *SF.SCHEMAS, *RC.SCHEMAS] + ([*PH.SCHEMAS] if PH.offered(user_id) else [])
     if scene_store.offered(user_id):
         return _schemas() + more
     return [d for d in _schemas() if d["name"] not in scene_store.TOOLS] + more
@@ -317,7 +326,7 @@ def _switched(user_id: str) -> List[Dict[str, Any]]:
     """The tools of the switches on for this account: the browser's, the skills', the rules', his
     weekly summary's, his tables', his listening sessions', his pages', his day's brief, his
     background work's, the people he talks about, the radio, his robot's update, her face between
-    tasks."""
+    tasks, his outside services."""
     return ([*BW.SCHEMAS] if user_id and BW.offered(user_id) else []) + (
         [*SK.SKILL_SCHEMAS] if user_id and SK.offered(user_id) else []) + (
         [*L.SCHEMAS] if user_id and L.offered(user_id) else []) + (
@@ -330,7 +339,8 @@ def _switched(user_id: str) -> List[Dict[str, Any]]:
         [*PE.SCHEMAS] if user_id and PE.offered(user_id) else []) + (
         [*RA.SCHEMAS] if user_id and RA.offered(user_id) else []) + (
         [*RU.SCHEMAS] if user_id and RU.offered(user_id) else []) + (
-        [*ID.SCHEMAS] if user_id and ID.offered(user_id) else [])
+        [*ID.SCHEMAS] if user_id and ID.offered(user_id) else []) + (
+        [*CN.SCHEMAS] if user_id and CN.offered(user_id) else [])
 
 
 def declarations(user_id: str = "") -> List[Dict[str, Any]]:

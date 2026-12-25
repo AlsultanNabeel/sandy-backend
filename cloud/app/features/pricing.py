@@ -18,7 +18,7 @@ from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-PRICES_UPDATED = date(2026, 12, 23)
+PRICES_UPDATED = date(2026, 12, 25)
 
 PRICES: Dict[str, Dict[str, float]] = {
     "gpt-4.1": {"in": 2.00, "cached": 0.50, "out": 8.00},
@@ -26,13 +26,13 @@ PRICES: Dict[str, Dict[str, float]] = {
     "gpt-4.1-nano": {"in": 0.10, "cached": 0.025, "out": 0.40},
     "gpt-4o": {"in": 2.50, "cached": 1.25, "out": 10.00},
     "gpt-4o-mini": {"in": 0.15, "cached": 0.075, "out": 0.60},
-    # Azure Global Standard, read from an outside page, not Microsoft's (see UNCONFIRMED).
+    # OpenAI's own prices for them; what Azure bills is not seen yet (see UNCONFIRMED).
     "gpt-6-luna": {"in": 0.10, "cached": 0.01, "out": 0.50},
     "gpt-6.1-terra": {"in": 1.00, "cached": 0.05, "out": 5.00},
     "gemini-2.5-flash-native-audio": {"in": 3.00, "cached": 0.75, "out": 12.00},
     "gemini-3.1-flash-live": {"in": 3.00, "cached": 0.75, "out": 12.00},
-    # Its audio rates, read from an outside page, not Google's (see UNCONFIRMED); the cached
-    # rate is taken to be a quarter, as for the live models before it.
+    # Its audio rates, Google's page (see UNCONFIRMED); it lists no cached rate, taken to be a
+    # quarter, as for the live models before it.
     "gemini-3.8-live": {"in": 3.00, "cached": 0.75, "out": 12.00},
     # Listening mode's transcriber (`integrations/gemini_stt`), its audio input rates,
     # aistudio.google.com/docs/pricing (paid tier, standard), 8 Dec 2026.
@@ -44,14 +44,15 @@ PRICES: Dict[str, Dict[str, float]] = {
     "text-embedding-3-small": {"in": 0.02, "cached": 0.02, "out": 0.0},
 }
 
-# Prices taken from an outside source, not the provider's own: each must be checked against
-# the first official invoice that bills it (Azure's, Google's), then taken off this list.
 # What a call to a service that is not a model costs, in US dollars a call (or an hour, for
 # `steel_hour`), as its provider publishes it.
 FEES: Dict[str, float] = {
     # Steel's Browser Tools (scrape, screenshot): $5 per 1,000 calls on Launch and Scale,
     # docs.steel.dev/overview/browser-tools/overview, 1 Nov 2026.
     "steel_tool": 0.005,
+    # A web search with its pages' text, up to ten results (we ask for eight): $7 per 1,000,
+    # exa.ai/pricing, 25 Dec 2026.
+    "exa_search": 0.007,
     # A browser session, by the hour: $0.10 on Launch, steel.dev/pricing, 1 Nov 2026.
     "steel_hour": 0.10,
     # The browser's own machine, by the hour: a Basic dyno is $7 a month at most, billed by the
@@ -70,12 +71,13 @@ FEES: Dict[str, float] = {
     "radio_hour": 0.0,
 }
 
+# Prices no bill of ours has shown yet, and where each was read: checked against the first
+# official invoice that bills it (Azure's, Google's), then taken off this list.
 UNCONFIRMED: Dict[str, str] = {
-    "gpt-6-luna": "azurespeed.com/AzureAiModelPricing/Models/openai-gpt-6-luna, 29 Oct 2026",
-    "gpt-6.1-terra": "azurespeed.com/AzureAiModelPricing/Models/openai-gpt-6-1-terra "
-                     "(Global Standard), 21 Dec 2026",
-    "gemini-3.1-flash-tts": "openrouter.ai/google/gemini-3.1-flash-tts-preview/pricing, 23 Dec 2026",
-    "gemini-3.8-live": "productbuilder.net/models/gemini-3-8-live (audio rates), 29 Oct 2026",
+    "gpt-6-luna": "OpenAI's pricing page, the same as azurespeed.com's for Azure, 25 Dec 2026",
+    "gpt-6.1-terra": "OpenAI's pricing page, the same as azurespeed.com's for Azure, 25 Dec 2026",
+    "gemini-3.1-flash-tts": "Google's pricing page, 25 Dec 2026",
+    "gemini-3.8-live": "Google's pricing page (audio rates), 25 Dec 2026",
 }
 
 _unpriced_seen: set = set()

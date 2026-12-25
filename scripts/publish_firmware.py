@@ -2,6 +2,7 @@
 """Sign a firmware build and publish it to the robots.
 
     python3 scripts/publish_firmware.py --canary 8421 [--rollout 0] [--notes "…"]
+        [--news-ar "…" --news-en "…"]   what its owner reads after it installs («شو الجديد»)
 
 Reads the version from main/include/config.h (SANDY_FW_VERSION) and the image
 from firmware/brain-core/build-retail/sandy-brain-s3.bin (the sale build). Signs
@@ -197,6 +198,8 @@ def main() -> int:
     ap.add_argument("--rollout", type=int, default=0)
     ap.add_argument("--canary", default="")
     ap.add_argument("--notes", default="")
+    ap.add_argument("--news-ar", default="", help="what is new, in his words, on the app's card")
+    ap.add_argument("--news-en", default="", help="the same in English (both or neither)")
     ap.add_argument("--rollout-only", metavar="VERSION")
     ap.add_argument("--check", action="store_true",
                     help="run every refusal on build-retail, then stop (no key, no upload)")
@@ -221,6 +224,8 @@ def main() -> int:
         print(f"{IMAGE}: {_version()}, {len(image)} bytes — would be published")
         return 0
 
+    if bool(a.news_ar.strip()) != bool(a.news_en.strip()):
+        sys.exit("--news-ar and --news-en go together: every robot's owner reads one of them")
     base = _env("SANDY_API_BASE").rstrip("/")
     token = _env("SANDY_FIRMWARE_TOKEN")
 
@@ -348,7 +353,8 @@ def _sign_and_upload(a, base: str, token: str, version: str, image: bytes) -> in
     for name, value in (("version", version),
                         ("signature", signature.hex()),
                         ("rollout", str(a.rollout)), ("canary", a.canary),
-                        ("notes", a.notes)):
+                        ("notes", a.notes),
+                        ("news_ar", a.news_ar), ("news_en", a.news_en)):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"'
                      f"\r\n\r\n{value}\r\n".encode())
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; '

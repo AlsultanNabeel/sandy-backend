@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 from app.brain.persona import build_effective_persona
 from app.brain import model, tools_blocks
 from app.brain.ctx import TurnCtx
+from app.features import trace_store
 from app.utils.user_profiles import address_instruction
 from app.brain import lang
 
@@ -30,9 +31,10 @@ def summarize_text(user_id: str, period: str, focus: str = "", *,
                                      result["instruction"]) if p)
     rows = json.dumps({k: result[k] for k in ("period", "from", "to", "rows")},
                       ensure_ascii=False, default=str)
-    reply = model.complete(
-        [{"role": "system", "content": system}, {"role": "user", "content": rows}], [],
-        deadline=deadline)
+    with trace_store.background(user_id, "summary"):
+        reply = model.complete(
+            [{"role": "system", "content": system}, {"role": "user", "content": rows}], [],
+            deadline=deadline)
     if reply is None or not reply.text:
         logger.warning("[brain] summary: no text from the model")
         return {"ok": False, "error": "model_failed"}

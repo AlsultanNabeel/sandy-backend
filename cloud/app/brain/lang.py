@@ -1,11 +1,9 @@
-"""Arabic and English are equal: the language of a turn, and every sentence the server
-says itself in both.
+"""Arabic and English are equal: a turn's language, and every sentence the server says in both.
 
 A message with a real Arabic word (outside a quoted name) is Arabic, else one with Latin
-letters is English; one with no letters at all («2», «👍»), or only a word everyone uses in both («ok»), keeps the
-language the conversation was in. The turn's
-language is a context variable (`using`), set by `loop.run_turn` and read by `say`, so a
-tool, the confirmation and the honesty check answer in it without being passed it.
+letters is English; one with no letters at all («2», «👍»), or only a word everyone uses in both
+(«ok»), keeps the language the conversation was in. The turn's language is a context variable
+(`using`), set by `loop.run_turn` and read by `say`, so every tool answers in it unasked.
 
 Every phrase has both languages and the same slots (`tests/test_brain_language.py`). What
 the model reads (notes, instructions) stays in one language; what the user reads is here.
@@ -17,6 +15,9 @@ import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
+
+from app.brain import lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self
+from app.brain.lang_account import ACCOUNT
 
 AR, EN = "ar", "en"
 
@@ -169,12 +170,11 @@ def clock(hour: int, minute: int) -> str:
 
 
 PHRASES = {
-    "error": {"ar": "حصل خطأ، حاول مرة ثانية.",
-              "en": "Something went wrong, please try again."},
-    "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.",
-                         "en": "I already have your answer on that, and I'm on it."},
-    "gave_up": {"ar": "ما قدرت أكمّل هالطلب، جرّب تحكيه بطريقة تانية.",
-                "en": "I couldn't finish that. Try saying it another way."},
+    **ACCOUNT,
+    **lang_receipts.PHRASES,
+    "error": {"ar": "حصل خطأ، حاول مرة ثانية.", "en": "Something went wrong, please try again."},
+    "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.", "en": "I already have your answer on that, and I'm on it."},
+    "gave_up": {"ar": "ما قدرت أكمّل هالطلب، جرّب تحكيه بطريقة تانية.", "en": "I couldn't finish that. Try saying it another way."},
     # A turn that broke after it wrote: it happened, so it is answered (and kept in the
     # send ledger as done), never run again by a resend.
     "reply_cut": {"ar": "(وقفت هون لأنه الجواب طويل. احكيلي «كمّلي» وبكمّل.)",
@@ -410,18 +410,6 @@ PHRASES = {
     "time_format": {"ar": "الوقت لازم يكون بصيغة ساعة ودقيقة.", "en": "The time must be in hours and minutes."},
     "note_empty": {"ar": "اكتب ملاحظتك أول.", "en": "Write your note first."},
     "not_saved": {"ar": "ما وصلت، جرّب كمان شوي.", "en": "That didn't go through, try again in a bit."},
-    "account_partial_reset": {"ar": "ما انمسح كل شي، في جزء ضل. جرّب كمان مرّة وبكمّل من وين وقفت.",
-                              "en": "Not everything was erased, some is left. Try again and I'll carry on from where I stopped."},
-    "account_partial_delete": {"ar": "ما انحذف كل شي، في جزء ضل وحسابك لسا موجود. سجّل دخولك من جديد "
-                                     "وجرّب الحذف كمان مرّة، وبكمّل من وين وقفت.",
-                               "en": "Not everything was deleted, some is left and your account still exists. "
-                                     "Sign in again and delete once more, and I'll carry on from where I stopped."},
-    "signup_closed": {"ar": "التسجيل بدعوة هلق. إذا عندك حساب سجّل دخولك فيه.",
-                      "en": "New accounts are by invitation for now. If you have one, sign in to it."},
-    "sign_in_busy": {"ar": "في ضغط على الدخول هاللحظة. جرّب بعد شوي.",
-                     "en": "Sign-in is busy right now. Try again in a moment."},
-    "account_unavailable": {"ar": "ما قدرت أحذف الحساب هلق، وما انمسح ولا شي. جرّب كمان شوي.",
-                            "en": "I couldn't delete the account right now, and nothing was erased. Try again in a bit."},
     "summary_empty": {"ar": "ما في إشي مسجّل بهالفترة.", "en": "There's nothing logged in that period."},
     "sealed_message": {"ar": "(رسالة مختومة لحد موعدها)", "en": "(sealed until its time)"},
     "new_chat": {"ar": "محادثة جديدة", "en": "New chat"},
@@ -1421,8 +1409,7 @@ PHRASES.update({
                    "en": "I couldn't finish «{title}». I can try again if you like."},
     "blocks_invalid_body": {"ar": "الطلب مش مفهوم.",
                 "en": "I couldn't read that request."},
-    "blocks_text_required": {"ar": "اكتب النص أول.",
-                "en": "Write the text first."},
+    "blocks_text_required": {"ar": "اكتب النص أول.", "en": "Write the text first."},
     "blocks_text_too_long": {"ar": "النص طويل كثير.",
                 "en": "That text is too long."},
     "blocks_data_too_big": {"ar": "المعلومات الإضافية كبيرة كثير.",
@@ -1452,8 +1439,7 @@ PHRASES.update({
                 "en": "This phone isn't registered for notifications."},
     "blocks_invalid_period": {"ar": "الفترة مش معروفة.",
                 "en": "I don't know that period."},
-    "blocks_not_found": {"ar": "ما لقيته.",
-                "en": "I couldn't find it."},
+    "blocks_not_found": {"ar": "ما لقيته.", "en": "I couldn't find it."},
     "blocks_not_saved": {"ar": "ما قدرت أحفظ، جرّب كمان شوي.",
                 "en": "I couldn't save it. Try again in a bit."},
     "blocks_invalid_id": {"ar": "رقم التعريف مش صحيح.",
@@ -1574,28 +1560,15 @@ PHRASES.update({
     "step_board_restore": {"ar": "برجّع الصفحة لقبل", "en": "Restoring the page"},
     "step_other": {"ar": "عم اشتغل…", "en": "Working on it…"},
     "step_and": {"ar": "{a} و{b}", "en": "{a} and {b}"},
-    # The hub (`features/hub.py`, `api/hub_api.py`).
-    "hub_question_gone": {"ar": "هالسؤال خلص وقته، اسألني من جديد.", "en": "That question timed out. Just ask me again."},
-    "hub_result": {"ar": "نتيجة «{title}»", "en": "From «{title}»"},
-    "hub_job_done": {"ar": "خلصت «{title}»", "en": "Finished «{title}»"},
-    "hub_job_failed": {"ar": "ما خلصت «{title}»", "en": "Didn't finish «{title}»"},
-    "hub_skill_draft": {"ar": "مسودة مهارة «{name}»", "en": "Draft skill «{name}»"},
-    "hub_fill_held": {"ar": "نموذج على {site} ناطر موافقتك", "en": "A form on {site} waits for your yes"},
-    "hub_fill_needs": {"ar": "نموذج على {site} ناقصه معلومات", "en": "A form on {site} needs a few details"},
-    "hub_fill_handed": {"ar": "نموذج على {site} بين إيديك", "en": "A form on {site} is in your hands"},
-    "hub_question": {"ar": "سؤال ناطر جوابك", "en": "A question waiting for your answer"},
-    "hub_suggestion": {"ar": "اقتراح", "en": "A suggestion"},
-    # His answer from the hub, kept in the conversation as his line.
-    "hub_said_yes": {"ar": "اه", "en": "Yes"},
-    "hub_said_no": {"ar": "لا", "en": "No"},
 })
+PHRASES.update(lang_hub.PHRASES)
 
 
 # Phase six (`ARCHITECTURE_MAP.md` §2.4f): the radio. Every sentence the code says of it is here.
 PHRASES.update({
     "tool_said_radio_play": {"ar": "تشغيل الراديو", "en": "playing the radio"},
     "tool_said_robot_update": {"ar": "تحديث الروبوت", "en": "your robot's update"},
-    "tool_said_robot_events": {"ar": "سجل الروبوت", "en": "your robot's history"},
+    **lang_self.PHRASES, "tool_said_robot_events": {"ar": "سجل الروبوت", "en": "your robot's history"},
     "tool_said_notifications": {"ar": "إعدادات الإشعارات", "en": "your notification settings"},
     "tool_said_ir_remote": {"ar": "أزرار الريموت", "en": "your remote's buttons"},
     "tool_said_photo_change": {"ar": "تعديل صورة", "en": "changing a photo"},
@@ -1767,11 +1740,10 @@ PHRASES.update({
 
 # The parts under a chat reply (`parts.py`, the `chat_parts` switch).
 PHRASES.update({
-    "part_spending_title": {"ar": "المصاريف حسب الصنف", "en": "Spending by category"},
+    **lang_connections.PHRASES, "part_spending_title": {"ar": "المصاريف حسب الصنف", "en": "Spending by category"},
     "part_table_title": {"ar": "{table} حسب {by}", "en": "{table} by {by}"},
-    "part_budget_near": {"ar": "صرفت {spent} من ميزانية الشهر ({limit}).",
-                         "en": "You've spent {spent} of this month's budget ({limit})."},
+    "part_budget_near": {"ar": "صرفت {spent} من ميزانية الشهر ({limit}).", "en": "You've spent {spent} of this month's budget ({limit})."},
     "part_budget_over": {"ar": "تعدّيت ميزانية الشهر: صرفت {spent} من {limit}.",
                          "en": "You're past this month's budget: {spent} of {limit}."},
     "part_yes": {"ar": "اه", "en": "Yes"}, "part_no": {"ar": "لا", "en": "No"}, "part_undo": {"ar": "تراجع", "en": "Undo"},
-})
+    **lang_allowance.PHRASES})

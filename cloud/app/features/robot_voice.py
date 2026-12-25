@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
 
-from app.features import radio_stream
+from app.features import allowance, radio_stream
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ _CACHE_S = 3.0
 
 # Why a reply stayed on the phone: `off` (his switch), `none` (no robot), `old` (no radio
 # socket in its firmware), `offline`, `on_call` (the robot holds a call of its own),
-# `minutes` (the day's voice minutes are spent).
+# `minutes` (the day's voice minutes are spent), `allowance` (the month's allowance is).
 OFF, NONE, OLD, OFFLINE, ON_CALL, MINUTES = "off", "none", "old", "offline", "on_call", "minutes"
 
 
@@ -429,6 +429,8 @@ def reply(user_id: str, text: str) -> Optional[Dict[str, Any]]:
         return {"spoken": False, "why": why}
     if voice_seconds_left(user_id) <= 0:
         return {"spoken": False, "why": MINUTES}
+    if allowance.over(user_id):
+        return {"spoken": False, "why": allowance.CODE}
     submit_background(say, user_id, node_id, text, _label="robot_voice")
     return {"spoken": True}
 

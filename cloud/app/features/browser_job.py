@@ -60,6 +60,7 @@ from pymongo.errors import PyMongoError
 
 from app import config
 from app.db import get_db
+from app.features import allowance
 from app.features.browser_agent import NUDGES, STEP_S, _agent
 from app.features.browser_ask import _breach, _first, _hold
 from app.features.browser_fast import _fast
@@ -181,6 +182,8 @@ def start(args: Dict[str, Any], *, user_id: str, thread_id: str, language: str,
     url = web_page.check_url(str(args.get("url") or ""), session=True)
     if not _proven():
         raise Busy("unproven")
+    if allowance.over(user_id):
+        raise Busy(allowance.CODE)
     if not web_page.take_call(user_id):
         raise Busy("daily_cap")
     coll = _coll()

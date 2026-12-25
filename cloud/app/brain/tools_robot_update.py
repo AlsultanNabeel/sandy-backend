@@ -4,7 +4,8 @@ app's «Check for updates» and «Update now» buttons could (`features/ota_chec
 
 The ask is the app's own (`ota_check.check_now`): only his own robot, one ask of each kind a
 minute, nothing sent to a robot that is offline, and an empty or ``force`` payload, so nothing
-she says reaches the board. The board installs only a release the update server offers it.
+she says reaches the board. The board installs only a release the update server offers it. Its status also says when a waiting update goes in by
+itself (`ota_night`) and what the last one brought, until he has seen it (`robot_news`).
 She asks first only by saying that it restarts: on the robot's own call the call drops then.
 Behind the same ``ota_button`` switch as the buttons.
 """
@@ -14,13 +15,14 @@ from typing import Any, Dict, List, Optional
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
-from app.features import ota_check
+from app.features import ota_check, ota_night, robot_news
+from app.utils import flags
 
 ACTIONS = ("status", "update")
 
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "robot_update",
-     "description": ("تحديث برنامج الروبوت، نفس زرّي التطبيق: status «شو نسخة الروبوت؟»، «في تحديث؟»؛ update "
+     "description": ("تحديث برنامج الروبوت، نفس زرّي التطبيق: status «شو نسخة الروبوت؟»، «في تحديث؟»، «شو الجديد فيك؟»؛ update "
                      "«حدّثي الروبوت». الروبوت بيرجع يشتغل بعد التحديث، فلو هو عالمكالمة معه قوليله إنها "
                      "رح تنقطع قبل ما تبعتي. weak_signal بس لو طلب يحدّث حتى لو الإشارة ضعيفة. Read his "
                      "robot's firmware and whether an update waits, or ask the robot to update now."),
@@ -33,7 +35,6 @@ SCHEMAS: List[Dict[str, Any]] = [
 
 
 def offered(user_id: str) -> bool:
-    from app.utils import flags
     return flags.on(ota_check.FLAG, user_id)
 
 
@@ -62,8 +63,15 @@ def robot_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     version = str(node.get("firmware_version") or "")
     waiting = _waiting(node)
     if action == "status":
-        return {"ok": True, "version": version, "online": bool(node.get("online")),
-                "update_waiting": waiting}
+        out = {"ok": True, "version": version, "online": bool(node.get("online")),
+               "update_waiting": waiting}
+        if waiting and flags.on(ota_night.SWITCH, ctx.user_id):
+            out["installs_by_itself"] = (f"{ota_night.FROM_HOUR}:00-{ota_night.TO_HOUR}:00 "
+                                         "his time, when he is not using it")
+        news = robot_news.current()
+        if news:
+            out["just_updated"] = {"version": news["version"], "whats_new": news["text"]}
+        return out
     if not waiting:
         return {"ok": True, "sent": False, "up_to_date": True, "version": version}
     r = ota_check.check_now(node["node_id"], ctx.user_id, force=args.get("weak_signal") is True)

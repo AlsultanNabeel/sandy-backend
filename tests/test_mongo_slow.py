@@ -33,7 +33,9 @@ def silent():
                 size, asked, _to, op = struct.unpack("<iiii", head)
                 body = conn.recv(size - 16, socket.MSG_WAITALL)
                 command = decode(body[5:]) if op == 2013 else {"hello": 1}
-                if "hello" not in command and "ismaster" not in command and "isMaster" not in command:
+                # `endSessions` is the client's goodbye, sent with no time limit: unanswered, `close()`
+                # waited for ever whenever a session had been given back.
+                if not {"hello", "ismaster", "isMaster", "endSessions"} & set(command):
                     continue                                # asked, and never answered
                 doc = encode(hello)
                 if op == 2013:

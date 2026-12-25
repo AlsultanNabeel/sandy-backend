@@ -29,6 +29,7 @@ from pymongo.errors import PyMongoError
 
 from app import config
 from app.db import get_db
+from app.features import allowance
 from app.utils import flags
 from app.utils.tenant_db import scoped
 
@@ -224,6 +225,8 @@ def start(request: str, title: str, *, user_id: str, thread_id: str, source: str
     coll = _coll()
     if coll is None or get_db() is None:
         raise RuntimeError("no tenant")
+    if allowance.over(user_id):
+        raise Busy(allowance.CODE)
     now = _now()
     key = match_key(request)[:200]
     same = _same(key, now)

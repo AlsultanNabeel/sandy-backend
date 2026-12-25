@@ -188,10 +188,10 @@ def test_an_ask_that_never_left_gives_the_minute_back(robots, monkeypatch):
 def test_without_mongo_the_minute_still_holds_in_this_process(monkeypatch):
     monkeypatch.setattr(ota_check, "get_db", lambda: None)
     monkeypatch.setattr(ota_check, "_memory", {})
-    assert ota_check._take_slot("8421") is True
-    assert ota_check._take_slot("8421") is False
+    assert ota_check.take_slot("8421") is True
+    assert ota_check.take_slot("8421") is False
     ota_check._give_back("8421")
-    assert ota_check._take_slot("8421") is True
+    assert ota_check.take_slot("8421") is True
 
 
 # ── «Update now»: install even on a weak signal ─────────────────────────────
