@@ -45,6 +45,7 @@ _PLUMBING = "the app's own plumbing, not an action of his"
 _OWNER = "the owner's operations tools, not a user's action"
 _BOARD = "called by the robot itself, not by him"
 _DRIVER = "called by the browser's own machine, not by him"
+_SERVICE = "called on the way back from an outside service's sign-in, not by him"
 _MAIL = "a page a mail link opens; talk does the same through the tool named in its line"
 _SIGN_IN = "signing in or up happens on the phone before there is anyone to talk to"
 _CHAT = "the chat itself: what he types is the request"
@@ -230,6 +231,12 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/browser/sites/<site>/session": a("a sign-in made in the phone's browser, with his password"),
     "DELETE /api/browser/sites/<site>/session": t("browser_logins"),
     "DELETE /api/browser/sites/<site>/hosts/<host>": t("browser_logins"),
+    "GET /api/connections": t("services"),
+    "POST /api/connections/start": a("he signs in to the service with his own hands; `services` leads him there"),
+    "POST /api/connections/finish": a("the end of that sign-in, handed over by the phone"),
+    "DELETE /api/connections/<key>": t("services"),
+    "GET /api/connections/callback": a(_SERVICE),
+    "GET /api/connections/client.json": a(_SERVICE),
     # ── his home: devices, scenes, the robot ─────────────────────────────────────
     "GET /api/devices": t("device_state"),
     "POST /api/devices": a("a new device is wired and chosen in a form; a part the robot declares "

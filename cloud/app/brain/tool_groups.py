@@ -73,6 +73,11 @@ GROUPS: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = {
         "http", "www", "رابط", "الرابط", "لينك", "موقع", "الموقع", "احجز", "حجز", "الحجز", "اطلب",
         "عبي", "عبّي", "استمار", "فندق", "جوميا", "بوكينج", "دخول", "link", "site", "book",
         "order", "fill", "form", "hotel", "jumia", "login", "sign in")),
+    "services": ("خدماته الخارجية الموصولة (جيت هاب، تقويم جوجل، وغيرها): قراءة منها وعمل إشي فيها، ربط وفصل", (
+        "services", "service_read", "service_act"), (
+        "خدم", "الخدم", "اربط", "ربط", "موصول", "افصل", "جيت", "كيت هاب", "جوجل", "قوقل", "غوغل", "تقويم", "التقويم",
+        "كالندر", "كلندر", "ريبو", "مستودع", "service", "connect", "disconnect", "github", "google", "calendar",
+        "repo", "issue", "pull request", "commit")),
     "skills": ("دفتر طرقها: كتابة طريقة وتعديلها وحذفها ورجوعها", (
         "skill_write", "skill_update", "skill_delete", "skill_rollback"), (
         "دفتر", "الدفتر", "طريق", "خطوات", "notebook", "skill", "steps")),

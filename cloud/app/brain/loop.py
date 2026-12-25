@@ -47,7 +47,7 @@ SIDE_BY_SIDE = frozenset({"web_search", "weather", "recall", "summarize", "devic
 # it stays on top of the answer instead of being wiped when the second call starts, so his
 # first words come before the tool and the second call, not after. Never before a change: a
 # line said ahead of an add or a delete would be a promise the tool may not keep.
-LOOKUP_TOOLS = SIDE_BY_SIDE | {"page_read", "person_recall"}
+LOOKUP_TOOLS = SIDE_BY_SIDE | {"page_read", "person_recall", "service_read"}
 
 
 def _for_model(result: Dict[str, Any]) -> str:
@@ -316,16 +316,16 @@ def _resolve_pending(pending: Dict[str, Any], message: str,
     else:
         result = confirm.run_held(pending, ctx)
         opened = result.get("opened")
-        text = result.get("reply") or ("" if opened else lang.say("done") if result.get("ok")
+        text = result.get("reply") or ("" if opened or result.get("again") else lang.say("done") if result.get("ok")
                                        else lang.say("gave_up"))
-        outcome = {"text": text, "pending": None, "tools": used}
+        outcome = {"text": text, "pending": result.get("again"), "tools": used, "done": text}
         settled = f"قال اه على «{summary}»" + (f"، والنتيجة: {text}" if text else "")
         if opened:
             # A skill opened on his yes: its steps go back to the model, and the turn goes on.
             outcome["rest"] = _opened_note(opened) + ("\n\n" + _rest_note(settled) if rest else "")
             return outcome
         request = str(pending.get("request") or "")
-        if quick_answer.more_asked(request) and not rest and not any(t in _ENDS_ON_YES for t in used):
+        if quick_answer.more_asked(request) and not (rest or result.get("again")) and not any(t in _ENDS_ON_YES for t in used):
             # The request it was asked in goes on: what waited on this step is done now.
             ctx.artifacts["carried"] = True
             outcome["rest"] = _carry_note(settled, request)

@@ -259,6 +259,7 @@ _PROMPTS = {
     "brain/reply_length.py": {"TITLE", "_COMMAND", "_CHOICE", "_HERSELF", "_HERSELF_SHORT", "_NOW"},
     "brain/stm.py": {"_SUMMARY_PROMPT"},
     "brain/stops.py": {"CUT_NOTE"},
+    "brain/tools_connections.py": {"_RULE"},
     "brain/tools_schedules.py": {"_ASK_TIME"},
     # Not said at all: the words a page's send button may carry, matched in the page.
     "features/browser_page.py": {"_SENDS_JS", "_COMMITS_JS"},
@@ -288,6 +289,7 @@ _PROMPT_FUNCTIONS = {
     "brain/loop.py": {"_resolve_pending", "_rest_note", "_carry_note", "_opened_note", "_user_content"},
     "brain/tools.py": {"_list_enum"},
     "brain/tools_blocks.py": {"budget_note"},
+    "brain/tools_connections.py": {"block"},
     "features/photo_album.py": {"generate_tags"},
     "features/rules_store.py": {"rules_block"},
     "utils/time_awareness.py": {"ago_ar", "last_contact_line", "now_line",

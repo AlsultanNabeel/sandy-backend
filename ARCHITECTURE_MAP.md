@@ -1193,6 +1193,58 @@ threads while it runs. The links are in this process's memory, so one web proces
 Both apps deploy from `main`. Tests: `tests/test_browser_driver.py` (the real program and real sockets),
 `tests/test_browser_driver_chrome.py` (a real Chrome, both ways).
 
+### 2.4h Outside services: one connection for any of them
+
+He connects a service (GitHub, Google Calendar, or any address he types) and she uses it by talk. One
+client of the Model Context Protocol for all, not an integration each. Switch `connections`, off by default.
+
+| File | |
+|---|---|
+| `integrations/mcp_client.py` | the protocol: the version of 2026-07-28 first (each request stands alone), then the one before it (a handshake and a session). Every request https only, to a public address checked before it is opened (`web_page._public`, `http_read.open_at`), no redirect followed, all of one `Client`'s requests inside `CALL_S` |
+| `integrations/mcp_auth.py` | the sign-in (OAuth 2.1): the service's own documents say where, PKCE S256 or nothing, who we are (our id, our public document, or registered on the spot), token, refresh, revoke |
+| `features/connections.py` | whose it is: `CATALOGUE` (the services we know, their pinned addresses, sign-in and tools), `sandy_connections`, `start` / `finish` / `remove`, `tools`, `call` |
+| `brain/tools_connections.py` | `services`, `service_read`, `service_act`, and the prompt's block |
+| `api/connections_api.py` | the app's screen, the way back from a sign-in, our public document |
+
+**What stays true.**
+
+- *A sign-in belongs to who started it.* The service sends the browser to `/api/connections/callback`, which
+  changes nothing: it hands the app the code (`sandy://connections/back`), and `finish` takes it only from his
+  own session, against his own row's hashed state, once, within `START_S`. The answer's `iss` is compared
+  with the door he was sent to before the code is used.
+- *Sealed.* His tokens and the verifier are under a key of that account and that service (HKDF from
+  `SANDY_LTM_KEY`); our own secret at GitHub or Google is never in a row. No server key: nothing connects.
+- *One renewal at a time.* A refresh token changes with each use, so `_tokens` holds a lock, and a refusal is
+  checked against the row first: another process may have just renewed it. A refused one ends as `expired`.
+- *Only a read runs unasked.* Which tools read is written in `CATALOGUE` for a service we know, and a tool in
+  neither list is not offered; for his own service it is the service's `readOnlyHint`, exactly true. All else
+  asks. The question is built by code from the arguments themselves (`_summary`), and his yes replays those
+  same arguments. A read on his own service asks too once the turn holds words from another source.
+- *A service that asks him itself* (Google, before inviting guests) comes back as `input_required`: its words are put
+  to him and the held step comes round again with the answer (`confirm.run_held`'s `again`). The model
+  can never write that answer.
+- *A call is sent once.* A line broken after it left is `unsure`, said so; only a 401, where nothing was
+  done, is tried again, with a new token.
+- *Its words are data.* A result goes with the note a page's does, orders in it are told to him, and links after it
+  are watched as after a page (§2.4b, `_read_now`). Nothing a service wrote is in the prompt: the block names his
+  own services by host, and the fields of the ones we know are our words (`_HINTS`).
+- Erased with a reset and with the account, the sign-ins ended at the services in the background.
+
+**Setting up.** Each is made once by hand; its callback is `<SANDY_PUBLIC_URL>/api/connections/callback`.
+Until its two values are set a service shows as not ready.
+
+| Variable | |
+|---|---|
+| `SANDY_CONNECT_GITHUB_ID`, `SANDY_CONNECT_GITHUB_SECRET` | a GitHub App's client id and secret: expiring user tokens on, no webhook; permissions Issues read and write, Pull requests, Contents and Metadata read |
+| `SANDY_CONNECT_GITHUB_APP` | its name in `github.com/apps/<name>`, for the button where he picks repositories |
+| `SANDY_CONNECT_GOOGLE_ID`, `SANDY_CONNECT_GOOGLE_SECRET` | a Google OAuth client of type web application, marked for use by an AI agent, in a project with the Calendar API and the Calendar MCP API on |
+
+While Google's app is in testing only the listed test users can sign in, for seven days at a time; anyone
+else needs Google's review, which needs a home page and a privacy page on a verified domain.
+
+Tests: `tests/test_connections.py`, `tests/test_services_from_talk.py`, over the pretend internet of
+`tests/outside_services.py`; the app's, `ConnectionsTests`.
+
 ### 2.5 Memory
 
 | Layer | Module | Store |
@@ -1544,6 +1596,10 @@ registration block**, not grepping for blueprints. Every route is on the contrac
 
 Who calls what:
 
+- **Outside services** (`connections_api.py`, 404 without `connections`; §2.4h): `GET /api/connections`, `POST /api/connections/start`
+  (a known key or any address: the page to sign in on, or the service when it asks none), `POST /api/connections/finish`,
+  `DELETE /api/connections/<key>`. No session: `GET /api/connections/callback` (hands the app the code, changes nothing) and
+  `GET /api/connections/client.json` (who we are, public).
 - **The iPhone app**: auth (`/api/auth/apple|google|email/login|email/code|email/confirm`; a new account
   opens only on an address in `SANDY_SIGNUP` or `SANDY_OWNER_EMAILS`, or on any when it is `open`:
   `signup_closed` 403 otherwise, and one that exists always signs in; a try is counted before the
@@ -1933,7 +1989,7 @@ more after `gemini_tts.RETRY_WAIT_S`, both tries inside `gemini_tts.TOTAL_S`, an
 waits for it. Images are Azure FLUX with an Azure OpenAI image
 fallback, taken only when FLUX failed, not when it timed out (`azure_flux.FluxTimedOut`: it may still be
 drawing and billing, and a second sixty seconds is past the worker's limit). Embeddings are Azure (`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`) or OpenAI
-direct. Research is Exa; a page a plain request cannot read is Steel's (§2.4b). Push is APNs over HTTP/2 (`h2`
+direct. Research is Exa; a page a plain request cannot read is Steel's (§2.4b); the services he connects are asked by `mcp_client` (§2.4h). Push is APNs over HTTP/2 (`h2`
 is in `requirements.txt` for exactly this): one more try at once when the line to Apple broke, the
 same `apns-collapse-id` both times so it shows once, and a provider token Apple refused is signed
 again. A one-time row whose push failed for a passing reason (`apns.may_pass`) goes again a minute
@@ -2200,6 +2256,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `voice.py` | the voice session's tools: `declarations()` (+ `confirm`, read from his heard words only), `dispatch()`, the C10 marks |
 | `fast_path.py` | the model-free device command (C8b) |
 | `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
+| `lang_connections.py` | what is said of his outside services, merged into `lang.PHRASES` |
 | `lang.py`, `lang_hub.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`); how long her replies are |
 | `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
@@ -3645,6 +3702,9 @@ so folders are organisation only.
   back when the server refused) and delete at once with «تراجع» (`deleteWithUndo`: the server hears of it when the offer ends; the ask went on 14 Dec 2026); and the email the results go to, with
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
   `/api/notify/email`, through `ScheduledTasksStore`). A list's done ones (folded under «خلصوا N») show each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي» clears them at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «راجع التعديل» asks `/preview` for the question Sandy asks by talk, shown in the sheet under her face, and only «احفظ» on it sends the change with the check the preview brought (a change after it asks again); the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
+- `Features/Connections/`: the Services screen, in Profile for an account with `connections` on (`ConnectionsAccess`) and from
+  `sandy://connections`: each service connected through the system's sign-in window (`webAuthenticationSession`), what it hands
+  back read by `ConnectionReturn` and finished with his session, disconnected after a question, any other added by its address.
 - `Features/Skills/`: the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete at once with «تراجع» (`SkillsStore.remove`, sent when the offer ends), and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
 - `Features/Learning/`: phase five's two screens in Profile (`APIClient+Learning`,
   `L10n+Learning`): **Rules** for an account with `rules` on (`RulesAccess`, `state.showsRules`):
@@ -4169,6 +4229,9 @@ Written today, and what reads it:
   `node_pair_challenges`, `node_sightings`.
 - **The browser**: `sandy_browser_sites` (his level, sealed sign-in, and the backend hosts he allowed or refused per site),
   `sandy_browser_forms` (each page's form map, 30 days) and `sandy_browser_jobs` (his fills, a day), all scoped and erased with the account (§2.4b).
+- **Outside services**: `sandy_connections`, one row a service, unique on `(user_id, key)`: its address, era, status
+  on | expired, its tools as last listed, his sign-in sealed, and a sign-in begun (`pending`, ten minutes); scoped,
+  erased with a reset and with the account (§2.4h).
 - **His skills notebook**: `sandy_skills` (one row a skill: name, `name_key` unique with
   `user_id`, the short description, `status` draft | active | paused, `current` version,
   `successes` and `trial` of a draft, `activated_by` yes | screen | auto, `last_used_at`) and

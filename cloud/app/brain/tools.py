@@ -15,6 +15,7 @@ from app.brain import tools_blocks as B
 from app.brain import tools_boards as BD
 from app.brain import tools_brief as BR
 from app.brain import tools_browser as BW
+from app.brain import tools_connections as CN
 from app.brain import tools_devices as DV
 from app.brain import tools_face as FC
 from app.brain import tools_focus as FO
@@ -256,6 +257,7 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
     **FO.HANDLERS,
     **NO.HANDLERS,
     **IR.HANDLERS,
+    **CN.HANDLERS,
     **DV.HANDLERS,
     **ST.HANDLERS,
     **LY.HANDLERS,
@@ -317,7 +319,7 @@ def _switched(user_id: str) -> List[Dict[str, Any]]:
     """The tools of the switches on for this account: the browser's, the skills', the rules', his
     weekly summary's, his tables', his listening sessions', his pages', his day's brief, his
     background work's, the people he talks about, the radio, his robot's update, her face between
-    tasks."""
+    tasks, his outside services."""
     return ([*BW.SCHEMAS] if user_id and BW.offered(user_id) else []) + (
         [*SK.SKILL_SCHEMAS] if user_id and SK.offered(user_id) else []) + (
         [*L.SCHEMAS] if user_id and L.offered(user_id) else []) + (
@@ -330,7 +332,8 @@ def _switched(user_id: str) -> List[Dict[str, Any]]:
         [*PE.SCHEMAS] if user_id and PE.offered(user_id) else []) + (
         [*RA.SCHEMAS] if user_id and RA.offered(user_id) else []) + (
         [*RU.SCHEMAS] if user_id and RU.offered(user_id) else []) + (
-        [*ID.SCHEMAS] if user_id and ID.offered(user_id) else [])
+        [*ID.SCHEMAS] if user_id and ID.offered(user_id) else []) + (
+        [*CN.SCHEMAS] if user_id and CN.offered(user_id) else [])
 
 
 def declarations(user_id: str = "") -> List[Dict[str, Any]]:

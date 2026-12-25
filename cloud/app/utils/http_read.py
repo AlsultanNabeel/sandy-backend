@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Sequence
+from typing import Callable, Optional, Sequence
 
 import httpx
 import requests
@@ -48,8 +48,8 @@ def call(method: str, url: str, *, within: float, max_bytes: int = MAX_BYTES,
     return resp
 
 
-def open_at(url: str, addresses: Sequence[str], **kwargs) -> requests.Response:
-    """A streamed GET of ``url`` on one of ``addresses``, each tried in turn, its name never looked
+def open_at(url: str, addresses: Sequence[str], *, method: str = "GET", **kwargs) -> requests.Response:
+    """A streamed request (a GET unless said) of ``url`` on one of ``addresses``, each tried in turn, its name never looked
     up here: the caller has looked at them. The Host line and the certificate are the name's as
     ever; no proxy, and a redirect is handed back, not followed. ``kwargs`` go to `requests`."""
     with requests.Session() as session:
@@ -57,7 +57,7 @@ def open_at(url: str, addresses: Sequence[str], **kwargs) -> requests.Response:
         adapter = _At(addresses)
         session.mount("http://", adapter)
         session.mount("https://", adapter)
-        return session.get(url, stream=True, allow_redirects=False, **kwargs)
+        return session.request(method, url, stream=True, allow_redirects=False, **kwargs)
 
 
 class _At(HTTPAdapter):
@@ -101,9 +101,11 @@ class _Dialled:
         raise urllib3.exceptions.NewConnectionError(self, "the site was not reached") from failed
 
 
-def read(resp: requests.Response, until: float, max_bytes: int) -> bytes:
+def read(resp: requests.Response, until: float, max_bytes: int,
+         enough: Optional[Callable[[bytes], bool]] = None) -> bytes:
     """A streamed answer's body, at most ``max_bytes`` of it, read by ``until``
-    (`time.monotonic`); `requests.Timeout` past it."""
+    (`time.monotonic`); `requests.Timeout` past it. ``enough`` is asked after each piece whether
+    what came so far is the whole answer, for a stream its server may leave open."""
     body = bytearray()
     sock = _socket(resp)
     try:
@@ -117,6 +119,8 @@ def read(resp: requests.Response, until: float, max_bytes: int) -> bytes:
             if not chunk:
                 break
             body += chunk
+            if enough is not None and enough(bytes(body)):
+                break
     except (urllib3.exceptions.ReadTimeoutError, TimeoutError) as exc:
         raise requests.Timeout("the answer did not come in time") from exc
     except (urllib3.exceptions.HTTPError, OSError) as exc:
