@@ -58,3 +58,14 @@ def test_a_step_is_never_called_by_its_tag():
         assert browser_view._did({"act": "click", "what": "احجز"}) == lang.say("log_click", what="احجز")
     assert browser_page._label(NS(attributes={}, tag_name="button")) == ""
     assert browser_page._label(NS(attributes={"aria-label": "Search"}, tag_name="button")) == "Search"
+
+
+def test_a_price_in_thousands_is_not_the_bound_of_a_rating():
+    """«8,000 EGP» was read as 8.0, so every hotel at that price was said to be rated exactly 8."""
+    body = "1. A: rated 9.1, 8,000 EGP"
+    assert browser_told.answer(_row(body, goal="hotels rated above 8")) == body
+    with lang.using(lang.EN):
+        at = browser_told.answer(_row("1. B: 1,500 EGP", goal="hotels over 1,500 EGP", lang_="en"))
+        assert at.endswith(lang.say("browse_at_bound", n="1", bound="1,500"))
+    date = "1. C: from 12.5.2027"
+    assert browser_told.answer(_row(date, goal="above 12.5")) == date

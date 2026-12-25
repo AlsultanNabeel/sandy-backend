@@ -151,9 +151,18 @@ _MARKS = re.compile(r"\*\*|__|(?<!\w)\*(?=\S)|(?<=\S)\*(?!\w)")
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
 # «above 8» in his words: an item at exactly 8 is not past it.
 _ABOVE = re.compile(r"(?:above|over|more than|greater than|higher than|أكثر من|اكثر من|أكتر من|اكتر من|فوق|أعلى من|اعلى من)"
-                    r"\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE)
-_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+                    r"\s*(\d+(?:[.,]\d+)*)", re.IGNORECASE)
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+# «8,000», «1,299.50»: a comma before three digits parts the thousands, any other is a decimal's.
+_THOUSANDS = re.compile(r",(?=\d{3}(?!\d))")
 _ITEM_NO = re.compile(r"^\s*\d+[.)]\s+")
+
+
+def _value(said: str) -> Optional[float]:
+    try:
+        return float(_THOUSANDS.sub("", said).replace(",", "."))
+    except ValueError:            # a date, a version: «12.5.2027»
+        return None
 
 
 def answer(row: Dict[str, Any]) -> str:
@@ -164,9 +173,11 @@ def answer(row: Dict[str, Any]) -> str:
     bound = _ABOVE.search(str(row.get("goal") or "").translate(_DIGITS))
     if not bound:
         return body
-    limit = float(bound.group(1).replace(",", "."))
+    limit = _value(bound.group(1))
+    if limit is None:
+        return body
     at = [line for line in body.splitlines()
-          if any(float(n.replace(",", ".")) == limit for n in _NUMBER.findall(_ITEM_NO.sub("", line.translate(_DIGITS))))]
+          if any(_value(n) == limit for n in _NUMBER.findall(_ITEM_NO.sub("", line.translate(_DIGITS))))]
     if not at:
         return body
     return body + "\n" + lang.say("browse_at_bound", n=lang.number(len(at)), bound=lang.number(bound.group(1)))
