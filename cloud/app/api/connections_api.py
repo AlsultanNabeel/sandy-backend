@@ -1,11 +1,14 @@
 """The app's Services screen, behind the `connections` switch (404 without it, like no such screen).
 
-  GET    /api/connections            {services: [{key, name, status, own, manage?}]}: the ones we know
-                                     (status on | expired | off | not_ready), then his own
-  POST   /api/connections/start      {service}: a key we know, or any service's address → {url}, the
+  GET    /api/connections            {services: [{key, name, status, own, manage?}]}, the ones he connected
+                                     (status on | expired); {groups: [{key, name, services: [{key, name,
+                                     line, words, status}]}]}, the list he picks from (off | not_ready);
+                                     {offered: [key]}, the ones she offered on a call
+  POST   /api/connections/start      {service}: a key of the list, or any service's address → {url}, the
                                      page he signs in on, or {service} when it asks no sign-in
   POST   /api/connections/finish     {state, code, iss}: what the app was handed after the sign-in
                                      → {service}
+  POST   /api/connections/dismiss    {service}: his no to one she offered on a call
   DELETE /api/connections/<key>      disconnected, and its sign-in ended there
 
 Two routes have no session of his, for the services themselves:
@@ -52,7 +55,7 @@ def register_connections_api(app):
     @app.route("/api/connections", methods=["GET"])
     @_switched
     def api_connections(claims):
-        return jsonify({"services": C.listed()}), 200
+        return jsonify(C.screen()), 200
 
     @app.route("/api/connections/start", methods=["POST"])
     @_switched
@@ -70,6 +73,15 @@ def register_connections_api(app):
             return jsonify({"service": C.finish(_asked("state"), _asked("code"), _asked("iss"), lang.current())}), 200
         except McpError as exc:
             return _failed(exc)
+
+    @app.route("/api/connections/dismiss", methods=["POST"])
+    @_switched
+    def api_connection_dismiss(claims):
+        try:
+            C.dismiss(_asked("service"))
+        except McpError as exc:
+            return _failed(exc)
+        return jsonify({"ok": True}), 200
 
     @app.route("/api/connections/<key>", methods=["DELETE"])
     @_switched

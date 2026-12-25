@@ -1032,7 +1032,7 @@ sends `{"step": name, "line": …}` (without the switch only `step`, as before),
 language: what came in (unseen task results with the `tasks` switch, ended background work), what
 is drafted (a skill draft, a fill held or handed over), and what waits for his answer (every live
 held question, `pending.waiting`, with its nonce, `expires_at` and `destructive` when its yes takes
-something away or sends it out; open routine suggestions), `SECTION_MAX` each, and `count`.
+something away or sends it out; open routine suggestions; a service she offered on a call), `SECTION_MAX` each, and `count`.
 `answer(thread, nonce, yes|no)` claims the question once by its nonce (`Gone` → 409
 `question_gone`) and runs it as his answer in that chat (`loop.run_turn(answer=…)`, the same
 `_resolve_pending` as a typed «اه»), saves what is held next, writes his line («اه» / «لا»,
@@ -1194,7 +1194,7 @@ Both apps deploy from `main`. Tests: `tests/test_browser_driver.py` (the real pr
 
 ### 2.4h Outside services: one connection for any of them
 
-He connects a service (GitHub, Google Calendar, Buffer, or any address he types) and she uses it by talk. One
+He connects a service (one of a ready list of forty, or any address he types) and she uses it by talk. One
 client of the Model Context Protocol for all, not an integration each. Switch `connections`, off by default.
 
 | File | |
@@ -1202,6 +1202,7 @@ client of the Model Context Protocol for all, not an integration each. Switch `c
 | `integrations/mcp_client.py` | the protocol: the version of 2026-07-28 first (each request stands alone), then the one before it (a handshake and a session). Every request https only, to a public address checked before it is opened (`web_page._public`, `http_read.open_at`), no redirect followed, all of one `Client`'s requests inside `CALL_S` |
 | `integrations/mcp_auth.py` | the sign-in (OAuth 2.1): the service's own documents say where, PKCE S256 or nothing, who we are (our id, our public document, or registered on the spot), token, refresh, revoke |
 | `features/connections.py` | whose it is: `CATALOGUE` (the services we know, their pinned addresses, sign-in and tools), `sandy_connections`, `start` / `finish` / `remove`, `tools`, `call` |
+| `features/connections_list.json`, `connections_list.py` | the list he picks from, as data: group, address, name, what she can do with it, the words that find it (`find`), and fewer `scopes` than the service offers where it offers too much |
 | `brain/tools_connections.py` | `services`, `service_read`, `service_act`, and the prompt's block |
 | `api/connections_api.py` | the app's screen, the way back from a sign-in, our public document |
 
@@ -1227,23 +1228,32 @@ client of the Model Context Protocol for all, not an integration each. Switch `c
 - *Its words are data.* A result goes with the note a page's does, orders in it are told to him, and links after it
   are watched as after a page (§2.4b, `_read_now`). Nothing a service wrote is in the prompt: the block names his
   own services by host, and the fields of the ones we know are our words (`_HINTS`).
+- *The list is ours.* A service enters `connections_list.json` only after its own client registration and sign-in page
+  answered an app it had not met; one that takes only apps it approved stays out. Nothing a service says of
+  itself is in it, and adding one is a line, no code. The list is never in the prompt: `services` with `find`
+  searches it when a request may need one.
+- *She offers a service once.* `services` with `offer` puts a connect button under her reply (`ctx.artifacts["connect"]`,
+  §2.9); on a call she says it, and it waits in the app (`left`: the Services screen and the hub). The row keeps
+  `offered_at` through his no, connecting and disconnecting (`remove` leaves that alone), so she never offers it twice.
+  Connecting is always his own sign-in, never hers.
 - *Any service by its address.* One that gives ids on the spot needs nothing set up on this server. A lasting sign-in
   (`offline_access`) is asked for when its door offers one. A tool with very many fields is kept lighter (`_shape`),
   and read one at a time (`services` with `tool`). An id in the question is followed by the name the service gave
   it in this turn (`_names`), so he knows which page or list he says yes to.
-- *Facebook and Instagram* are posted to through Buffer, a known service with no app of ours (`setting` empty): it
-  gives an id on the spot, and only the scopes and tools in `CATALOGUE` are used. The page or post an id stands for
+- *Facebook and Instagram* are posted to through Buffer, as an app of ours there: it registers by itself only the
+  apps it knows. Only the scopes and tools in `CATALOGUE` are used. The page or post an id stands for
   is asked of it before the question (`Service.named`), and an id it does not name is refused.
 - Erased with a reset and with the account, the sign-ins ended at the services in the background.
 
 **Setting up.** Each is made once by hand; its callback is `<SANDY_PUBLIC_URL>/api/connections/callback`.
-Until its two values are set a service shows as not ready. Buffer needs none.
+Until its two values are set a service shows as not ready. The rest of the list needs none.
 
 | Variable | |
 |---|---|
 | `SANDY_CONNECT_GITHUB_ID`, `SANDY_CONNECT_GITHUB_SECRET` | a GitHub App's client id and secret: expiring user tokens on, no webhook; permissions Issues read and write, Pull requests, Contents and Metadata read |
 | `SANDY_CONNECT_GITHUB_APP` | its name in `github.com/apps/<name>`, for the button where he picks repositories |
 | `SANDY_CONNECT_GOOGLE_ID`, `SANDY_CONNECT_GOOGLE_SECRET` | a Google OAuth client of type web application, marked for use by an AI agent, in a project with the Calendar API and the Calendar MCP API on |
+| `SANDY_CONNECT_BUFFER_ID`, `SANDY_CONNECT_BUFFER_SECRET` | a private app client of Buffer (its Settings, API, App Clients), with the account, posts and assets permissions |
 
 While Google's app is in testing only the listed test users can sign in, for seven days at a time; anyone
 else needs Google's review, which needs a home page and a privacy page on a verified domain.
@@ -1601,8 +1611,10 @@ registration block**, not grepping for blueprints. Every route is on the contrac
 
 Who calls what:
 
-- **Outside services** (`connections_api.py`, 404 without `connections`; §2.4h): `GET /api/connections`, `POST /api/connections/start`
-  (a known key or any address: the page to sign in on, or the service when it asks none), `POST /api/connections/finish`,
+- **Outside services** (`connections_api.py`, 404 without `connections`; §2.4h): `GET /api/connections` (his, the ones offered, and the list by
+  groups), `POST /api/connections/start`
+  (a key of the list or any address: the page to sign in on, or the service when it asks none), `POST /api/connections/finish`,
+  `POST /api/connections/dismiss` (his no to one offered on a call),
   `DELETE /api/connections/<key>`. No session: `GET /api/connections/callback` (hands the app the code, changes nothing) and
   `GET /api/connections/client.json` (who we are, public).
 - **The iPhone app**: auth (`/api/auth/apple|google|email/login|email/register`; a new account
@@ -1750,7 +1762,8 @@ a fetch: `chart` from a `recall`/`summarize` `spending.by_category` or a grouped
 `callout` (warn) from the month's spending past 80% of his limit (`remember` keeps the numbers in
 `ctx.artifacts["budget"]`), `link` for each https link in the final reply (title only from its own
 Markdown, site its host), `action` only `undo` (mirrors `undo`, `POST /api/undo`) and `send` (a held
-yes/no question's «اه»/«لا», sent as his message and read by `confirm.read`; none for a pick).
+yes/no question's «اه»/«لا», sent as his message and read by `confirm.read`; none for a pick), and
+`connect` (`{service, label, text}`: a service she offered; the app signs him in, then sends `text`).
 Shapes: `{type: callout, tone: info|warn|done, text}`, `{type: chart, kind: bar|line, title,
 unit?, points: [{label, value}]}` (2 to 12 points), `{type: link, url, title?, site?}`,
 `{type: action, do: undo, label, turn}` / `{type: action, do: send, label, text}`, and since 14 Dec
@@ -3657,7 +3670,7 @@ so folders are organisation only.
   the confirmation link asked from it; a change made anywhere else shows at once (`TasksFollow`: after a chat turn or a call, `sandyBlocksChanged`; the `{"sync": "tasks"}` push, `sandyTasksChanged`; back in the front; and every twenty seconds while it is open, since pushes wait on the paid account) (`APIClient+Tasks`, `/api/scheduled-tasks`,
   `/api/notify/email`, through `ScheduledTasksStore`). A list's done ones (folded under «خلصوا N») show each item with when it was done (`ListItem.doneAt`, «تمّت …») and «فضّي» clears them at once, put back when refused (`ItemsStore.hideDone`, `/api/items/hide-done`); the server shows only this week's done. Tasks are made by talk and changed by talk or here, the same changes: `TaskEditSheet` (what it does, how often it checks, how it tells: right away, a daily summary at an hour, at most every N hours), only what differs sent (`TaskEditSheet.change`), «راجع التعديل» asks `/preview` for the question Sandy asks by talk, shown in the sheet under her face, and only «احفظ» on it sends the change with the check the preview brought (a change after it asks again); the task's way of telling shows on it (`TaskFormat.how`), and how often is said as the chat says it, «كل ساعتين», «Every two hours» (`TaskFormat.every`, `span`: one, two, three to ten, eleven on; English spells two to ten).
 - `Features/Connections/`: the Services screen, in Profile for an account with `connections` on (`ConnectionsAccess`) and from
-  `sandy://connections`: each service connected through the system's sign-in window (`webAuthenticationSession`), what it hands
+  `sandy://connections`: what she offered, his own, then the list by groups with a search, each service connected through the system's sign-in window (`webAuthenticationSession`), what it hands
   back read by `ConnectionReturn` and finished with his session, disconnected after a question, any other added by its address.
 - `Features/Skills/`: the Skills screen, in Profile for an account with `skills` in `/api/features`' `on` (`SkillsAccess`): each skill with its state, version, successes and how many steps she won't do on her own here; one opened whole (its steps with their tool in people's words, a blocked step marked), activate (a draft, his button is his yes), pause, resume, delete at once with «تراجع» (`SkillsStore.remove`, sent when the offer ends), and its versions, each read only, with «go back to this version» after a dialog (a new version copied from it); the permission for a draft to turn on by itself is a toggle here and only here. The words are changed by talk (an on-screen editor is later). A change made elsewhere shows on `sandyBlocksChanged`, on the `{"sync": "skills"}` push (`sandySkillsChanged`) and back in the front (`SkillsFollow`) (`APIClient+Skills`, `/api/skills`, through `SkillsStore`). The developer screen's turn shows the skills it worked by (`TraceSkill`).
 - `Features/Learning/`: phase five's two screens in Profile (`APIClient+Learning`,
@@ -3793,7 +3806,7 @@ so folders are organisation only.
   laid out left to right with the columns turned round in Arabic, VoiceOver row by row, sources as
   chips that open; 2 to 4 items, every row one value per item, else the part is dropped; the reply's
   Markdown table is hidden while the card draws it, `[ChatPart].shownText`), and the buttons, 44 pt high. An undo button replaces the «تراجع» bar for that reply
-  (`ChatReply.undoForBar`); a send button sends its words as his message (`ChatStore.act`); a
+  (`ChatReply.undoForBar`); a send button sends its words as his message (`ChatStore.act`), a connect button signs him in at the service, then sends its line (`ChatStore+Connect`); a
   button goes once pressed (a refused undo comes back; one that worked leaves a short line under the
   reply, `ChatMessage.undoneLine`: the server's `said` from `POST /api/undo`, else «رجّعته»). `ChatMessage.parts` is kept in the history
   and the phone's copy without the buttons. `SandyAppTests/ChatPartsTests.swift`.

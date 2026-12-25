@@ -111,6 +111,23 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(store.count, 1)
     }
 
+    /// A service she offered on a call opens its screen; his no goes to the server and it leaves.
+    func testAnOfferedServiceOpensItsScreenOrIsRefused() async {
+        StubNetwork.install(json: """
+        {"results": [], "drafts": [], "count": 1, "waiting": [
+          {"kind": "connect", "id": "notion", "title": "نوشن", "line": "أدوّر بصفحاتك",
+           "at": "2026-12-09T08:00:00+00:00", "actions": ["open", "refuse"]}]}
+        """)
+        let api = TestClient.make()
+        let store = HubStore()
+        await store.load(api: api)
+        XCTAssertTrue(HubItemStyle.opens(store.page.waiting[0]))
+        StubNetwork.install(json: #"{"ok": true}"#)
+        await store.act(store.page.waiting[0], action: "refuse", api: api)
+        XCTAssertEqual(paths(), ["POST /api/connections/dismiss"])
+        XCTAssertTrue(store.isEmpty)
+    }
+
     func testAHeldQuestionShowsTheTimeItHasLeft() async throws {
         StubNetwork.install(json: page)
         let store = HubStore()

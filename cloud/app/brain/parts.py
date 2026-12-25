@@ -19,7 +19,9 @@ model call or a fetch:
   that does not fit the shape gives no compare part. Its sources are not links again.
 - action: only what the app can already do. «تراجع» mirrors `undo` (`POST /api/undo`), and a
   held yes/no question gets two buttons that send «اه» / «لا» as his message, read by the
-  same `confirm.read` as typed words. A pick of rows gets none: the question lists them.
+  same `confirm.read` as typed words. A pick of rows gets none: the question lists them. A
+  service she offered (`tools_connections._card`) gets one that connects it, by its own sign-in, and
+  sends his line to go on after.
 
 Every part goes through `clean` last: a strict shape per type, unknown keys dropped, every
 string and count capped, a bad part dropped whole. With the switch off or no part, the key
@@ -59,8 +61,9 @@ MAX_SOURCES = 6
 
 TONES = ("info", "warn", "done")
 CHART_KINDS = ("bar", "line")
-DOS = ("undo", "send")
+DOS = ("undo", "send", "connect")
 _TURN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_SERVICE = re.compile(r"^[a-z0-9_]{2,40}$")
 # A Markdown link first, so its words are its title; then a bare https link.
 _MD_LINK = re.compile(r"\[([^\]\n]{1,200})\]\((https://[^\s)]+)\)")
 _BARE = re.compile(r"https://[^\s<>()\[\]«»\"']+")
@@ -89,6 +92,7 @@ def build(ctx: TurnCtx, text: str, *, pending: Optional[Dict[str, Any]] = None,
     raw += _callouts(ctx)
     raw += _charts(ctx.results)
     raw += _with_compare(text, ctx.message)
+    raw += _connect(ctx) if not pending else []
     raw += _actions(pending, undo)
     return clean(raw)
 
@@ -271,6 +275,17 @@ def _compare_from(text: str, asked: str) -> Optional[Dict[str, Any]]:
     return out
 
 
+def _connect(ctx: TurnCtx) -> List[Dict[str, Any]]:
+    """The button of the service this turn offered, and his no."""
+    offered = ctx.artifacts.get("connect")
+    if not isinstance(offered, dict):
+        return []
+    said = lang.say("connect_button_no")
+    return [{"type": "action", "do": "connect", "label": lang.say("connect_button", service=offered["name"]),
+             "service": offered["key"], "text": lang.say("connect_go_on", service=offered["name"])},
+            {"type": "action", "do": "send", "label": said, "text": said}]
+
+
 def _actions(pending: Optional[Dict[str, Any]], undo: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     if isinstance(pending, dict) and pending.get("action") != confirm.CHOOSE:
@@ -388,6 +403,11 @@ def _action(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if not isinstance(turn, str) or not _TURN.match(turn):
             return None
         return {"type": "action", "do": "undo", "label": label, "turn": turn}
+    if p["do"] == "connect":
+        service, said = p.get("service"), _text(p.get("text"), LABEL_MAX * 2)
+        if not isinstance(service, str) or not _SERVICE.match(service) or not said:
+            return None
+        return {"type": "action", "do": "connect", "label": label, "service": service, "text": said}
     # A send is his yes or no and nothing else: the words the confirm reader takes as one.
     said = _text(p.get("text"), SEND_MAX)
     if not said or confirm.answer(said) not in ("yes", "no"):

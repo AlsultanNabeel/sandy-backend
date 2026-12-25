@@ -98,7 +98,7 @@ SANDY_PUBLIC_URL = os.getenv("SANDY_PUBLIC_URL", "").strip()
 # by hand there. A service whose two are missing shows as not ready.
 CONNECT_KEYS = {name: (os.getenv(f"SANDY_CONNECT_{name}_ID", "").strip(),
                        os.getenv(f"SANDY_CONNECT_{name}_SECRET", "").strip())
-                for name in ("GITHUB", "GOOGLE")}
+                for name in ("GITHUB", "GOOGLE", "BUFFER")}
 # The GitHub app's name in its address (github.com/apps/<this>): where he picks the repositories.
 CONNECT_GITHUB_APP = os.getenv("SANDY_CONNECT_GITHUB_APP", "").strip()
 # Background work (`features/jobs`): how many run at once in one process, and how many one

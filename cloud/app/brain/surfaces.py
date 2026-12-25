@@ -232,6 +232,7 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/connections": t("services"),
     "POST /api/connections/start": a("he signs in to the service with his own hands; `services` leads him there"),
     "POST /api/connections/finish": a("the end of that sign-in, handed over by the phone"),
+    "POST /api/connections/dismiss": a("his no to a card in the app; in talk a no needs no tool, she offers once"),
     "DELETE /api/connections/<key>": t("services"),
     "GET /api/connections/callback": a(_SERVICE),
     "GET /api/connections/client.json": a(_SERVICE),

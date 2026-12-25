@@ -136,9 +136,10 @@ extension ChatView {
             .id(m.id)
         if m.role == "sandy", !m.parts.isEmpty {
             // Under the words, in line with them (past the avatar).
-            ChatPartsView(parts: m.parts, text: m.text, enabled: !store.replying && !store.stopping) { part in
+            ChatPartsView(parts: m.parts, text: m.text,
+                          enabled: !store.replying && !store.stopping && services.busy == nil) { part in
                 if case .send = part { speech.stopSpeaking() }
-                speak { await store.act(api: state.api, part, on: m.id) }
+                speak { await tapped(part, on: m.id) }
             }
             .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
         }
@@ -158,6 +159,14 @@ extension ChatView {
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
         if m.failed { retryButton(m) }
+    }
+
+    private func tapped(_ part: ChatPart, on id: UUID) async -> String? {
+        guard case .connect = part else { return await store.act(api: state.api, part, on: id) }
+        speech.stopSpeaking()
+        return await store.connect(api: state.api, part, on: id, through: services) { page in
+            try await webSignIn.authenticate(using: page, callbackURLScheme: "sandy")
+        }
     }
 
     /// Under a line that did not go through: written offline, it waits for the internet and goes

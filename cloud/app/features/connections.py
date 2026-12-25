@@ -5,8 +5,9 @@
 
   {key, name, url, era, status, tools, tools_at, auth, pending, connected_at}
 
-`key` is a service of `CATALOGUE` (its address, its sign-in and the tools we take from it are
-written here), or `x…` for one he typed the address of. `auth` is his sign-in, {door, client,
+`key` is a service of the list he picks from (`connections_list`), `CATALOGUE`'s among them (its
+address, its sign-in and the tools we take from it are written here), or `x…` for one he typed the
+address of. `auth` is his sign-in, {door, client,
 tokens}, sealed with a key of its own for that account and that service (HKDF from
 `SANDY_LTM_KEY`), so a row copied to another opens nothing; our own secret at a catalogue service
 is never in it. `pending` is a sign-in he started and has not finished, `START_S` at most, sealed
@@ -15,6 +16,9 @@ the same way. Without the server's key nothing is connected.
 A sign-in is finished only by the account that started it: the service sends his browser back to
 the server, which hands the app the code, and the app gives it with his own session (`finish`):
 a link someone else made can connect nothing to him, nor his service to them.
+
+A service Sandy offered him has a row too, {key, offered_at, left?}, before he connects it and after
+he disconnects it: she offers each once. `left` is one offered on a call, which waits for him in the app.
 
 Which tools only read is ours to say for a catalogue service; for another, a tool is a read only
 when the service marks it so, and everything else asks him first (`brain/tools_connections.py`).
@@ -38,9 +42,9 @@ from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
 
 from app import config
-from app.brain import lang
 from app.brain.when import aware_utc
 from app.db import get_db
+from app.features import connections_list
 from app.integrations import mcp_auth, mcp_client
 from app.integrations.mcp_auth import Door
 from app.integrations.mcp_client import McpError
@@ -55,8 +59,8 @@ SWITCH = "connections"
 COLLECTION = "sandy_connections"
 ON, EXPIRED = "on", "expired"
 READ, WRITE = "read", "write"
-# The services of his own, at most; a started sign-in's life; how old a kept tool list may be.
-MAX_OWN = 10
+# The services he connects beside `CATALOGUE`'s, at most; a started sign-in's life; how old a kept tool list may be.
+MAX_OWN = 20
 START_S = 600
 TOOLS_S = 24 * 3600
 # A tool's own words and shape as kept, at most.
@@ -65,8 +69,7 @@ MAX_SHAPE = 16_000
 
 
 class Service(NamedTuple):
-    """A service we know: `setting` names our app's two values there (`config.CONNECT_KEYS`), or is
-    empty for one that gives us an id on the spot: its sign-in is found as any other's is."""
+    """A service that wants an app of ours: `setting` names its two values (`config.CONNECT_KEYS`)."""
     url: str
     setting: str
     door: Door
@@ -105,12 +108,14 @@ CATALOGUE: Dict[str, Service] = {
         asks=True, links=("google.com",)),
     # A go-between: it posts to the Facebook, Instagram and other pages he linked there.
     "buffer": Service(
-        url="https://mcp.buffer.com/mcp", setting="",
-        door=Door(issuer="", authorize="", trade="",
+        url="https://mcp.buffer.com/mcp", setting="BUFFER",
+        door=Door(issuer="https://auth.buffer.com", authorize="https://auth.buffer.com/auth",
+                  trade="https://auth.buffer.com/token", resource="https://mcp.buffer.com/mcp",
                   scopes=("account:read", "posts:read", "posts:write", "assets:read", "assets:write",
                           mcp_auth.LASTING)),
         reads=("get_account", "list_channels", "get_channel", "list_posts", "get_post", "list_assets"),
         writes=("create_post", "edit_post", "delete_post", "upload_asset"),
+        page={"prompt": "consent"},     # without it, no refresh token
         links=("buffer.com",), named={"channelId": "get_channel", "postId": "get_post"}),
 }
 
@@ -129,13 +134,14 @@ def offered(user_id: str) -> bool:
 
 
 def ready(key: str) -> bool:
-    """Whether our own app at a catalogue service is set up on this server."""
+    """Whether a service of the list can be connected on this server: our own app there set up,
+    for one that needs it."""
     return (not _our_app(key) or all(config.CONNECT_KEYS[CATALOGUE[key].setting])) and bool(_base())
 
 
 def _our_app(key: str) -> bool:
     """Whether a service is used as our own app there, whose id and secret are this server's."""
-    return key in CATALOGUE and bool(CATALOGUE[key].setting)
+    return key in CATALOGUE
 
 
 def _base() -> str:
@@ -200,8 +206,8 @@ def _our(key: str, opened: Dict[str, Any]) -> Tuple[Door, Dict[str, str]]:
 
 
 def name_of(row: Dict[str, Any]) -> str:
-    """The service's name as he reads it: ours, or the host he typed."""
-    return lang.say(f"connect_name_{row['key']}") if row["key"] in CATALOGUE else str(row.get("name") or "")
+    """The service's name as he reads it: the list's, or the host he typed."""
+    return connections_list.name(row["key"]) if row["key"] in connections_list.by_key() else str(row.get("name") or "")
 
 
 def rows() -> List[Dict[str, Any]]:
@@ -217,23 +223,64 @@ def rows() -> List[Dict[str, Any]]:
 def find(service: str) -> Optional[Dict[str, Any]]:
     """The connected service he or the model named, by its key or its name."""
     wanted = str(service or "").strip().lower()
-    return next((r for r in rows() if wanted in (r["key"], name_of(r).lower())), None) if wanted else None
+    known = connections_list.by_key()
+    return next((r for r in rows() if wanted in (r["key"], name_of(r).lower(), *(
+        connections_list.names(r["key"]) if r["key"] in known else ()))), None) if wanted else None
 
 
 def shown(row: Dict[str, Any]) -> Dict[str, Any]:
-    return {"key": row["key"], "name": name_of(row), "status": row.get("status") or "", "own": row["key"] not in CATALOGUE}
+    return {"key": row["key"], "name": name_of(row), "status": row.get("status") or "", "own": row["key"] not in connections_list.by_key()}
 
 
 def listed() -> List[Dict[str, Any]]:
-    """The app's screen: the services we know, connected or not, then his own."""
-    mine = {r["key"]: shown(r) for r in rows()}
-    known = [mine.pop(key, None) or {**shown({"key": key}), "status": "off" if ready(key) else "not_ready"}
-             for key in CATALOGUE]
-    app = config.CONNECT_GITHUB_APP
-    for row in known:
+    """His connected services."""
+    mine, app = [shown(r) for r in rows()], config.CONNECT_GITHUB_APP
+    for row in mine:
         if row["key"] == "github" and row["status"] == ON and app:
             row["manage"] = f"https://github.com/apps/{app}/installations/new"
-    return known + list(mine.values())
+    return mine
+
+
+def screen() -> Dict[str, Any]:
+    """The app's screen: his connected services, those she offered on a call, and the whole list."""
+    return {"services": listed(), "offered": [r["key"] for r in left()], "groups": [
+        {**group, "services": [picked(key) for key in group["services"]]} for group in connections_list.groups()]}
+
+
+def picked(key: str) -> Dict[str, Any]:
+    """A service of the list as he picks it."""
+    return {"key": key, "name": connections_list.name(key), "line": connections_list.line(key),
+            "words": connections_list.by_key()[key]["words"], "status": "off" if ready(key) else "not_ready"}
+
+
+# ── Offering one ──
+
+def offer(key: str, *, leave: bool = False) -> bool:
+    """A service of the list offered to him; ``leave`` keeps it for him in the app. False when she
+    offered it before, or he has it: once is all, whatever he said."""
+    try:
+        found = _coll().find_one({"key": key}, {"status": 1, "offered_at": 1}) or {}
+    except PyMongoError as exc:
+        raise McpError("no_store") from exc
+    if found.get("status") or found.get("offered_at"):
+        return False
+    _write(key, {"$set": {"offered_at": datetime.now(timezone.utc), **({"left": True} if leave else {})}}, make=True)
+    return True
+
+
+def left() -> List[Dict[str, Any]]:
+    """The services offered on a call that he has not answered."""
+    try:
+        found = list(_coll().find({"left": True}, {"key": 1, "offered_at": 1}).limit(MAX_OWN))
+    except (PyMongoError, McpError):
+        logger.warning("[connections] could not read the offers", exc_info=True)
+        return []
+    return [r for r in found if r["key"] in connections_list.by_key()]
+
+
+def dismiss(key: str) -> None:
+    """His no to one that waits in the app."""
+    _write(str(key or ""), {"$unset": {"left": ""}})
 
 
 # ── Connecting ──
@@ -246,12 +293,16 @@ def _hashed(state: str) -> str:
     return hashlib.sha256(state.encode()).hexdigest()
 
 
+def _address(key: str) -> str:
+    return CATALOGUE[key].url if key in CATALOGUE else connections_list.by_key()[key]["url"]
+
+
 def start(wanted: str, language: str = "en") -> Dict[str, Any]:
-    """A service connected (a key of `CATALOGUE`, or the address of any other): {url} of the page
+    """A service connected (a key of the list, or the address of any other): {url} of the page
     he signs in on, or {connected} for one that asks no sign-in. McpError says why not."""
     wanted = str(wanted or "").strip()
     # One we know, whether he picked it or typed its address.
-    wanted = next((k for k, known in CATALOGUE.items() if known.url == wanted.rstrip("/")), wanted)
+    wanted = next((k for k in connections_list.by_key() if _address(k).rstrip("/") == wanted.rstrip("/")), wanted)
     era, name = "", ""
     if _our_app(wanted):
         key, url = wanted, CATALOGUE[wanted].url
@@ -259,13 +310,12 @@ def start(wanted: str, language: str = "en") -> Dict[str, Any]:
             raise McpError("not_ready")
         door, client = _our(key, {})
     else:
-        known = CATALOGUE.get(wanted)
-        url = known.url if known else mcp_client.checked(wanted)
+        known = wanted in connections_list.by_key()
+        url = _address(wanted) if known else mcp_client.checked(wanted)
         key, name = (wanted, "") if known else (_own_key(url), urlsplit(url).hostname or "")
         if not _base():
             raise McpError("not_ready")
-        if not known:
-            _room_for(key)
+        _room_for(key)
         met = mcp_client.Client(url, language=language)
         try:
             era = met.meet()
@@ -275,8 +325,7 @@ def start(wanted: str, language: str = "en") -> Dict[str, Any]:
                 raise
             era = met.era
             door = mcp_auth.discover(url, exc.challenge)
-            if known:
-                door = door._replace(scopes=known.door.scopes)
+            door = door._replace(scopes=connections_list.scopes(wanted) or door.scopes)
         client = mcp_auth.register(door, document_url(), back_url())
     state, verifier = mcp_auth.fresh()
     _keep_start(key, name, url, state, _kept(door, {} if _our_app(key) else client, verifier=verifier, era=era))
@@ -299,8 +348,10 @@ def _room_for(key: str) -> None:
     """McpError(«too_many») for one more of his own services past `MAX_OWN`, after the sign-ins he
     left unfinished are cleared."""
     try:
-        _coll().delete_many({"status": {"$exists": False}, "pending.until": {"$lt": datetime.now(timezone.utc)}})
-        if _coll().count_documents({"key": {"$nin": [key, *CATALOGUE]}}) >= MAX_OWN:
+        _coll().delete_many({"status": {"$exists": False}, "offered_at": {"$exists": False},
+                             "pending.until": {"$lt": datetime.now(timezone.utc)}})
+        if _coll().count_documents({"key": {"$nin": [key, *CATALOGUE]}, "$or": [
+                {"status": {"$exists": True}}, {"pending": {"$exists": True}}]}) >= MAX_OWN:
             raise McpError("too_many")
     except PyMongoError as exc:
         raise McpError("no_store") from exc
@@ -317,7 +368,8 @@ def _connected(key: str, name: str, url: str, era: str, auth: str, tools: List[D
     now = datetime.now(timezone.utc)
     row = {"name": name, "url": url, "era": era, "status": ON, "auth": auth,
            "tools": _tools_kept(key, tools), "tools_at": now, "connected_at": now}
-    _write(key, {"$set": row, "$unset": {"pending": ""}, "$setOnInsert": {"key": key}}, make=True)
+    _write(key, {"$set": row, "$unset": {"pending": "", "left": ""}, "$setOnInsert": {"key": key}},
+           make=True)
     logger.info("[connections] %s connected, %d tools", key, len(row["tools"]))
     return shown({"key": key, **row})
 
@@ -357,6 +409,9 @@ def remove(key: str) -> bool:
         raise McpError("no_store") from exc
     if row and row.get("auth"):
         submit_background(_end, row, current_user_id() or "", _label="connection-end")
+    if row and row["key"] in connections_list.by_key():
+        # He let it go: she does not offer it again.
+        _write(row["key"], {"$set": {"offered_at": datetime.now(timezone.utc)}}, make=True)
     return bool(row and row.get("status"))
 
 

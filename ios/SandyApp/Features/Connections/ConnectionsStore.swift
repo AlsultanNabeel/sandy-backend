@@ -11,20 +11,46 @@ enum ConnectionsAccess {
 @MainActor
 final class ConnectionsStore: LoadableStore {
     @Published var services: [ConnectedService] = []
+    @Published var groups: [ServiceGroup] = []
+    /// The keys of the ones she offered on a call.
+    @Published var offered: [String] = []
     /// The service being connected or disconnected: its row waits.
     @Published var busy: String?
 
-    var known: [ConnectedService] { services.filter { !$0.own } }
-    var own: [ConnectedService] { services.filter(\.own) }
+    var offers: [ListedService] { groups.flatMap(\.services).filter { offered.contains($0.key) } }
+
+    /// The list without what he has connected, or what a search leaves of it: every word he typed
+    /// is in the service's name, its line or its words. A group with nothing left goes.
+    func list(matching search: String = "") -> [ServiceGroup] {
+        let mine = Set(services.map(\.key))
+        let typed = Self.folded(search).split(separator: " ")
+        return groups.compactMap { group in
+            var left = group
+            left.services = group.services.filter { service in
+                let words = Self.folded([service.name, service.line, service.words, group.name].joined(separator: " "))
+                return !mine.contains(service.key) && typed.allSatisfy { words.contains($0) }
+            }
+            return left.services.isEmpty ? nil : left
+        }
+    }
+
+    private static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .replacingOccurrences(of: "[أإآ]", with: "ا", options: .regularExpression)
+    }
+
+    private func show(_ page: ConnectionsPage) {
+        (services, groups, offered) = (page.services, page.groups, page.offered)
+    }
 
     func load(api: APIClient) async {
         let gen = beginLoad()
         defer { endLoad(gen) }
         clearNotice()
         do {
-            let rows = try await api.connections()
+            let page = try await api.connections()
             guard isCurrentLoad(gen) else { return }
-            services = rows
+            show(page)
         } catch {
             if !error.isCancellation, isCurrentLoad(gen) { notify("connections.loadFailed") }
         }
@@ -52,7 +78,8 @@ final class ConnectionsStore: LoadableStore {
                 }
                 _ = try await api.finishConnection(handed)
             }
-            services = try await api.connections()
+            // Connected already: a list that does not come is the next read's.
+            if let page = try? await api.connections() { show(page) }
             return true
         } catch let error as APIError {
             notice = error.message
@@ -62,6 +89,16 @@ final class ConnectionsStore: LoadableStore {
         return false
     }
 
+    /// His no to one she offered: it stays in the list, and she does not offer it again.
+    func dismiss(_ service: ListedService, api: APIClient) async {
+        do {
+            try await api.dismissConnection(key: service.key)
+            offered.removeAll { $0 == service.key }
+        } catch {
+            if !error.isCancellation { notify("connections.failed") }
+        }
+    }
+
     func remove(_ service: ConnectedService, api: APIClient) async {
         guard busy == nil else { return }
         busy = service.key
@@ -69,7 +106,7 @@ final class ConnectionsStore: LoadableStore {
         clearNotice()
         do {
             try await api.removeConnection(key: service.key)
-            services = try await api.connections()
+            show(try await api.connections())
         } catch {
             if !error.isCancellation { notify("connections.removeFailed") }
         }

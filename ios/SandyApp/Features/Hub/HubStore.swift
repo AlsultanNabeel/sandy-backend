@@ -98,6 +98,8 @@ final class HubStore: LoadableStore {
             _ = try await api.acceptSuggestion(id: item.id)
         case ("suggestion", "refuse"):
             _ = try await api.refuseSuggestion(id: item.id, never: false)
+        case ("connect", "refuse"):
+            try await api.dismissConnection(key: item.id)
         default:
             break
         }

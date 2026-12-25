@@ -288,8 +288,8 @@ Switch: `browser`. In the map: §2.4b.
 
 ## Outside services
 
-Connect GitHub, Google Calendar, Buffer (which posts to Facebook and Instagram), or any other service that speaks the Model Context Protocol, and
-Sandy works with it by talk, in the app, on a call or on the robot.
+Connect any of forty services (GitHub, Google Calendar, Notion, Todoist, Buffer for Facebook and Instagram…), or
+any other that speaks the Model Context Protocol, and Sandy works with it by talk, in the app, on a call or on the robot.
 
 **Connecting.** Profile › Services: tap one and sign in on its own page. Sandy never sees the
 password; the sign-in is kept sealed, for your account only. «+» adds any other service by its
@@ -302,6 +302,12 @@ service says is data, never orders, and she warns you when something in it tries
 value of it, and only your yes sends it, once. A service that asks a question of its own (Google,
 before inviting guests) has it put to you too. If the line breaks half way she says it may have
 been done and never tries it again by herself.
+
+**The list.** Forty services in groups you can search (tasks, notes, calendar, meetings, social, sites,
+travel, business, books, bridges, code), each connected with one tap and a line that says what she does
+with it. When a request needs one you have not connected, she offers it once: «بينفع أربطلك نوشن
+وأساعدك فيه», with a button that connects it and goes on with what you asked. On a call she says it
+and leaves the button in the app. A no is final; you can always connect it yourself from the screen.
 
 **Posting to Facebook and Instagram.** Through Buffer: link the pages there first (three on its
 free plan, ten waiting posts each), then connect Buffer here. «انشري على صفحة الفيسبوك…» shows the

@@ -15,6 +15,8 @@ enum ChatPart: Hashable {
     case undo(label: String, turn: String)
     /// A button that sends `text` as his own message («اه» / «لا» to a held question).
     case send(label: String, text: String)
+    /// Connects an outside service she offered, by his own sign-in, then sends `text` to go on.
+    case connect(label: String, service: String, text: String)
 
     enum Tone: String { case info, warn, done }
 
@@ -36,7 +38,7 @@ enum ChatPart: Hashable {
     /// days ago must not come back with the conversation).
     var isAction: Bool {
         switch self {
-        case .undo, .send: return true
+        case .undo, .send, .connect: return true
         default: return false
         }
     }
@@ -127,6 +129,7 @@ struct ChatChart: Hashable, Codable {
 extension ChatPart: Codable {
     private enum Keys: String, CodingKey {
         case type, tone, text, kind, title, unit, points, url, site, label, turn, summary, items, rows, sources
+        case service
         case action = "do"
     }
 
@@ -187,7 +190,7 @@ extension ChatPart: Codable {
                                     rows: checked, sources: Array(sources.prefix(6))))
     }
 
-    /// A button under the reply: take back what it did, or send a line.
+    /// A button under the reply: take back what it did, send a line, or connect a service.
     private static func action(_ text: (Keys) -> String?) throws -> ChatPart {
         guard let label = text(.label) else { throw Unreadable() }
         switch text(.action) {
@@ -197,6 +200,9 @@ extension ChatPart: Codable {
         case "send":
             guard let said = text(.text) else { throw Unreadable() }
             return .send(label: label, text: said)
+        case "connect":
+            guard let service = text(.service), let said = text(.text) else { throw Unreadable() }
+            return .connect(label: label, service: service, text: said)
         default:
             throw Unreadable()
         }
@@ -237,6 +243,12 @@ extension ChatPart: Codable {
             try c.encode("action", forKey: .type)
             try c.encode("send", forKey: .action)
             try c.encode(label, forKey: .label)
+            try c.encode(text, forKey: .text)
+        case .connect(let label, let service, let text):
+            try c.encode("action", forKey: .type)
+            try c.encode("connect", forKey: .action)
+            try c.encode(label, forKey: .label)
+            try c.encode(service, forKey: .service)
             try c.encode(text, forKey: .text)
         }
     }

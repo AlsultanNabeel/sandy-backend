@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 /// شاشة المحادثة مع ساندي.
@@ -17,10 +18,14 @@ struct ChatView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.webAuthenticationSession) var webSignIn
 
     /// مصدر الحقيقة للمحادثة: الرسائل + الإرسال + الحفظ + سجل السيشنات، مستقل عن
     /// دورة حياة الشاشة (التنقّل بين التبويبات ما يمسح المحادثة، وتُحفظ تلقائيًا).
     @StateObject var store = ChatStore()
+
+    /// Connects a service she offered under a reply.
+    @StateObject var services = ConnectionsStore()
 
     @State var input = ""
     /// عرض ورقة سجل المحادثات.

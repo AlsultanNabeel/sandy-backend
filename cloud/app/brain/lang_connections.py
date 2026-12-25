@@ -2,10 +2,12 @@
 in both languages: a part of `lang.PHRASES`."""
 
 PHRASES = {
-    "connect_name_github": {"ar": "جيت هاب", "en": "GitHub"},
-    "connect_name_google_calendar": {"ar": "تقويم جوجل", "en": "Google Calendar"},
-    "connect_name_buffer": {"ar": "بفر (فيسبوك وانستغرام)", "en": "Buffer (Facebook, Instagram)"},
     "connect_where": {"ar": "من شاشة الخدمات: sandy://connections", "en": "from the Services screen: sandy://connections"},
+    # The card under her reply: its button, and what it sends as his once connected.
+    "connect_button": {"ar": "اربط {service}", "en": "Connect {service}"},
+    "connect_button_no": {"ar": "لا", "en": "No"},
+    "connect_go_on": {"ar": "ربطت {service}، كمّلي", "en": "I connected {service}, go on"},
+    "hub_connect": {"ar": "بقدر أربطلك {service}", "en": "I can connect {service} for you"},
     "connect_where_said": {"ar": "من شاشة الخدمات بصفحتك بالتطبيق", "en": "from the Services screen in the app's profile"},
     "connect_here": {"ar": "بتختار الخدمة وبتسجّل دخولك بإيدك {where}",
                      "en": "You pick the service and sign in yourself, {where}"},
