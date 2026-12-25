@@ -49,8 +49,10 @@ def is_brain(board: Optional[str]) -> bool:
 
 def publish(version: str, image: bytes, signature_hex: str, *,
             rollout: int = 0, canary: Optional[List[str]] = None,
-            notes: str = "") -> Dict[str, Any]:
-    """Store a signed release; refuses one not newer than every published (robots never downgrade)."""
+            notes: str = "", news: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Store a signed release; refuses one not newer than every published (robots never downgrade).
+    ``news`` is what its owner reads after it installs, ``{ar, en}`` (`robot_news`); one language
+    without the other is refused, since half of them would read an empty card."""
     db = get_db()
     if db is None:
         return {"ok": False, "error": "no_store"}
@@ -63,6 +65,9 @@ def publish(version: str, image: bytes, signature_hex: str, *,
         bytes.fromhex(signature_hex)
     except ValueError:
         return {"ok": False, "error": "bad_signature"}
+    words = {k: str((news or {}).get(k) or "").strip()[:500] for k in ("ar", "en")}
+    if bool(words["ar"]) != bool(words["en"]):
+        return {"ok": False, "error": "news_needs_both"}
     latest = latest_release()
     if latest and version_key(version) <= version_key(latest["version"]):
         return {"ok": False, "error": "not_newer", "latest": latest["version"]}
@@ -83,6 +88,7 @@ def publish(version: str, image: bytes, signature_hex: str, *,
         "rollout": max(0, min(100, int(rollout))),
         "canary": [str(c).strip() for c in (canary or []) if str(c).strip()],
         "notes": (notes or "")[:500],
+        "news": words,
         "published_at": datetime.now(timezone.utc),
     }
     db[_META].insert_one(meta)

@@ -153,7 +153,7 @@ _TELEMETRY_KEYS = {
     "mic_l": int, "mic_r": int,
     "mic_l_gain": int, "mic_r_gain": int,
     "mic_l_muted": bool, "mic_r_muted": bool,
-    "volume": int,
+    "volume": int, "near_on": bool,
     "uptime": int, "heap": int, "mood": int,
     "ip": str, "board": str,
     "ssid": str,
@@ -704,7 +704,10 @@ def ingest_status(node_id: str, online: bool = True,
         if isinstance(outputs, list):
             update["outputs"] = _merge_outputs(node_id, outputs, current)
         if firmware_version:
+            from app.features import robot_news   # it reads this store's rows (C9)
             update["firmware_version"] = str(firmware_version)[:32]
+            update.update(robot_news.noted(str(current.get("firmware_version") or ""),
+                                           update["firmware_version"]))
         if telemetry is not None:
             update["telemetry"] = _merge_telemetry(current, telemetry)
         r = get_db()[_COLL].update_one({"node_id": node_id}, {"$set": update})

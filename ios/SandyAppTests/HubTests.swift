@@ -72,6 +72,26 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(store.count, 2)
     }
 
+    /// What is new after her robot's update opens on its card, and seeing it tells the server.
+    func testTheRobotsNewsOpensAndIsSeen() async throws {
+        StubNetwork.install(json: """
+        {"results": [{"kind": "robot_news", "id": "0.14.0", "title": "شو الجديد", "line": "بتتحدّث بالليل",
+                      "at": "2026-12-25T01:30:00+00:00", "actions": ["open", "seen"]}],
+         "drafts": [], "waiting": [], "count": 1}
+        """)
+        let api = TestClient.make()
+        let store = HubStore()
+        await store.load(api: api)
+        let news = store.page.results[0]
+        XCTAssertTrue(HubItemStyle.opens(news))
+        StubNetwork.install(json: "{}")
+        await store.seen(news, api: api)
+        XCTAssertEqual(paths(), ["POST /api/robot/news/seen"])
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: StubNetwork.body(of: StubNetwork.requests[0])) as? [String: String])
+        XCTAssertEqual(sent, ["version": "0.14.0"])
+    }
+
     /// I2-23: a read that left before his «yes» landed after it and showed the question again.
     func testAReadFromBeforeTheAnswerDoesNotBringItBack() async throws {
         StubNetwork.install(json: page)

@@ -21,6 +21,7 @@ A subsystem set to 0 is not present in the binary. It is not broken and not hidd
 | `ENABLE_MOTORS` | off |  |
 | `ENABLE_TOUCH` | off |  |
 | `ENABLE_MIC` | off | MAX9814 clap mic |
+| `ENABLE_RANGE` | on | HC-SR04 distance sensor, optional: found at boot, or nothing |
 | `ENABLE_OTA` | on | needs WIFI: signed releases from the server |
 | `ENABLE_LINK` | on | needs WIFI: the control link, commands and heartbeat |
 | `ENABLE_VOICE` | on | needs WIFI |
@@ -53,6 +54,12 @@ Every row here was declared by the board itself as its control link opens and ma
 | `ir` | ir | ريموت ساندي | ir | on / off |
 | `screen_size` | pwm | حجم الكتابة | enum | `small`, `medium`, `large` |
 
+### Presented but not declared
+
+The catalogue knows how to show these; no board has offered one. Either a part that is not fitted, or firmware older than the entry.
+
+- `near`: تصحى لما حدا يقرّب
+
 ## Pins
 
 Wiring, and what happens if two things claim one pin, is in `firmware/brain-core/WIRING.md`. This is only the assignment.
@@ -67,6 +74,8 @@ Wiring, and what happens if two things claim one pin, is in `firmware/brain-core
 | `PIN_MOTOR_IN4` | 47 |
 | `PIN_MIC_ADC` | 4 |
 | `PIN_TOUCH` | 14 |
+| `PIN_RANGE_TRIG` | 13 |
+| `PIN_RANGE_ECHO` | 15 |
 | `PIN_W2812` | 48 |
 | `PIN_IR_TX` | 21 |
 | `PIN_IR_RX` | 38 |

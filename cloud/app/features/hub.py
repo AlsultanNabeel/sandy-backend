@@ -3,7 +3,7 @@ and everything that waits for his answer, read from the stores that already hold
 section only with its own switch on. Nothing new is kept here.
 
 - results: his tasks' results he has not seen (`notify.unseen`), his background jobs that ended
-  unseen (`features/jobs`).
+  unseen (`features/jobs`), what is new on his robot after it updated itself (`robot_news`).
 - drafts: his draft skills (`skill_store`), a form filled and waiting (`browser_job`).
 - waiting: every live held question of his conversations (`pending.waiting`), and his routine
   suggestions not yet answered (`suggestions_store`).
@@ -57,8 +57,12 @@ def _results(user_id: str) -> List[Dict[str, Any]]:
     from app import notify
     from app.blocks import tasks
     from app.brain import lang
-    from app.features import jobs
+    from app.features import jobs, robot_news
     out: List[Dict[str, Any]] = []
+    news = robot_news.current()
+    if news:
+        out.append(_item("robot_news", news["version"], lang.say("hub_robot_news", version=news["version"]),
+                         news["text"], news["at"], ["open", "seen"]))
     if flags.on(tasks.SWITCH, user_id):
         out += [_item("result", r["id"], lang.say("hub_result", title=r.get("title") or ""),
                       r.get("body") or "", r.get("at"), ["open", "seen"], task=r.get("task_id"))

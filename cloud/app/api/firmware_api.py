@@ -1,6 +1,7 @@
 """Firmware update endpoints for the robot (features/firmware_store).
 
-  GET  /api/firmware/manifest?device_id=&v=   what the robot should run (204 = nothing)
+  GET  /api/firmware/manifest?device_id=&v=   what the robot should run (204 = nothing, or
+                                              not now: `features/ota_night`)
   GET  /api/firmware/image/<version>          the signed image, streamed
   POST /api/firmware/publish | /api/firmware/rollout   Bearer SANDY_FIRMWARE_TOKEN
   POST /api/firmware/board-key                the same: a board being prepared, and its first key
@@ -25,7 +26,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from flask import Response, jsonify, request
 
-from app.features import device_keys, firmware_store, node_store
+from app.features import device_keys, firmware_store, node_store, ota_night
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ def register_firmware_api(app):
         if not firmware_store.is_brain(request.args.get("board")):
             return jsonify({"error": "bad_board"}), 400
         m = firmware_store.manifest_for(device_id, current)
-        if not m:
+        if not m or not ota_night.may_offer(device_id):   # held for the night: «nothing now»
             return "", 204
         m["url"] = f"/api/firmware/image/{m['version']}"
         return jsonify(m), 200
@@ -118,7 +119,8 @@ def register_firmware_api(app):
         canary = [c for c in (form.get("canary") or "").split(",") if c.strip()]
         r = firmware_store.publish(
             version, image, signature,
-            rollout=rollout, canary=canary, notes=form.get("notes") or "")
+            rollout=rollout, canary=canary, notes=form.get("notes") or "",
+            news={"ar": form.get("news_ar") or "", "en": form.get("news_en") or ""})
         return jsonify(r), (200 if r.get("ok") else 400)
 
     @app.route("/api/firmware/rollout", methods=["POST"])

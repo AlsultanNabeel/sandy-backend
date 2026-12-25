@@ -463,7 +463,7 @@ will not do (`task_skill_cannot`).
 | `device_manage` | His devices and robot arranged from talk (`tools_devices.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's device sheet and the robot's page could): `action` `rename` takes `name` and a `device` (`update_device` `label`) or `robot` true (`node_store.rename_node` of his one robot); `room` sets `room` (`""` for none); `delete` waits for his yes (`needs_confirmation`, her words `device_held_delete`) and then calls `delete_device`. A part the robot declares comes back on its next heartbeat, as after the app's delete. An unknown device is refused with the names he has (`no_such_device`) |
 | `settings` | Her dialect and his monthly spending limit from talk (`tools_settings.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's Persona screen and My Life's budget field changed them): `action` `status` returns `dialect`, `reply_model`, `reply_length`, `budget` and `reply_on_robot`; `set` takes `reply_model` (`auto` or `big`, §2.3 the light step), `reply_length` (`auto`, `short`, `normal`, `long`; the result carries the new `rule`, since a call's prompt is fixed once it opens), `dialect` (a `persona.DIALECT_PRESETS` key, `users_store.set_persona`), `budget` (a number, 0 removes it, `users_store.set_budget`) and/or `reply_on_robot` (a bool, `robot_voice.set_wanted`, §2.4f: «خلي الروبوت يرد»; turned on with no robot that can speak, the result carries `robot_not_ready` and her words `robot_voice_<why>`), with no question first. The Persona screen's free text is not offered (standing instructions from talk are rules he agrees to), nor the skills' auto permission (`skill_store.set_auto` refuses any tool) |
 | `screen_layout` | How he arranged the app, from talk (`tools_layout.py`, every account, chat and call, the robot's call included, since 20 Dec 2026, his words: any feature, device or shortcut on any page, any size, from every place): every verb of the app's editor through the same engine, `features/screen_layout`: `show` (a page's items with their instance `id`, `what` as `kind:ref`, `span`, `style`, and his pages), `add` (a `device` by name or label through `tools_world._resolve_device`, a `feature`, a `section` of any built-in page, or a `link` to one of his pages; `place`, `position` from 1, `before`/`after` an item; `size` small, medium, large, full or `span` of 12, `height`, `style`, `icon_size`, `newline`, `label`), `remove`, `move` (on its page or `to_page`), `resize`, `duplicate`, `hide`, `unhide` (an `item` id picks one of two instances), `page_create`, `page_rename`, `page_delete`, `page_move` (his own pages; a built-in one is refused, `not_his_page`), `undo`, `redo` (the server's history, `screen_layout.step`) and `reset` (one `page`, or every page when none is named); `page` is `today` (the default), `home`, `life` or one of his pages by title. No question first. Another account's device is not found (the device read is scoped). The phone is told (`{"sync": "layout"}`). Refusals carry her words: `not_found`, `not_on_page`, `cannot_show`, `nothing_named`, `no_such_page`, `no_size`, `no_title`, `nothing_to_undo`, `nothing_to_redo`, `changed_meanwhile`. Backs her «حطّيت», «شلت», «غيّرت» (`honesty.BACKED_BY`) |
-| `robot_update` | His robot's firmware update from talk (`tools_robot_update.py`, chat and call, the robot's call included, behind the `ota_button` switch like the app's buttons, since 16 Dec 2026): `action` `status` tells his robot's `firmware_version`, whether it is online, and `update_waiting`, the version `firmware_store.manifest_for` offers it now ("" when it runs the newest it may have); `update` sends nothing when nothing newer waits (`up_to_date`), else is `ota_check.check_now` for his own robot (one per account, `node_store.list_nodes`, scoped), `weak_signal` true being «update now» (`force`); the ask's guarantees are the buttons' (empty or `force` payload, one a minute, nothing to an offline robot), and `offline`, `already_asked`, `not_sent` come back with her words; `no_robot` with none paired. The robot restarts after it installs, so on the robot's call she says the call will drop. Backs her «حدّثت» (`honesty.BACKED_BY` switch) |
+| `robot_update` | His robot's firmware update from talk (`tools_robot_update.py`, chat and call, the robot's call included, behind the `ota_button` switch like the app's buttons, since 16 Dec 2026): `action` `status` tells his robot's `firmware_version`, whether it is online, and `update_waiting`, the version `firmware_store.manifest_for` offers it ("" when it runs the newest it may have), with `installs_by_itself` its hours and `just_updated` what the last one brought (§4.7); `update` sends nothing when nothing newer waits (`up_to_date`), else is `ota_check.check_now` for his own robot (one per account, `node_store.list_nodes`, scoped), `weak_signal` true being «update now» (`force`); the ask's guarantees are the buttons' (empty or `force` payload, one a minute, nothing to an offline robot), and `offline`, `already_asked`, `not_sent` come back with her words; `no_robot` with none paired. The robot restarts after it installs, so on the robot's call she says the call will drop. Backs her «حدّثت» (`honesty.BACKED_BY` switch) |
 | `robot_events` | What happened on his robot, from talk (`tools_robot_events.py`, chat and call, the robot's call included, every account, since 16 Dec 2026): reads `robot_events.recent` in his scope, newest first, `days` 1 to 30 (2 when not given) and an optional `kind` from `robot_events.KINDS`; returns the newest 20 `events` (`at`, `kind`, `why`, `detail`, `up_s`) and `more`, how many older ones it left out. Read only; an unknown kind is refused |
 | `web_search` | `features/research.web_answer`: Exa snippets summarised in one model call, with sources. A search that could not run says why: the service's 402 is «the credit has run out» (`research_no_credit`), anything else that it did not answer |
 | `weather` | `day` 0 today, 1 tomorrow, 2 the day after (all of one fetch; past it is refused, `weather_too_far`; before 21 Dec 2026 every day was answered with today's). `features/weather` (the city as itself, nothing appended); with no city, `home_city`: the city the app last showed weather for (`/api/weather` keeps it on `sandy_users.city`); with none saved she asks which city (no default, no guess from the zone; the route answers 400 `city_required`) |
@@ -1029,7 +1029,8 @@ sends `{"step": name, "line": …}` (without the switch only `step`, as before),
 `working` frame carries `line` (`tool_rounds.working_frame`; the board ignores it).
 
 **The hub** (`features/hub.py`, `api/hub_api.py`, `hub`). `read` gathers, in his tenant and
-language: what came in (unseen task results with the `tasks` switch, ended background work), what
+language: what came in (unseen task results with the `tasks` switch, ended background work, what is new
+on his robot after an update, `robot_news`, §4.7), what
 is drafted (a skill draft, a fill held or handed over), and what waits for his answer (every live
 held question, `pending.waiting`, with its nonce, `expires_at` and `destructive` when its yes takes
 something away or sends it out; open routine suggestions), `SECTION_MAX` each, and `count`.
@@ -1470,6 +1471,7 @@ Now:
   owner's minute): a second press is 429 `already_asked` and sends nothing, and a send that
   never left gives the minute back. 200 carries the robot's
   `firmware_version`. Every press is a background trace row (`routed_by` `ota_check`).
+  Either lets the update in at once instead of at night (`let_through`, §4.7).
   She asks the same from talk (`robot_update`, below).
 - **A retired board's rows are passed over, never deleted** (`node_store.retired_output`: an
   output under a branch, `cam/…` or `room/…`). The device rows of the camera and the room node
@@ -1478,7 +1480,7 @@ Now:
   refuses their addresses; a new device on such an output is refused. A node's stored outputs and
   `cam_*` / `room_*` fields are not shown (`node_store._public`) and go at its next heartbeat.
 - A device's `state` is the last command sent (`set_state`, with `state_at`) or what the
-  brain's heartbeat says (`node_provision.board_states`: `volume`, `mic_*_gain` as levels,
+  brain's heartbeat says (`node_provision.board_states`: `volume`, `mic_*_gain` as levels, `near`,
   `mic_*` on unless `mic_*_muted`, written by `device_store.set_board_states`), so a relative
   «a little lower» starts from the real volume. A command's state stands
   `BOARD_STATE_GRACE_S` (15 s) against a heartbeat, which may have left the board before it.
@@ -1641,7 +1643,7 @@ Who calls what:
   /api/listen/<id>` (`{session}` with `lines`, 404 for an open, dropped or other account's one), `POST
   /<id>/save`, `/<id>/discard`, `/<id>/tasks` `{which?}` (`{ok, reply}`, a refusal 200 with `ok` false and her words) through
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
-  what happened on his robot (`api/devices_api.py`, since 16 Dec 2026, §4.5): `GET /api/robot/events?days=&kind=`
+  what happened on his robot (`api/devices_api.py`, since 16 Dec 2026, §4.5): `POST /api/robot/news/seen` (§4.7) and `GET /api/robot/events?days=&kind=`
   (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only; the app's
   «شو صار عالروبوت؟» page in the robot's hub, `RobotEventsView.swift`, reads it),
   her moves between tasks (`api/idle_api.py`, `idle_life`, 404 without it, since 16 Dec 2026, §4.5):
@@ -2198,7 +2200,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `voice.py` | the voice session's tools: `declarations()` (+ `confirm`, read from his heard words only), `dispatch()`, the C10 marks |
 | `fast_path.py` | the model-free device command (C8b) |
 | `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
-| `lang.py`, `reply_length.py` | every sentence the server says itself, in both languages; how long her replies are |
+| `lang.py`, `lang_hub.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`); how long her replies are |
 | `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
@@ -2692,6 +2694,7 @@ Wi-Fi and the board's keys went with it), `nvs_used`/`nvs_total` (entries in the
 | `sandy_commands.c` | what each command channel does (`commands_run`), the gates of safe mode and of a robot nobody paired, and the parts and capabilities she declares |
 | `sandy_wifi.c` | association; power save is explicitly **off** (`WIFI_PS_NONE`) for real-time audio, transmit power set to the full 20 dBm |
 | `sandy_led.c` `sandy_servo.c` `sandy_buzzer.c` `sandy_motors.c` `sandy_touch.c` `sandy_mic.c` `sandy_spktest.c` `sandy_ota.c` `sandy_nvs.c` `sandy_remote.c` | peripherals, OTA, remote log |
+| `sandy_range.c` `sandy_range_rules.c` | the optional distance sensor (GPIO 13 and 15, wiring and the 5 V kind's divider in `WIRING.md`). Looked for at boot: no answer, and the board declares nothing, starts no task and gives the pins back; an answer adds the output `near`, whose on/off switch is off until he turns it on, kept in NVS and said in the heartbeat as `near_on`. Somebody within 70 cm, three looks in a row, wakes her with the `welcome` move, once a visit (gone thirty seconds before it counts again), never over a call, the radio or an update; no sound, no microphone. The rules are pure C, run by the tests |
 | `sandy_audio_ctl.c` | mic gain/mute, volume; persisted in NVS (noise is the front end's job now) |
 | `sandy_echo_probe.c` | only in a dev build made with `-DSANDY_ECHO_PROBE=1` as well (`ENABLE_ECHO_PROBE`; anyone on the LAN can use it, so never the daily build): on the dev web server, `/echo/arm` records ten seconds of what the front end is fed (both mics and the reference, as it sees them) and what it gives back, from the moment she starts talking, plus each fetched chunk's barge-in inputs; `/echo/status`, `/echo/feed`, `/echo/out`, `/echo/frames` hand it over. `scripts/echo_probe.py <ip>` arms it (`--voice`: from the next near speech, to hear what the uplink makes of the caller; `/echo/wake` opens a call with no wake word), writes four WAVs and reports the echo removed, where the echo sits against the reference, clipping and the barge-ins (§10) |
 | `sandy_screen.c` | owner text/picture on the display, Arabic fonts 24/32; the server's cards (`screen_show_card`, the 64 px digits font, §4.5) and notes (`screen_show_note`, §4.5); every screen on her dark head and outline with her small face (`sandy_mini_face.c`): over a line or a note's bubble, peeking up over a picture or a number; Arabic-Indic digits drawn as 0-9 (`sandy_screen_text.c`, LVGL 8.3 draws them backwards) |
@@ -2974,6 +2977,7 @@ mic_l · mic_r                 mute (value "on" = unmuted)
 mic_l_gain · mic_r_gain       digital gain, 0..300
 volume · speaker_test
 ir                            "learn", or a code to replay
+near                          "on"/"off": wake when somebody comes near (a board with the sensor)
 -- service channels (`robot_link.SERVICE_CHANNELS`), sent by the server's own features --
 focus · busy · idle           her face (below)
 screen_img                    a picture in pieces
@@ -3389,6 +3393,7 @@ describes the hardware is `firmware/brain-core/HARDWARE.md`, generated by
 | Neck servo | Yes | Yes |
 | Base motors | Channel exists | `ENABLE_MOTORS = 0` |
 | Buzzer | Yes, 17 melodies | Yes, passive piezo on GPIO 17 |
+| Distance sensor (HC-SR04) | Its switch, on a board that has one | Not wired yet; never tried on a board |
 | IR remote | Yes, learn and replay (the `ir` channel), in scenes too | Yes |
 
 "Mute the left mic, speak, and watch only the right meter move" now works end to
@@ -3416,7 +3421,7 @@ what makes the text-size control real rather than decorative.
 ### 4.7 Firmware updates, the OTA pull
 
 Since 19 Sep 2026 the brain pulls signed releases
-(`sandy_ota.c`, `features/firmware_store`, `api/firmware_api`): a manifest
+(`sandy_ota.c`, `features/firmware_store`, `api/firmware_api`; which hours of the day: below): a manifest
 signed with the owner's ECDSA P-256 key (`scripts/firmware_keygen.py`;
 the private key is never in the repo; the public key is `main/fw_pubkey.pem`), streamed into the
 idle slot with the size and SHA-256 checked before switching, canary ids
@@ -3455,6 +3460,26 @@ would install and be offered again for ever), or one carrying a value from the r
 `secrets.h`; `--check` runs the refusals without a key or an upload. The server also checks
 the manifest signature against `fw_pubkey.pem` on publish, and a check skipped for a call
 retries in five minutes.
+
+**At night, on his clock** (`features/ota_night.py`, since 25 Dec 2026, the `night_update` switch,
+on by default). All of it is the server's, so firmware from before it does the same. The manifest
+route answers 204 to a robot that has an owner (`may_offer`) unless it is 3 to 6 in the morning in
+his zone and nothing of his is running (`in_use`: a call, a Focus session, the radio, a reminder due
+in fifteen minutes; what cannot be read counts as running). The board's own six-hourly check seldom
+falls in there, so the minute runner (`ota_night.tick`) sends the empty `ota` to each online robot
+with an update waiting, once an hour at most, never one it already went back on. Not held: an
+update he asked for (`ota_check.let_through`, an hour from the ask, kept in `sandy_ota_asks` as
+`<node_id>:let`), a robot nobody owns, and a robot older than the server serves (§2.9b), which goes
+in by day but not while in use. The board counts 204 as the server answering, so an image on trial
+passes by day too. A robot switched off every night waits for his «update now», or for the release
+that makes it too old.
+
+**What is new** (`features/robot_news.py`). A robot that says a newer version than its row had
+leaves `news` `{version, at}` on the row (`node_store.ingest_status`). While it still runs that
+version, for seven days or until he has seen it (`POST /api/robot/news/seen {version}`), the hub
+shows a `robot_news` item (§2.4e) and `robot_update`'s status carries `just_updated`. The words are
+the release's `news` `{ar, en}`, given at publish (`--news-ar`, `--news-en`, both or neither); with
+none the card says the version alone.
 
 ### 4.8 Preparing a robot for sale
 

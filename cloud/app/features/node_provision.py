@@ -105,6 +105,12 @@ PART_CATALOGUE: Dict[str, Dict[str, Any]] = {
                  "momentary": ["beep", "chime", "alert", "sweep", "soft", "happy"]},
     },
 
+    # Only a board whose distance sensor answered declares it (`sandy_range.c`).
+    "near": {
+        "name": "sandy_near", "label": "تصحى لما حدا يقرّب", "label_en": "Wakes when someone comes near",
+        "control_type": "switch",
+    },
+
     "ir": {
         "name": "sandy_ir", "label": "ريموت ساندي", "label_en": "Sandy's remote", "control_type": "ir",
         # بلا `meta` بالقصد: الأزرار بيتعلّمها المالك، وميتا الكتالوج بتندمج بكل
@@ -216,7 +222,7 @@ def _refresh_from_catalogue(name: str, existing: Dict[str, Any],
 
 def board_states(telemetry: Dict[str, Any]) -> Dict[str, str]:
     """The brain's heartbeat read as its outputs' states: the volume and the mics' gain as
-    levels, a mic as on unless muted. Only what the heartbeat carries."""
+    levels, a mic as on unless muted, the distance sensor's switch. Only what the heartbeat carries."""
     tel = telemetry if isinstance(telemetry, dict) else {}
     states: Dict[str, str] = {}
     for key in ("volume", "mic_l_gain", "mic_r_gain"):
@@ -225,6 +231,8 @@ def board_states(telemetry: Dict[str, Any]) -> Dict[str, str]:
     for mic in ("mic_l", "mic_r"):
         if isinstance(tel.get(f"{mic}_muted"), bool):
             states[mic] = "off" if tel[f"{mic}_muted"] else "on"
+    if isinstance(tel.get("near_on"), bool):
+        states["near"] = "on" if tel["near_on"] else "off"
     return states
 
 

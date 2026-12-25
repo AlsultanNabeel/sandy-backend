@@ -10,6 +10,8 @@ idf_component_register(
         "sandy_motors.c"
         "sandy_touch.c"
         "sandy_mic.c"
+        "sandy_range.c"
+        "sandy_range_rules.c"
         "sandy_link.c"
         "sandy_commands.c"
         "sandy_ota.c"

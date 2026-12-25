@@ -29,6 +29,8 @@ Only the parts whose `ENABLE_*` flag is `1` are actually wired right now.
 | Passive piezo buzzer | one leg | 17 | other leg → **GND** |
 | IR LED (transmit) | via a transistor, not direct | 21 | |
 | IR receiver (VS1838B / TSOP38238) | data | 38 | |
+| HC-SR04 distance sensor (optional) | Trig | 13 | see below |
+| | Echo | 15 | |
 | WS2812 RGB LED | | 48 | on-board, nothing to wire |
 
 **Check the board revision.** On the DevKitC-1 v1.0 the RGB LED is on GPIO 48. On v1.1
@@ -39,6 +41,24 @@ Both INMP441s share SCK/WS/SD on one I2S bus. The **only** difference between
 them is the L/R pin: grounded = left slot, tied to 3V3 = right slot. Get this
 wrong and both mics land in the same slot: the other slot reads a constant
 noise floor, and sound-direction stops working.
+
+### Distance sensor (HC-SR04), optional
+
+The board looks for it at boot. With none it stays as it was; with one, the app shows
+a switch for it, off until it is turned on. Then she wakes and greets with her face when somebody
+comes within about 70 cm (`main/sandy_range.c`), silently.
+
+The sensor's Echo pin is as high as its supply, and the ESP32-S3's pins take **3.3 V at most**.
+So it depends on which kind it is:
+
+| Kind | VCC | GND | Trig | Echo |
+|---|---|---|---|---|
+| Works from 3 V (marked HC-SR04P, RCWL-1601 or "3-5.5V") | 3V3 | GND | GPIO 13 | GPIO 15, directly |
+| 5 V only (a plain HC-SR04) | 5V | GND | GPIO 13 | through the divider below |
+
+The divider, for the 5 V kind: Echo to a **1 kΩ** resistor, its other end to GPIO 15; from GPIO 15
+a **2 kΩ** resistor (or two of 1 kΩ in a row) to GND. That leaves 3.3 V at the pin. If the kind is
+not sure, use the divider with 5 V. Wire it with the power off, and face it the way the screen faces.
 
 ## Disabled, nothing wired
 

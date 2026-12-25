@@ -22,6 +22,7 @@
 
 #include "config.h"
 #include "sandy_audio_ctl.h"
+#include "sandy_range.h"
 #include "sandy_clock.h"
 #include "sandy_commands.h"
 #include "sandy_events.h"
@@ -107,6 +108,10 @@ static bool send_state(bool info) {
         mic_is_muted(MIC_LEFT) ? "true" : "false", mic_is_muted(MIC_RIGHT) ? "true" : "false",
         spk_get_volume(), wifi_sandy_rssi(), health);
     free(health);
+#if ENABLE_RANGE
+    if (range_fitted() && n > 0 && n < TX_MAX)
+        n += snprintf(s_tx + n, TX_MAX - n, ",\"near_on\":%s", range_is_on() ? "true" : "false");
+#endif
     if (info && n > 0 && n < TX_MAX) {
         char ssid[2 * 32 + 1];
         json_escape(wifi_sandy_ssid(), ssid, sizeof(ssid));

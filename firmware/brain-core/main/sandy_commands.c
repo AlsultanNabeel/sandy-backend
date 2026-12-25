@@ -7,6 +7,7 @@
 #include "sandy_motors.h"
 #include "sandy_face.h"
 #include "sandy_ota.h"
+#include "sandy_range.h"
 #include "sandy_led.h"
 #include "sandy_screen.h"
 #include "mbedtls/base64.h"
@@ -639,6 +640,9 @@ static bool _dispatch(const char *out, const char *val) {
     // "learn" arms the receiver; anything else is a code to replay.
     else if (!strcmp(out, "ir"))           ir_handle(val);
 #endif
+#if ENABLE_RANGE
+    else if (!strcmp(out, "near") && range_fitted()) range_set_on(!strcmp(val, "on"));
+#endif
     else if (!strcmp(out, "ota"))
         // Never a URL from the message: "force" (the owner's «update now») or nothing.
         ota_check_now(!strcmp(val, "force"));
@@ -697,7 +701,18 @@ static const char *OUTPUTS_JSON =
       "{\"id\":\"screen_size\",\"kind\":\"pwm\"}"
     "]";
 
-const char *commands_outputs_json(void) { return OUTPUTS_JSON; }
+const char *commands_outputs_json(void) {
+#if ENABLE_RANGE
+    // The one part a board may lack: declared only by one whose sensor answered.
+    static char with_near[768];
+    if (range_fitted()) {
+        const int n = snprintf(with_near, sizeof(with_near), "%.*s,{\"id\":\"near\",\"kind\":\"relay\"}]",
+                               (int)strlen(OUTPUTS_JSON) - 1, OUTPUTS_JSON);
+        if (n > 0 && n < (int)sizeof(with_near)) return with_near;
+    }
+#endif
+    return OUTPUTS_JSON;
+}
 
 const char *commands_capabilities_json(void) {
     return "[\"servo\",\"pwm\",\"buzzer\",\"audio\",\"events\"" FACE_CAPS RADIO_CAPS "]";
