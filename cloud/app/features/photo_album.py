@@ -17,6 +17,7 @@ from gridfs.errors import GridFSError
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.brain import lang
+from app.brain.when import local_text
 from app.db import configure, get_db
 from app.features import storage_cap
 
@@ -136,7 +137,7 @@ def _delete_file(grid_id: Any) -> bool:
 def _default_name(caption: str) -> str:
     if caption:
         return caption[:40]
-    return lang.say("photo_title", when=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
+    return lang.say("photo_title", when=local_text(datetime.now(timezone.utc)))
 
 
 def _clean(names: List[str]) -> List[str]:
