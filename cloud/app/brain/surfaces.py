@@ -276,6 +276,7 @@ ACTIONS: Dict[str, Entry] = {
     # ── the robot's firmware and the owner ───────────────────────────────────────
     "GET /api/firmware/manifest": a(_BOARD),
     "GET /api/firmware/image/<version>": a(_BOARD),
+    "POST /api/firmware/board-key": a(_OWNER),
     "POST /api/firmware/publish": a(_OWNER),
     "POST /api/firmware/rollout": a(_OWNER),
     "GET /api/owner/traces": a(_OWNER),

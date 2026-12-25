@@ -2,7 +2,10 @@
 #include <string.h>
 #include "nvs_flash.h"
 #include "nvs.h"
+#include "esp_efuse.h"
+#include "esp_hmac.h"
 #include "esp_log.h"
+#include "mbedtls/platform_util.h"   // zeroize key bytes
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -127,15 +130,45 @@ void nvs_flush_deferred(void) {
     }
 }
 
+// ── Opening a store ──
+// A board prepared for sale (scripts/provision_brain.py --seal) has a key in this eFuse block
+// that only its HMAC peripheral can use, and its stores are encrypted with what comes out of
+// it. Any other board has nothing there and its stores are plain. This only ever looks: no
+// code in the image writes an eFuse, so an update can never seal a board. ESP-IDF's own
+// nvs_flash_init() is not used for the same reason: it makes the key when it finds none.
+#define STORE_KEY_BLOCK  EFUSE_BLK_KEY5
+#define STORE_KEY_HMAC   HMAC_KEY5
+
+// The same derivation as ESP-IDF's HMAC scheme, which nvs_partition_gen follows too.
+static esp_err_t store_keys(nvs_sec_cfg_t *cfg) {
+    uint32_t seed[8];
+    for (int i = 0; i < 8; i++) seed[i] = 0xAEBE5A5A;
+    esp_err_t e = esp_hmac_calculate(STORE_KEY_HMAC, seed, sizeof(seed), cfg->eky);
+    for (int i = 0; i < 8; i++) seed[i] = 0xCEDEA5A5;
+    if (e == ESP_OK) e = esp_hmac_calculate(STORE_KEY_HMAC, seed, sizeof(seed), cfg->tky);
+    return e;
+}
+
+esp_err_t nvs_sandy_open_store(const char *partition) {
+    if (esp_efuse_get_key_purpose(STORE_KEY_BLOCK) != ESP_EFUSE_KEY_PURPOSE_HMAC_UP) {
+        return nvs_flash_init_partition(partition);
+    }
+    nvs_sec_cfg_t cfg;
+    esp_err_t e = store_keys(&cfg);
+    if (e == ESP_OK) e = nvs_flash_secure_init_partition(partition, &cfg);
+    mbedtls_platform_zeroize(&cfg, sizeof(cfg));
+    return e;
+}
+
 esp_err_t nvs_sandy_init(void) {
-    esp_err_t err = nvs_flash_init();
+    esp_err_t err = nvs_sandy_open_store(NVS_DEFAULT_PART_NAME);
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         // Everything stored goes: said loudly, and in every heartbeat of this boot.
         ESP_LOGE(TAG, "settings store %s — ERASING it: Wi-Fi, keys and settings are lost",
                  err == ESP_ERR_NVS_NO_FREE_PAGES ? "full" : "from a newer format");
         s_wiped = true;
         err = nvs_flash_erase();
-        if (err == ESP_OK) err = nvs_flash_init();
+        if (err == ESP_OK) err = nvs_sandy_open_store(NVS_DEFAULT_PART_NAME);
     }
     if (err != ESP_OK) {
         // Run on defaults rather than halt: every reader already treats a failed open as unset.

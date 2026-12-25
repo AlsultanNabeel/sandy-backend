@@ -1,3 +1,4 @@
+#include "sandy_nvs.h"
 #include "sandy_events.h"
 #include "sandy_wifi.h"
 #include "config.h"
@@ -191,7 +192,7 @@ void wifi_sandy_factory_reset(void) {
     // بنمسح الذاكرة كلها (مش sandy_wifi بس) وبنرجّع الهويّة بس، لأنها للجهاز مش للمالك.
     esp_wifi_restore();   // the driver's own copy (nvs.net80211)
     esp_err_t e = nvs_flash_erase();
-    if (e == ESP_OK) e = nvs_flash_init();
+    if (e == ESP_OK) e = nvs_sandy_open_store(NVS_DEFAULT_PART_NAME);
     if (e == ESP_OK) e = identity_save();
     ESP_LOGW(TAG, "factory reset — %s", e == ESP_OK ? "everything erased, identity kept"
                                                     : esp_err_to_name(e));

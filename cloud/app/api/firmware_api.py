@@ -3,6 +3,7 @@
   GET  /api/firmware/manifest?device_id=&v=   what the robot should run (204 = nothing)
   GET  /api/firmware/image/<version>          the signed image, streamed
   POST /api/firmware/publish | /api/firmware/rollout   Bearer SANDY_FIRMWARE_TOKEN
+  POST /api/firmware/board-key                the same: a board being prepared, and its first key
 
 The GETs are public: robots have no account, and boards verify the signature. A publish is
 checked here too, against the same public key the boards carry (`fw_pubkey.pem`): a release
@@ -24,7 +25,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from flask import Response, jsonify, request
 
-from app.features import firmware_store
+from app.features import device_keys, firmware_store, node_store
 
 logger = logging.getLogger(__name__)
 
@@ -135,3 +136,19 @@ def register_firmware_api(app):
         r = firmware_store.set_rollout(str(body.get("version") or ""), rollout,
                                        canary if isinstance(canary, list) else None)
         return jsonify(r), (200 if r.get("ok") else 400)
+
+    @app.route("/api/firmware/board-key", methods=["POST"])
+    def firmware_board_key():
+        if not _publisher_ok():
+            return jsonify({"error": "unauthorized"}), 401
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        code = str(body.get("pair") or "").strip()
+        node_id = node_store.code_to_node_id(code)
+        if len(code) < 4 or not node_id:
+            return jsonify({"error": "bad_code"}), 400
+        why = device_keys.register_factory_key(node_id, str(body.get("key") or ""),
+                                               replace=body.get("replace") is True)
+        if why:
+            return jsonify({"error": why}), 409 if why in ("paired", "exists") else 400
+        return jsonify({"ok": True, "node_id": node_id}), 200

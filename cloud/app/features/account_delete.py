@@ -133,6 +133,8 @@ _STM = "sandy_stm"
 NOT_ERASED: Dict[str, str] = {
     "sandy_auth": "sign-in attempt counters keyed by email and address, gone in their window",
     "sandy_device_keys": "a board's own key, keyed by device; unpairing (done first) revokes it",
+    "sandy_factory_keys": "the key a board was prepared with, keyed by device; it is the board's "
+                          "for whoever owns it next, no person in it",
     "node_pair_challenges": "pairing proofs keyed by node, five minutes then TTL",
     "sandy_ota_asks": "a robot's last check-for-updates ask, keyed by node, one minute then TTL",
     "sandy_env": "the server's own environment mark (prod or staging), not a person's",

@@ -5,6 +5,10 @@
 
 esp_err_t nvs_sandy_init(void);
 
+// Opens one NVS partition: encrypted on a board prepared for sale, plain on any other. Every
+// store is opened here, never with nvs_flash_init() (sandy_nvs.c says why).
+esp_err_t nvs_sandy_open_store(const char *partition);
+
 // The store was erased at this boot to recover (full, or written by a newer format):
 // Wi-Fi, the board's keys and every setting went with it. For the heartbeat.
 bool nvs_sandy_wiped(void);

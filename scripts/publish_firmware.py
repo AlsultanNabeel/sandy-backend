@@ -14,6 +14,10 @@ The private key is ~/.sandy-signing/firmware-signing-key.pem (outside iCloud, en
 https://…herokuapp.com) and SANDY_FIRMWARE_TOKEN in the environment (or in
 ~/.sandy-signing/.sandy-publish.env as KEY=value lines).
 
+Once a robot is prepared for sale with its boot locked (provision_brain.py --seal), it starts
+only what the boot key signed: main/boot_pubkey.pem is then in the repo, and every published
+image carries that signature too (any other robot ignores it). That needs the ESP-IDF shell.
+
 Widen a release later:
     python3 scripts/publish_firmware.py --rollout-only 0.9.2 --rollout 25
 
@@ -25,6 +29,7 @@ Flash the owner's dev build over the LAN (its /update takes only signed images):
 import argparse
 import getpass
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -54,6 +59,10 @@ PUBLIC = FW / "main" / "fw_pubkey.pem"
 # Off the iCloud-synced Desktop, in a folder only the owner can read (the transfer steps).
 SIGNING_DIR = pathlib.Path("~/.sandy-signing").expanduser()
 DEFAULT_KEY = SIGNING_DIR / "firmware-signing-key.pem"
+# The boot key of robots prepared for sale (firmware_keygen.py --boot makes both halves).
+BOOT_KEY = SIGNING_DIR / "boot-signing-key.pem"
+BOOT_PUBLIC = FW / "main" / "boot_pubkey.pem"
+FLASH_SECTOR = 4096
 ENV_FILE = SIGNING_DIR / ".sandy-publish.env"
 
 _SECRET_NAME = re.compile(r"PASS|KEY|PAIR|USER|SSID|TOKEN|HOST", re.I)
@@ -113,9 +122,25 @@ def stale_options(defaults: str, built: str) -> list:
     return [name for name, value in asked if (have.get(name) or "n") != value.strip().strip('"')]
 
 
-def _refuse_stale(path: pathlib.Path) -> None:
-    stale = stale_options((FW / "sdkconfig.defaults").read_text(),
-                          (path.parent / "config" / "sdkconfig.cmake").read_text())
+# Options that write the chip's eFuses, for good, on whatever board the build starts on.
+# firmware/brain-core/CMakeLists.txt refuses to build with one; this is the second lock.
+BURNING_OPTIONS = ("CONFIG_SECURE_BOOT", "CONFIG_SECURE_FLASH_ENC_ENABLED",
+                   "CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK", "CONFIG_NVS_SEC_KEY_PROTECT_USING_HMAC")
+
+
+def burning_options(built: str) -> list:
+    """The options in BURNING_OPTIONS a build (its config/sdkconfig.cmake) has on."""
+    have = dict(re.findall(r'^set\((CONFIG_\w+) "(.*)"\)$', built, re.M))
+    return [name for name in BURNING_OPTIONS if have.get(name) == "y"]
+
+
+def refuse_stale(path: pathlib.Path) -> None:
+    built = (path.parent / "config" / "sdkconfig.cmake").read_text()
+    burning = burning_options(built)
+    if burning:
+        sys.exit(f"{path}: built with {', '.join(burning)}, which would change every robot it "
+                 "reaches for good. Never published")
+    stale = stale_options((FW / "sdkconfig.defaults").read_text(), built)
     if stale:
         sys.exit(f"{path}: built without {', '.join(stale)} from sdkconfig.defaults. "
                  "Delete firmware/brain-core/sdkconfig and build again")
@@ -188,7 +213,7 @@ def main() -> int:
         return _flash_lan(a)
 
     if a.check:
-        _refuse_stale(IMAGE)
+        refuse_stale(IMAGE)
         image = IMAGE.read_bytes()
         refused = brain_image_refused(image, _version(), _secret_values(FW / "main"))
         if refused:
@@ -216,12 +241,35 @@ def main() -> int:
             sys.exit(refused)
         path, dev_ok, a.canary = DEVOTA_IMAGE, True, a.dev_to
         a.notes = f"DEV build for {a.dev_to} only, never widen. {a.notes}".strip()
-    _refuse_stale(path)
+    refuse_stale(path)
     image = path.read_bytes()
     refused = brain_image_refused(image, version, _secret_values(FW / "main"), dev_ok)
     if refused:
         sys.exit(f"{path}: {refused}")
-    return _sign_and_upload(a, base, token, version, image)
+    return _sign_and_upload(a, base, token, version, boot_signed(image))
+
+
+def boot_signed(image: bytes, ask=lambda: getpass.getpass("boot key password: ")) -> bytes:
+    """The image with the boot key's signature after it (ESP-IDF's secure boot v2 block, in a
+    sector of its own), or as it is while no robot has its boot locked."""
+    if not BOOT_PUBLIC.exists():
+        return image
+    if not BOOT_KEY.exists():
+        sys.exit(f"no boot key at {BOOT_KEY}: robots with a locked boot would refuse this image")
+    try:
+        from espsecure import generate_signature_block_using_private_key
+    except ImportError:
+        sys.exit("signing for a locked boot needs esptool: run this from the ESP-IDF shell")
+    key = load_signing_key(BOOT_KEY, ask)
+    public = key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    if public != BOOT_PUBLIC.read_bytes():
+        sys.exit(f"{BOOT_KEY} does not match {BOOT_PUBLIC}: a locked boot would refuse this image")
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption())
+    image += b"\xff" * (-len(image) % FLASH_SECTOR)
+    block = generate_signature_block_using_private_key([io.BytesIO(pem)], image)
+    return image + block.ljust(FLASH_SECTOR, b"\xff")
 
 
 def load_signing_key(path: pathlib.Path, ask=lambda: getpass.getpass("signing key password: ")):

@@ -1,4 +1,5 @@
 #include "sandy_identity.h"
+#include "sandy_nvs.h"
 #include "sandy_status.h"
 
 #include <stdio.h>
@@ -6,7 +7,6 @@
 
 #include "esp_log.h"
 #include "nvs.h"
-#include "nvs_flash.h"
 
 // The retail (OTA) build compiles the placeholder example, never real secrets.
 #if SANDY_RETAIL || defined(SANDY_NO_SECRETS)
@@ -71,7 +71,7 @@ esp_err_t identity_init(void) {
 
     // Optional: older and developer boards have no factory partition.
     bool have_factory = false;
-    if (nvs_flash_init_partition(FACTORY_PART) == ESP_OK) {
+    if (nvs_sandy_open_store(FACTORY_PART) == ESP_OK) {
         have_factory = nvs_open_from_partition(FACTORY_PART, FACTORY_NS, NVS_READONLY,
                                                &factory) == ESP_OK;
     }

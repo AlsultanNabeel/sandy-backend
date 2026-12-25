@@ -1,0 +1,20 @@
+# The bootloader of a board prepared for sale, and nothing else: scripts/provision_brain.py
+# --seal builds it on top of sdkconfig.defaults, signs it and flashes it. On its first start it
+# turns on secure boot and flash encryption FOR GOOD. Never build the app with this file: the app
+# is the same published image for every board, and has none of it.
+
+# Only what is signed with the owner's boot key starts.
+CONFIG_SECURE_BOOT=y
+CONFIG_SECURE_BOOT_V2_ENABLED=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+# Left unsigned by the build: unsigned, it burns nothing on any board. The script signs it.
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=n
+
+# The flash is encrypted with a key the chip makes and never shows, and the cable can no longer
+# read or replace what is in it. Updates come over the air only.
+CONFIG_SECURE_FLASH_ENC_ENABLED=y
+CONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE=y
+CONFIG_SECURE_ENABLE_SECURE_ROM_DL_MODE=y
+
+# It must fit below the partition table (0x8000), its signature included: no words.
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y

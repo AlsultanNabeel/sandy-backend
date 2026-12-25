@@ -317,9 +317,10 @@ def _build(rule, args):
 _ENDS_THE_SIGN_IN = ("api_account_sign_out_others", "api_account_reset", "api_account_delete")
 
 
-# Signing in answers 401 to a wrong password, and publishing a release to a wrong release key,
-# signed in or not.
-_SIGNS_IN = ("api_auth_", "api_email_", "firmware_publish", "firmware_rollout")
+# Signing in answers 401 to a wrong password, and publishing a release or registering a board's
+# first key to a wrong release key, signed in or not (the last has its own test below).
+_SIGNS_IN = ("api_auth_", "api_email_", "firmware_publish", "firmware_rollout",
+             "firmware_board_key")
 
 
 def _walk(c, uid, values, methods=None):
@@ -355,6 +356,23 @@ def _nothing_reached(c, db, values) -> None:
     changed = sorted(k for k in before if k in after and after[k] != before[k])
     assert not gone, f"another account deleted my rows: {gone[:20]}"
     assert not changed, f"another account changed my rows: {changed[:20]}"
+
+
+def test_an_account_can_never_register_a_boards_first_key(c, brain_db, monkeypatch):  # noqa: F811
+    """Only the release key does, whoever is signed in and whatever the board's state."""
+    from app import config
+    from app.features import device_keys
+    monkeypatch.setattr(config, "SANDY_FIRMWARE_TOKEN", "the-release-key")
+    first, other = "ab" * 32, "cd" * 32
+
+    def post(headers, key, **more):
+        return c.post("/api/firmware/board-key", headers=headers,
+                      json={"pair": "SANDY-9", "key": key, **more}).status_code
+    assert post(_h(B), other) == 401
+    assert brain_db["sandy_factory_keys"].count_documents({}) == 0
+    assert post({"Authorization": "Bearer the-release-key"}, first) == 200
+    assert post(_h(B), other, replace=True) == 401
+    assert device_keys.factory_key("sandy9") == first.encode()
 
 
 def test_what_the_app_made_for_me_is_out_of_another_accounts_reach(app):
