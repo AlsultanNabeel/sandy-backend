@@ -34,10 +34,13 @@ extension ScreenSnapshots {
             }))
             let bought: [JSONValue] = [
                 .object(["name": .string(ar ? "تونة قطع" : "Tuna chunks"), "qty": .number(3), "price": .number(59.25)]),
-                .object(["name": .string(ar ? "خل" : "Vinegar"), "qty": .number(1), "price": .number(4.25)])]
+                .object(["name": .string(ar ? "خل" : "Vinegar"), "qty": .number(1), "price": .number(4.25)]),
+                .object(["name": .string(ar ? "جبنة بيضا" : "White cheese"), "qty": .number(390), "unit": .string("g"),
+                         "price": .number(16.36)]),
+                .object(["name": .string(""), "price": .number(26.59)])]
             let receipt = LogEntry(id: "e2", kind: "expense", text: ar ? "سوق الحارة" : "Corner Market", at: made,
-                                   data: ["amount": .number(63.5), "category": .string("food"),
-                                          "lines": .array(bought), "tax": .number(9.2)], source: "chat")
+                                   data: ["amount": .number(110.95), "category": .string("food"),
+                                          "lines": .array(bought), "lines_rest": .number(4.5), "tax": .number(9.2)], source: "chat")
             try await snap("detail-receipt", lang, BubbleHost(close: {}, content: { close in
                 BlockDetailCard(subject: .entry(receipt), title: ar ? "مصروف" : "Expense",
                                 save: { _ in }, delete: {}, dismiss: close)

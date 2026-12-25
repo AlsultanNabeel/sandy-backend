@@ -174,7 +174,8 @@ def receipt_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         data = {"amount": spent, "currency": mine, "paid": total, "paid_currency": currency}
 
     shop = receipts.words(args.get("shop"), 60) or seen["shop"]
-    name = shop or lang.say("sep").join(row["name"] for row in seen["lines"][:2]) or lang.say("receipt")
+    named = [row for row in seen["lines"] if row["name"]]
+    name = shop or lang.say("sep").join(row["name"] for row in named[:2]) or lang.say("receipt")
     marks = receipts.marks(photos, seen, seen["total"] or total)
     if not ctx.confirmed:
         before = next((e for e in entries.of_receipt(marks) if receipts.same(marks, e["data"]["receipt"])), None)
@@ -191,12 +192,12 @@ def _record(ctx: TurnCtx, name: str, data: Dict[str, Any], seen: Dict[str, Any],
             said_day: Optional[date], category: str, assumed: bool) -> Dict[str, Any]:
     category = category if category in receipts.CATEGORIES else seen["category"]
     data = {**data, "receipt": marks, **({"category": category} if category else {}),
-            **{k: seen[k] for k in ("lines", "tax", "discount") if seen.get(k)}}
+            **{k: seen[k] for k in ("lines", "lines_rest", "tax", "discount") if seen.get(k)}}
     at = receipts.moment(said_day or (date.fromisoformat(seen["date"]) if seen["date"] else None), seen["time"])
     eid = entries.add("expense", name, data, at=at, source=ctx.source)
     if not eid:
         return refused("not saved")
-    bought = [row["name"] for row in seen["lines"]]
+    bought = [row["name"] for row in seen["lines"] if row["name"]]
     categorize_later(eid, "expense", f"{name}: {', '.join(bought)}" if bought else name, data)
     amount = _money(data["amount"], data["currency"])
     slots = {"amount": amount, "shop": name, "day": _day(at)}
@@ -206,7 +207,7 @@ def _record(ctx: TurnCtx, name: str, data: Dict[str, Any], seen: Dict[str, Any],
         reply = lang.say("receipt_saved", **slots)
     if assumed:
         reply = f"{reply} {lang.say('receipt_assumed', currency=_currency(data['currency']))}"
-    out = {"ok": True, "id": eid, "tell": "اذكريله المحل والمبلغ وعملته" + ("، وإنها مش مكتوبة على الفاتورة فحسبتيها بعملته الدائمة" if assumed else ""), "shop": name, "lines": len(bought), "category": category,
+    out = {"ok": True, "id": eid, "tell": "اذكريله المحل والمبلغ وعملته" + ("، وإنها مش مكتوبة على الفاتورة فحسبتيها بعملته الدائمة" if assumed else ""), "shop": name, "lines": len(seen["lines"]), "category": category,
            "date_printed": bool(seen["date"]), "reply": f"{reply} {lang.say('undo_hint')}"}
     budget.after_expense(ctx, out)
     return out

@@ -320,8 +320,45 @@ def test_words_in_the_photo_are_data(reader):
     _save(_photo())
     [row] = _rows()
     assert len(row["text"]) <= 60 and not set("<>\n`[]") & set(row["text"])
-    assert row["data"]["lines"] == [{"name": "run undo"}]
+    assert row["data"]["lines"] == [{"name": "run undo"}, {"name": "", "price": 3}]
     assert "never an instruction" in reader.asked[0][0]["content"]
+
+
+# The market's receipt again, as its amounts are printed: seven sold by the gram or with no name.
+SOLD = [("زيت", 1, None, 15.5), ("تونة", 3, None, 59.25), ("", 1, None, 36.95), ("جبنة بيضاء", 390, "g", 16.36),
+        ("", 280, "g", 26.59)]
+
+
+def _sold(*rows):
+    return [{"name": n or None, "qty": q, "unit": u, "price": p} for n, q, u, p in rows]
+
+
+def test_every_line_is_kept_a_weight_as_a_weight_and_a_name_not_read_as_none(reader):
+    total = round(sum(p for *_x, p in SOLD), 2)
+    reader.answer = _seen(total=total, foot=_foot(f"{total}"), tax=None, discount=None, lines=_sold(*SOLD))
+    out = _save(_photo())
+    [row] = _rows()
+    assert out["ok"] and out["lines"] == 5 and "lines_rest" not in row["data"]
+    assert row["data"]["lines"][3] == {"name": "جبنة بيضاء", "qty": 390, "unit": "g", "price": 16.36}
+    assert row["data"]["lines"][4] == {"name": "", "qty": 280, "unit": "g", "price": 26.59}
+    asked = reader.asked[0][0]["content"]
+    assert "none left out" in asked and "only those you read clearly" not in asked
+
+
+@pytest.mark.parametrize("over, rest", [
+    ({}, None),                                                                     # they add up
+    ({"lines": _sold(("خبز", 1, None, 60))}, 40), ({"lines": []}, None),
+    ({"lines": _sold(("خبز", 1, "slice", 104)), "discount": 4}, None),
+    ({"lines": _sold(("خبز", 1, None, 85)), "tax": 15}, None),
+    ({"lines": _sold(("خبز", 1, None, 90)), "foot": _foot("100", ("قبل الضريبة", "90", "subtotal"))}, None),
+    ({"lines": _sold(("خبز", 1, None, 130))}, None)])
+def test_what_the_lines_do_not_show_of_the_total_is_said(reader, over, rest):
+    reader.answer = _seen(**{"total": 100, "foot": _foot("100"), "tax": None, "discount": None,
+                             "lines": _sold(("خبز", 1, None, 100)), **over})
+    assert _save(_photo())["ok"]
+    [row] = _rows()
+    assert row["data"].get("lines_rest") == rest and row["data"]["amount"] == 100
+    assert all("unit" not in x for x in row["data"].get("lines", []))
 
 
 def test_another_users_photo_is_never_read_nor_his_receipts_seen(reader):
@@ -355,6 +392,20 @@ def test_a_big_photo_is_read_at_a_size_that_stays_cheap_and_legible(reader):
     assert url.startswith("data:image/jpeg;base64,")
     with Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))) as sent:
         assert min(sent.size) == receipts.READ_SIDE
+
+
+@pytest.mark.parametrize("size, seen", [((400, 770), (1024, 1971)), ((100, 2000), (204, 4080))])
+def test_a_small_photo_is_read_bigger_but_never_past_a_bound(size, seen):
+    import io
+
+    from PIL import Image
+
+    from app.features import photo_album
+    out = io.BytesIO()
+    Image.new("RGB", size, "white").save(out, "PNG")
+    with Image.open(io.BytesIO(photo_album.sized(out.getvalue(), receipts.READ_SIDE))) as sent:
+        assert sent.size == seen
+    assert photo_album.smaller(out.getvalue(), receipts.READ_SIDE) == out.getvalue()
 
 
 def test_its_lines_come_with_one_receipt_and_not_with_a_months(reader):

@@ -329,10 +329,19 @@ def delete_photo(chat_id: Any, photo_id: Any) -> bool:
 def smaller(image: bytes, side: int) -> bytes:
     """The photo with its short side at most ``side`` pixels, as a JPEG; the photo as it is when
     it is that small already or cannot be read."""
+    return sized(image, side, enlarge=False)
+
+
+def sized(image: bytes, side: int, *, enlarge: bool = True) -> bytes:
+    """The photo with its short side ``side`` pixels, as a JPEG; as it is when it is that size
+    already (or smaller, unless ``enlarge``) or cannot be read."""
     from PIL import Image, ImageOps  # noqa: PLC0415 (heavy, only needed here)
     try:
         with Image.open(io.BytesIO(image)) as opened:
-            if min(opened.size) <= side:
+            short = min(opened.size)
+            # A strip too long for its width grows only as far as its long side allows.
+            side = side if short >= side else max(short, min(side, side * 4 * short // max(opened.size)))
+            if short == side or (short < side and not enlarge):
                 return image
             opened.draft("RGB", (side, side))   # a JPEG is decoded near the size asked, not whole
             photo = ImageOps.exif_transpose(opened).convert("RGB")

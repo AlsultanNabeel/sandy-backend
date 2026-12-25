@@ -87,15 +87,21 @@ final class BlockDetailTests: XCTestCase {
 
     func testAReceiptsExpenseShowsWhatWasBought() throws {
         let json = #"""
-        {"id":"1","kind":"expense","text":"Zahran Market","data":{"amount":293.99,"currency":"EGP","discount":5,
+        {"id":"1","kind":"expense","text":"Zahran Market","data":{"amount":293.99,"currency":"EGP","discount":5,"lines_rest":12.5,
          "lines":[{"name":"Tuna","qty":3,"price":59.25},{"name":"Vinegar","qty":1,"price":4.25},{"name":"Bag"},
-                  {"price":2}]}}
+                  {"name":"Cheese","qty":390,"unit":"g","price":16.36},{"name":"","price":2},{"qty":2}]}}
         """#
         let entry = try JSONDecoder().decode(LogEntry.self, from: Data(json.utf8))
         let receipt = try XCTUnwrap(ReceiptDetails(entry))
         XCTAssertEqual(receipt.lines, [.init(name: "Tuna", quantity: 3, price: 59.25),
                                        .init(name: "Vinegar", quantity: nil, price: 4.25),
-                                       .init(name: "Bag", quantity: nil, price: nil)])
+                                       .init(name: "Bag", quantity: nil, price: nil),
+                                       .init(name: "Cheese", quantity: 390, unit: "g", price: 16.36),
+                                       .init(name: "", quantity: nil, price: 2)])
+        XCTAssertEqual(receipt.rest, 12.5)
+        for unit in ReceiptDetails.units {
+            XCTAssertTrue(lang.s("blocks.receipt.unit." + unit).contains("%@"))
+        }
         XCTAssertEqual(receipt.discount, 5)
         XCTAssertNil(receipt.tax)
         XCTAssertNil(ReceiptDetails(LogEntry(id: "2", kind: "expense", text: "Lunch", at: nil,

@@ -50,10 +50,12 @@ KINDS: Tuple[Kind, ...] = (
     # category: food | transport | shopping | bills | fun | health | other
     # item_ids: the list items this purchase ticked (`tools_blocks._bought`), reopened with it.
     # From a receipt (`brain/tools_receipts`): currency is the amount's; paid and paid_currency what
-    # was printed when he paid in another; lines [{name, qty, price}]; receipt the marks that tell it again.
+    # was printed when he paid in another; lines [{name, qty, unit, price}],
+    # a name that could not be read empty; lines_rest what of the total they do not show; receipt the
+    # marks that tell it again.
     Kind("expense", LOG, "مصروف", "Expense", "creditcard", {
         "amount": _F, "category": _S, "note": _S, "item_ids": _L,
-        "currency": _S, "paid": _F, "paid_currency": _S, "lines": _L, "tax": _F, "discount": _F,
+        "currency": _S, "paid": _F, "paid_currency": _S, "lines": _L, "lines_rest": _F, "tax": _F, "discount": _F,
         "receipt": _L},
         ("مصروف", "مصاريف", "مصروفات", "صرفت", "صرفيات", "دفعت")),
     Kind("habit", LOG, "عادة", "Habit check-in", "checkmark.circle", {
