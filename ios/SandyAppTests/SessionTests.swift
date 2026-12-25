@@ -344,4 +344,18 @@ final class SessionTests: XCTestCase {
             XCTAssertNil(api.token)
         }
     }
+
+    /// Final audit: the profile asked for just before a sign-out landed after it, and the next
+    /// account was called by the last one's name.
+    func testAProfileReadAcrossASignOutIsDropped() async throws {
+        let state = AppState()
+        state.api.token = Self.token("profile")
+        StubNetwork.install(json: #"{"done":true,"preferred_name":"سلمى","interests":[],"name":""}"#)
+        StubNetwork.delay("GET", by: 0.4)
+        let reading = Task { await state.refreshOnboarding() }
+        try await Task.sleep(for: .milliseconds(100))
+        state.signOut()
+        await reading.value
+        XCTAssertEqual(state.onboarding.preferredName, "", "the last account's name stayed for the next one")
+    }
 }

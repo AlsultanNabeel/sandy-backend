@@ -215,4 +215,67 @@ final class BlockStoreTests: XCTestCase {
         store.delete(api: api, try XCTUnwrap(store.found?.first))
         XCTAssertEqual(store.found?.isEmpty, true, "a deleted entry stayed in the search results")
     }
+
+    private func writes() -> [String] {
+        StubNetwork.requests.compactMap { request in
+            guard let method = request.httpMethod, method != "GET" else { return nil }
+            let body = (try? JSONSerialization.jsonObject(with: StubNetwork.body(of: request))) as? [String: Any]
+            return method == "POST" ? "POST " + (body?["text"] as? String ?? "") : method
+        }
+    }
+
+    /// Final audit: on a slow network a delete went ahead of the add it was for (404, «gone
+    /// already»), and the row came back with the next reload.
+    func testADeleteNeverReachesTheServerBeforeItsAdd() async throws {
+        serve("")
+        let store = ItemsStore(list: "shopping")
+        await store.load(api: api)
+        StubNetwork.delay("POST", by: 0.3)
+        await store.add(api: api, text: "خبز")
+        await store.addWithUndo(api: api, text: "حليب")
+        UndoCenter.shared.undo()
+        for _ in 0..<100 where writes().count < 3 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(writes(), ["POST خبز", "POST حليب", "DELETE"], "«تراجع» went before its add")
+
+        await store.add(api: api, text: "بيض")
+        await store.add(api: api, text: "جبنة")
+        store.delete(api: api, try XCTUnwrap(store.items.last))
+        UndoCenter.shared.commitNow()
+        for _ in 0..<100 where writes().count < 6 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(Array(writes().dropFirst(3)), ["POST بيض", "POST جبنة", "DELETE"],
+                       "the delete went before its add")
+    }
+
+    /// Final audit: a monthly task late by more than a month took its next day from the short
+    /// month it passed through (31 January became 28 March; the server says 31 March).
+    func testALateMonthlyTaskKeepsItsDayPastAShortMonth() throws {
+        let cal = Calendar.current
+        func day(_ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: month, day: day, hour: 9)))
+        }
+        let next = ItemsStore.nextDue(try day(1, 31), rule: "monthly", now: try day(3, 10))
+        XCTAssertEqual(next, try day(3, 31))
+        XCTAssertEqual(ItemsStore.nextDue(try day(1, 31), rule: "monthly", now: try day(2, 1)), try day(2, 28))
+        XCTAssertEqual(ItemsStore.nextDue(try day(3, 1), rule: "weekly", now: try day(3, 10)), try day(3, 15))
+    }
+
+    /// Final audit: an expense added and then deleted (or refused) still counted in My Life's total.
+    func testAnExpenseDeletedOrChangedLeavesMyLifesTotal() async throws {
+        serve("")
+        LogStore.forgetMade()
+        defer { LogStore.forgetMade() }
+        func counted() -> Double {
+            LogStore.madeSince(.distantPast).reduce(0) { $0 + ($1.amount ?? 0) }
+        }
+        let store = LogStore(kind: "expense")
+        _ = await store.add(api: api, kind: "expense", text: "قهوة", amount: 40)
+        XCTAssertEqual(counted(), 40)
+        let entry = try XCTUnwrap(store.entries.first)
+        store.update(api: api, entry, text: "قهوة", amount: 55, at: Date())
+        XCTAssertEqual(counted(), 55, "the total kept the amount before the edit")
+        store.delete(api: api, try XCTUnwrap(store.entries.first))
+        XCTAssertEqual(counted(), 0, "a deleted expense still counts")
+        UndoCenter.shared.undo()
+        XCTAssertEqual(counted(), 55, "«تراجع» did not count it again")
+    }
 }
