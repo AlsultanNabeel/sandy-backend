@@ -111,9 +111,9 @@ GROUPS: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = {
         "ليش ما عمل", "ليش ما شغل", "ليش ما نفذ", "what can you", "yourself", "your parts", "your tools",
         "your mic", "your speaker", "your screen", "your neck", "sensor", "are you working", "broken",
         "did it work", "did that work", "why didn't", "why did it", "failed")),
-    "app": ("إعداداتها (لهجتها، ميزانيته، أي موديل بيرد، طول ردودها)، ترتيب شاشات التطبيق، الإشعارات، وقت التركيز؛ مش remember لإعداد", (
+    "app": ("إعداداتها (لهجتها، ميزانيته، عملته، أي موديل بيرد، طول ردودها)، ترتيب شاشات التطبيق، الإشعارات، وقت التركيز؛ مش remember لإعداد", (
         "settings", "screen_layout", "notifications", "focus"), (
-        "اعداد", "إعداد", "الاعداد", "الإعداد", "لهج", "ميزاني", "شاش", "الشاش", "الرئيسي", "ترتيب",
+        "اعداد", "إعداد", "الاعداد", "الإعداد", "لهج", "ميزاني", "عملتي", "العملة", "عملة", "currency", "شاش", "الشاش", "الرئيسي", "ترتيب",
         "رتب", "اشعار", "إشعار", "الاشعار", "الإشعار", "تركيز", "ازعاج", "إزعاج", "setting",
         "موديل", "الموديل", "model", "ردودك", "اختصر", "أطول", "اطول", "أقصر", "اقصر", "طوّل",
         "طول", "replies", "answers", "shorter", "longer", "brief", "dialect", "budget", "screen", "home screen", "layout", "notification", "focus",

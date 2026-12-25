@@ -49,7 +49,7 @@ _PROMPT = (
     "Answer with JSON only:\n"
     '{"kind": "receipt" | "unpaid" | "refund" | "other", "shop": "", '
     '"foot": [{"label": "", "amount": "", "is": ""}], "total": 0, '
-    '"currency_printed": "", "currency": "", "place_currency": "", "date_printed": "", "date": "YYYY-MM-DD", "time": "HH:MM", "number": "", '
+    '"currency_printed": "", "currency": "", "date_printed": "", "date": "YYYY-MM-DD", "time": "HH:MM", "number": "", '
     '"category": "", "tax": 0, "discount": 0, "lines": [{"name": "", "qty": 1, "price": 0}], '
     '"unclear": []}\n'
     "- kind: receipt = money already paid; unpaid = a bill, invoice or quote still to be paid; "
@@ -63,8 +63,8 @@ _PROMPT = (
     "- total: the one of them the purchase came to, after tax and discount, as a plain number with "
     "Western digits. Never the subtotal, the cash handed over, the change or the card's balance.\n"
     "- currency_printed: the currency's sign or name exactly as printed, null when none is. currency: "
-    "its ISO code (ILS, EGP, JOD, USD...), only when one is printed. place_currency: the ISO code of "
-    "the money used where the shop is, when its address, phone or name tells the country; else null.\n"
+    "its ISO code (ILS, EGP, JOD, USD...), only when one is printed; the shop's "
+    "country is not a printed currency.\n"
     "- date_printed: the purchase date exactly as printed; date: your reading of it.\n"
     "- number: the receipt's or invoice's own number.\n"
     f"- category: one of {', '.join(CATEGORIES)}, when the purchase makes it clear.\n"
@@ -262,7 +262,7 @@ def checked(raw: Any) -> Optional[Dict[str, Any]]:
     clock = words(raw.get("time"), 5).translate(_DIGITS)
     out: Dict[str, Any] = {
         "kind": raw["kind"], "shop": words(raw.get("shop"), 60), "total": total, "currency": currency,
-        "place_currency": _code(raw.get("place_currency")), "date": found.isoformat() if found else "", "number": words(raw.get("number"), 40),
+        "date": found.isoformat() if found else "", "number": words(raw.get("number"), 40),
         "time": clock if re.fullmatch(r"\d{1,2}:\d{2}", clock) else "",
         "category": raw.get("category") if raw.get("category") in CATEGORIES else "",
         "lines": _lines(raw.get("lines")), "unclear": sorted(unclear)}

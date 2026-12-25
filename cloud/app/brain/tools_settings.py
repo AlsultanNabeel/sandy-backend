@@ -1,4 +1,4 @@
-"""`settings`: her dialect, his monthly spending limit, which model writes his chat replies, how
+"""`settings`: her dialect, his monthly spending limit, his currency, which model writes his chat replies, how
 long her replies are and his «reply on the robot» switch, from
 the chat and the call, the robot's call included (20 Dec 2026). Before, only the app's Persona
 screen (`/api/persona`) and My Life's budget field (`/api/budget`) changed the first two; the
@@ -23,16 +23,17 @@ ACTIONS = ("status", "set")
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "settings",
      "description": ("إعدادات ساندي، نفسها اللي بالتطبيق: status «شو لهجتك؟»، «قديش ميزانيتي؟»؛ set dialect "
-                     "«احكي مصري»، budget حد المصروف بالشهر «حطّلي ميزانية 3000 بالشهر» (0 بيشيلها)، "
+                     "«احكي مصري»، budget حد المصروف بالشهر «حطّلي ميزانية 3000 بالشهر» (0 بيشيلها)، currency عملته الدائمة لمصاريفه «عملتي الشيكل»، "
                      "reply_on_robot ردودك بالشات والمكالمة بتطلع من سماعة الروبوت «خلي الروبوت يرد» true، "
                      "«رجعي ردي عالجوال» false. reply_model أي موديل بيكتب ردود الشات: «جاوبيني دايماً بالموديل الكبير/الأذكى» big، «رجعيه تلقائي/أسرع» auto (المكالمة إلها موديلها)، "
                      "reply_length طول ردودك دايماً: «خلي ردودك أطول» long، «اختصري دايماً» short، «وسط» normal، «على قد السؤال» auto؛ «اختصري» لجواب واحد مش إعداد. "
                      "غيّري فوراً بلا سؤال. Read or change her dialect, his monthly "
-                     "spending limit, which model writes chat replies, how long her replies always are, and whether her replies are spoken by the robot."),
+                     "spending limit, the currency his spending is counted in, which model writes chat replies, how long her replies always are, and whether her replies are spoken by the robot."),
      "parameters": {"type": "object", "properties": {
          "action": {"type": "string", "enum": list(ACTIONS)},
          "dialect": {"type": "string", "enum": sorted(DIALECT_PRESETS)},
          "budget": {"type": "number", "description": "حد المصروف بالشهر، 0 بيشيله"},
+         "currency": {"type": "string", "description": "ISO (ILS, JOD, USD...)؛ none بتشيلها. المصاريف القديمة ما بتتغيّر"},
          "reply_model": {"type": "string", "enum": list(users_store.REPLY_MODELS),
                          "description": "auto: الخفيف للحكي والكبير للأدوات؛ big: الكبير دايماً"},
          "reply_length": {"type": "string", "enum": list(users_store.REPLY_LENGTHS)},
@@ -46,7 +47,7 @@ def _status(user_id: str) -> Dict[str, Any]:
     persona = users_store.get_persona(user_id)
     return {"dialect": persona["dialect"], "reply_model": persona["reply_model"],
             "reply_length": persona["reply_length"],
-            "budget": users_store.get_budget(user_id),
+            "budget": users_store.get_budget(user_id), "currency": users_store.get_currency(user_id),
             "reply_on_robot": users_store.reply_on_robot(user_id)}
 
 
@@ -60,7 +61,8 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     dialect, budget, on_robot = args.get("dialect"), args.get("budget"), args.get("reply_on_robot")
     reply_model = args.get("reply_model")
     reply_length = args.get("reply_length")
-    if all(v is None for v in (dialect, budget, on_robot, reply_model, reply_length)):
+    currency = args.get("currency")
+    if all(v is None for v in (dialect, budget, currency, on_robot, reply_model, reply_length)):
         return refused("nothing_to_change", reply=lang.say("notify_nothing"))
     if on_robot is not None and not isinstance(on_robot, bool):
         return refused("bad_switch")
@@ -74,10 +76,17 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if budget is not None and (isinstance(budget, bool) or not isinstance(budget, (int, float))
                                or budget < 0):
         return refused("bad_amount", reply=lang.say("settings_bad_budget"))
+    if currency is not None:
+        currency = str(currency).strip().upper()
+        currency = "" if currency == "NONE" else currency
+        if not users_store.is_currency(currency):
+            return refused("bad_currency", reply=lang.say("settings_bad_currency"))
     if (dialect or reply_model or reply_length) and not users_store.set_persona(
             uid, dialect=dialect, reply_model=reply_model, reply_length=reply_length):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
     if budget is not None and not users_store.set_budget(uid, float(budget)):
+        return refused("not_saved", reply=lang.say("ir_not_saved"))
+    if currency is not None and not users_store.set_currency(uid, currency):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
     if on_robot is not None and not robot_voice.set_wanted(uid, on_robot):
         return refused("not_saved", reply=lang.say("ir_not_saved"))

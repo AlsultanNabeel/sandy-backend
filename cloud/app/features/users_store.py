@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -328,11 +329,17 @@ def set_onboarding(
 
 
 def get_currency(user_id: str) -> str:
-    """The currency he said his spending is counted in (its ISO code); "" when he never did."""
+    """The currency he chose his spending to be counted in (its ISO code); "" when he never did."""
     return str((get_user(user_id) or {}).get("currency") or "")
 
 
+def is_currency(code: Any) -> bool:
+    """Whether ``code`` can be chosen: three Latin capitals, or "" for none."""
+    return isinstance(code, str) and re.fullmatch(r"([A-Z]{3})?", code) is not None
+
+
 def set_currency(user_id: str, code: str) -> bool:
+    """Counts from the next expense on; what is recorded stays as it was."""
     coll = _coll()
     if coll is None or not user_id:
         return False

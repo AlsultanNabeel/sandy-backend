@@ -267,6 +267,7 @@ _PROMPTS = {
     # Not said at all: the letters a group's word may carry in front, matched in his message.
     "brain/tool_groups.py": {"_PREFIX"},
     "features/day_brief.py": {"_BRIEF", "_BRIEF_CALL"},
+    "features/receipts.py": {"_PROMPT", "_HANDED", "_GIVEN_BACK"},
     "features/research.py": {"_SUMMARY_SYSTEM"},
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},
     "features/vision.py": {"_VISION_CONTEXT"},

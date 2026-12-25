@@ -29,7 +29,7 @@ def _foot(total, *more):
 
 def _seen(**over):
     return {"kind": "receipt", "shop": "كارفور", "total": 120.5, "foot": _foot("١٢٠٫٥٠"),
-            "currency_printed": "₪", "currency": "ILS", "place_currency": None,
+            "currency_printed": "₪", "currency": "ILS",
             "date_printed": PRINTED, "date": DAY.isoformat(), "time": "18:20", "number": None,
             "category": "food", "tax": 17.5, "discount": 10,
             "lines": [{"name": "حليب", "qty": 2, "price": 12}, {"name": "خبز", "price": 5}],
@@ -105,7 +105,7 @@ def test_a_total_that_is_not_the_printed_one_is_asked_about_and_never_summed(rea
 MARKET = {"kind": "receipt", "shop": "Zahran Market", "total": 293.99, "currency_printed": None, "currency": None,
           "foot": _foot("293.99", ("الصافي", "293.99", "total"), ("المدفوع", "300.00", "cash"),
                         ("الباقي", "6.01", "change")),
-          "place_currency": "EGP", "date_printed": "26-1?-2017", "date": None, "time": "18:05",
+          "date_printed": "26-1?-2017", "date": None, "time": "18:05",
           "number": "73492", "category": "food",
           "lines": [{"name": "زيت صني 870 مل", "qty": 1, "price": 15.5}, {"name": "تونة صن شاين", "qty": 3, "price": 59.25}],
           "unclear": ["date"]}
@@ -140,19 +140,21 @@ def test_the_total_is_the_one_the_printed_amounts_bear_out(said, foot, total):
     assert receipts.total_of(said, foot) == total
 
 
-def test_a_currency_not_printed_is_said_or_asked_never_slipped_in(reader):
+def test_a_currency_not_printed_is_the_one_he_chose_and_never_a_guess(reader):
+    _save(_photo())                                     # his usual is known, but he chose none
     unmarked = {"currency_printed": None, "currency": "JOD"}
-    reader.answer = _seen(**unmarked)
-    pid = _photo()
-    assert _save(pid)["needs"] == "currency"            # he has none yet
-    assert _save(pid, message="شيكل", currency="ILS")["ok"]
-    # Known now: counted in his, and she says it is not printed.
     reader.answer = _seen(**unmarked, shop="B", time="10:00")
-    out = _save(_photo(b"\xff\xd8 two"))
-    assert out["ok"] and "العملة مش مكتوبة" in out["reply"] and "شيكل" in out["reply"]
-    # A shop where another money is used: asked.
-    reader.answer = _seen(**unmarked, shop="C", time="11:00", place_currency="EGP")
-    assert _save(_photo(b"\xff\xd8 three"))["needs"] == "currency"
+    pid = _photo(b"\xff\xd8 two")
+    out = _save(pid)
+    assert out["needs"] == "currency" and "العملة" in out["reply"] and len(_rows()) == 1
+    assert _save(pid, message="شيكل", currency="ILS")["ok"]
+    users_store.set_currency("userA", "ILS")
+    reader.answer = _seen(**unmarked, shop="C", time="11:00")
+    out = _save(_photo(b"\xff\xd8 three"))
+    assert out["ok"] and "العملة مش مكتوبة" in out["reply"] and "شيكل" in out["reply"] and "الدائمة" in out["tell"]
+    # Printed but not readable is asked about even then.
+    reader.answer = _seen(**unmarked, shop="D", time="12:00", unclear=["currency"])
+    assert _save(_photo(b"\xff\xd8 four"))["needs"] == "currency"
     assert {r["data"]["currency"] for r in _rows()} == {"ILS"}
 
 

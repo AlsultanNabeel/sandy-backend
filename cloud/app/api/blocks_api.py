@@ -7,6 +7,7 @@
   POST /api/summary         {period, focus?} -> {text}
   GET  /api/stats           My Life's numbers: entries per day (30), this month's totals
   POST /api/budget          {amount}: the monthly spending limit (0 removes it)
+  POST /api/currency        {currency}: what his spending is counted in (ISO code; "" is none)
 
 A POST may carry its own ``id`` (32 hex): the app makes rows offline and sends them
 later, so the id it already uses must stay, and a resent POST must not double the row.
@@ -283,9 +284,10 @@ def register_blocks_api(app):
     @_answers_invalid
     def api_stats(claims):
         """My Life's numbers over the whole log (not the newest page the app holds): this
-        month's spending in all and per category, his limit, and habit progress."""
+        month's spending in all and per category, his limit and currency, and habit progress."""
         out = entries.stats()
         out["budget"] = users_store.get_budget(current_user_id())
+        out["currency"] = users_store.get_currency(current_user_id())
         out["habit_progress"] = habits.progress()
         return jsonify(out), 200
 
@@ -319,6 +321,18 @@ def register_blocks_api(app):
         if not users_store.set_budget(current_user_id(), float(amount)):
             raise _Invalid("not_saved", 503)
         return jsonify({"ok": True, "budget": float(amount)}), 200
+
+    @app.route("/api/currency", methods=["POST"])
+    @require_tenant
+    @_answers_invalid
+    def api_currency(claims):
+        """{currency}: the ISO code his spending is counted in; "" is none."""
+        code = _body().get("currency")
+        if not users_store.is_currency(code):
+            raise _Invalid("invalid_currency")
+        if not users_store.set_currency(current_user_id(), code):
+            raise _Invalid("not_saved", 503)
+        return jsonify({"ok": True, "currency": code}), 200
 
     @app.route("/api/entries/<entry_id>", methods=["PATCH"])
     @require_tenant

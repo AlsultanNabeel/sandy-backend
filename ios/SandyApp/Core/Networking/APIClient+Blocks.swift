@@ -54,6 +54,13 @@ extension APIClient {
         try await queued("/api/budget", method: "POST", body: Budget(amount: amount))
     }
 
+    private struct Currency: Encodable { let currency: String }
+
+    /// What his spending is counted in, an ISO code; "" is none.
+    func setCurrency(_ code: String) async throws {
+        try await queued("/api/currency", method: "POST", body: Currency(currency: code))
+    }
+
     /// «تراجع» after a reply: what that reply deleted or changed comes back.
     /// The server's own line for what came back (`said`, in his language), nil from a server
     /// that does not send one yet.

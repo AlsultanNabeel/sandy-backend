@@ -194,10 +194,13 @@ final class SessionTests: XCTestCase {
             """.utf8))
         LogStore.noteMade(entry)
         LifeStatsStore.shared.setBudget(api: TestClient.make(), 500)
+        LifeStatsStore.shared.setCurrency(api: TestClient.make(), "ILS")
+        XCTAssertEqual(LifeStatsStore.shared.stats.currency, "ILS")
         XCTAssertEqual(LifeStatsStore.shared.stats.spent, 7)
         SessionReset.clearShared()
         XCTAssertEqual(LifeStatsStore.shared.stats.spent, 0, "the last account's spending showed")
         XCTAssertEqual(LifeStatsStore.shared.stats.budget ?? 0, 0, "the last account's budget showed")
+        XCTAssertNil(LifeStatsStore.shared.stats.currency, "the last account's currency showed")
     }
 
     /// K4: a list still loading when the account left (signed out, or switched to another)

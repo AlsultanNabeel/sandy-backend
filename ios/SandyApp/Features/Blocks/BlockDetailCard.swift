@@ -110,6 +110,9 @@ struct BlockDetailCard: View {
             titleField
             if hasNotes { notesField }
             if isEntry && draft.kind == "expense" { expenseFields }
+            if case .entry(let entry) = subject, let receipt = ReceiptDetails(entry) {
+                ReceiptLines(receipt: receipt)
+            }
             if isHabit { habitFields } else { timeSection }
             if !isEntry { toggles }
             if let origin { footnote(origin, symbol: "clock.arrow.circlepath") }

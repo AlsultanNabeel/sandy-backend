@@ -7,10 +7,9 @@ photo, which is not read again. The same receipt a second time, and a bill that 
 wait for his yes. A photo that is no receipt is handed back for her to talk about.
 
 His spending is one sum (`entries.stats`), so every amount in it is in his own currency: the one he
-named, else the one most of his receipts are in, else this first receipt's. A receipt that prints
-none is counted in his and she says so, unless he has none yet or the shop is where another is
-used: then he is asked. A receipt in another
-is asked about, in his money, and keeps what was printed beside it; no rate is ever guessed.
+chose (his settings, or by talk), else the one most of his receipts are in, else this first
+receipt's. A receipt that prints none is counted in the one he chose, and she says so; one only
+guessed never decides, he is asked. A receipt in another is asked about, in his money, and keeps what was printed beside it; no rate is ever guessed.
 """
 from __future__ import annotations
 
@@ -83,7 +82,7 @@ def _currency(code: str) -> str:
 
 
 def _needs(photos: List[Dict[str, Any]], what: str, **slots: Any) -> Dict[str, Any]:
-    # What was asked is kept, so that his next line is read as its answer (`_his_words`).
+    # What was asked is kept, so his next line is read as its answer (`_his_words`).
     receipts.keep_said(photos, {**receipts.said(photos), "asked": what})
     return refused(f"nothing recorded: ask him only this, then call again with his answer ({what})",
                    needs=what, reply=lang.say(f"receipt_ask_{'mine' if what == 'in_his_currency' else what}",
@@ -152,16 +151,22 @@ def receipt_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return _needs(photos, "total")
     if seen["kind"] == receipts.REFUND:
         return refused("a refund, not an expense", reply=lang.say("receipt_refund", amount=_money(total, currency)))
-    mine = _code(args.get("his_currency")) or users_store.get_currency(ctx.user_id) or entries.usual_currency()
-    if not currency and ("currency" in seen["unclear"] or not mine or seen["place_currency"] not in ("", mine)):
+    chosen = _code(args.get("his_currency")) or users_store.get_currency(ctx.user_id)
+    # Not printed and not told: the one he chose himself, said in the reply. One printed but
+    # unreadable is asked about.
+    assumed = not currency and bool(chosen) and "currency" not in seen["unclear"]
+    if assumed:
+        currency = chosen
+    if not currency:
         return _needs(photos, "currency")
+    mine = chosen or entries.usual_currency()
     said_day = W.parse_day(args["date"]) if args.get("date") else None
     if said_day is None and "date" in seen["unclear"]:
         return _needs(photos, "date")
 
     if args.get("his_currency"):
-        users_store.set_currency(ctx.user_id, mine)
-    data: Dict[str, Any] = {"amount": total, "currency": currency or mine}
+        users_store.set_currency(ctx.user_id, chosen)
+    data: Dict[str, Any] = {"amount": total, "currency": currency}
     if currency and mine and currency != mine:
         spent = _positive(args.get("in_his_currency"))
         if spent is None:
@@ -179,8 +184,7 @@ def receipt_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if seen["kind"] == receipts.UNPAID:
             return needs_confirmation(lang.say("receipt_unpaid", shop=name, amount=_money(data["amount"], data["currency"])),
                                       destructive=False)
-    return _record(ctx, name, data, seen, marks, said_day, str(args.get("category") or ""),
-                   assumed=not currency)
+    return _record(ctx, name, data, seen, marks, said_day, str(args.get("category") or ""), assumed)
 
 
 def _record(ctx: TurnCtx, name: str, data: Dict[str, Any], seen: Dict[str, Any], marks: List[str],
@@ -202,7 +206,7 @@ def _record(ctx: TurnCtx, name: str, data: Dict[str, Any], seen: Dict[str, Any],
         reply = lang.say("receipt_saved", **slots)
     if assumed:
         reply = f"{reply} {lang.say('receipt_assumed', currency=_currency(data['currency']))}"
-    out = {"ok": True, "id": eid, "tell": "اذكريله المحل والمبلغ وعملته" + ("، وإن العملة تقدير منك" if assumed else ""), "shop": name, "lines": len(bought), "category": category,
+    out = {"ok": True, "id": eid, "tell": "اذكريله المحل والمبلغ وعملته" + ("، وإنها مش مكتوبة على الفاتورة فحسبتيها بعملته الدائمة" if assumed else ""), "shop": name, "lines": len(bought), "category": category,
            "date_printed": bool(seen["date"]), "reply": f"{reply} {lang.say('undo_hint')}"}
     budget.after_expense(ctx, out)
     return out
