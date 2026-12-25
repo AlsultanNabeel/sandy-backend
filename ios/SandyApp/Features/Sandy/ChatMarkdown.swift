@@ -208,6 +208,25 @@ enum ChatMarkdown {
 
     /// Bold, italic, struck, `code` and [links](…) read; bare addresses made links too.
     static func inline(_ text: String) -> AttributedString {
+        if let kept = lines.object(forKey: text as NSString) { return kept.line }
+        let read = readInline(text)
+        lines.setObject(KeptLine(read), forKey: text as NSString)
+        return read
+    }
+
+    private final class KeptLine {
+        let line: AttributedString
+        init(_ line: AttributedString) { self.line = line }
+    }
+
+    /// A line is read once: its row is drawn again each time it scrolls back on screen.
+    private static let lines: NSCache<NSString, KeptLine> = {
+        let cache = NSCache<NSString, KeptLine>()
+        cache.countLimit = 1000
+        return cache
+    }()
+
+    private static func readInline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace,
             failurePolicy: .returnPartiallyParsedIfPossible)
