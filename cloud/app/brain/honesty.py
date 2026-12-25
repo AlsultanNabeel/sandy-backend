@@ -360,7 +360,7 @@ def correct(text: str, worked: Iterable[str], results: List[Tuple[str, Dict[str,
     missing = unbacked(text, worked)
     if not missing:
         return text
-    logger.warning("[honesty] reply claimed %s with no tool behind it; replaced", sorted(missing))
+    logger.info("[honesty] reply claimed %s with no tool behind it; replaced", sorted(missing))
     return honest(text, worked, results, question)
 
 
@@ -405,7 +405,7 @@ def fill_state(text: str, results: List[Tuple[str, Dict[str, Any]]], question: s
         return text
     if read_by and not (_said_done(body) and not any(_tool_says_done(r) for r in read_by)):
         return text
-    logger.warning("[honesty] reply spoke of a fill's state no tool read; replaced")
+    logger.info("[honesty] reply spoke of a fill's state no tool read; replaced")
     kept = "".join(s for s in _sentences(body) if not fill_state_talk(s) and not _said_done(s)).strip()
     real = "\n".join(str(r.get("reply") or "") for r in read_by if r.get("reply")) or read()
     return "\n".join(t for t in (kept, real, question) if t)
@@ -428,7 +428,7 @@ def voice_correction(text: str, worked: Iterable[str],
     missing = unbacked(text, worked)
     if not missing:
         return None
-    logger.warning("[honesty] voice reply claimed %s with no tool behind it", sorted(missing))
+    logger.info("[honesty] voice reply claimed %s with no tool behind it", sorted(missing))
     with lang.using(language or lang.current()):
         said = [lang.say(f"said_{k}") for k in sorted(missing)]
         what = said[0] if len(said) == 1 else lang.say(

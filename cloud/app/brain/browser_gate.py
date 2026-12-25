@@ -524,7 +524,7 @@ class Gate:
     def stop(self, why: str, host: str = "") -> None:
         if self.breach is None:
             self.breach, self.breach_host = why, host
-            logger.warning("[browser] a fill was stopped by its gate: %s", why)
+            logger.info("[browser] a fill was stopped by its gate: %s", why)
             if self.on_breach is not None:
                 self.on_breach(why)
 
