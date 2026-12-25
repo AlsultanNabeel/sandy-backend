@@ -157,7 +157,7 @@ int mic_get_level(sandy_mic_ch_t c) { (void)c; return 1; }
 int mic_get_gain(sandy_mic_ch_t c) { (void)c; return 100; }
 bool mic_is_muted(sandy_mic_ch_t c) { (void)c; return false; }
 int spk_get_volume(void) { return 55; }
-bool range_fitted(void) { return true; }
+bool range_fitted(void) { return false; }
 bool range_is_on(void) { return false; }
 
 int main(int argc, char **argv) {
