@@ -211,9 +211,11 @@ final class RadioPlayer: ObservableObject {
         engine.stop()
         links = []
         Task {
-            guard let outcome = try? await server?.radioDead(uuid: current.uuid),
-                  let next = outcome.radio, next.station != nil else {
-                if station == current { stop() }
+            let outcome = try? await server?.radioDead(uuid: current.uuid)
+            // He stopped it, or began another, while the server looked for one.
+            guard station == current, links.isEmpty else { return }
+            guard let next = outcome?.radio, next.station != nil else {
+                stop()
                 return
             }
             station = nil   // a fresh start even when the server hands back the same station
