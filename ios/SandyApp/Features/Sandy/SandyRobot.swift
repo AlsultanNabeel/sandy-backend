@@ -85,7 +85,9 @@ struct SandyRobot: View {
         let gx = clampGaze(gaze.width + expr.gaze.width + drift.width)
         let gy = clampGaze(gaze.height + expr.gaze.height + drift.height)
 
-        return Canvas { ctx, canvasSize in
+        // Off the main thread: her face moves twenty times a second on every tab, and each drawing
+        // (its blurs, her name) came out of the scroll's own time.
+        return Canvas(rendersAsynchronously: true) { ctx, canvasSize in
             // مقياس من الـ viewBox (110×172) إلى الإطار الفعلي.
             let scale = canvasSize.width / self.vbW
             ctx.scaleBy(x: scale, y: scale)
