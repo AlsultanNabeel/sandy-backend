@@ -318,12 +318,18 @@ final class ItemsStore: LoadableStore {
                    call: { try await api.updateItem(id: item.id, done: true) })
     }
 
+    /// Counted from its own date each time: a month at a time, the 31st became the 28th for good.
     static func nextDue(_ due: Date?, rule: String, now: Date = Date()) -> Date {
         let cal = Calendar.current
-        let step: DateComponents = rule == "weekly" ? DateComponents(day: 7)
-            : rule == "monthly" ? DateComponents(month: 1) : DateComponents(day: 1)
-        var at = cal.date(byAdding: step, to: due ?? now) ?? now
-        while at <= now { at = cal.date(byAdding: step, to: at) ?? now.addingTimeInterval(86_400) }
+        let (unit, step): (Calendar.Component, Int) = rule == "weekly" ? (.day, 7)
+            : rule == "monthly" ? (.month, 1) : (.day, 1)
+        let start = due ?? now
+        var turns = 0
+        var at = start
+        repeat {
+            turns += 1
+            at = cal.date(byAdding: unit, value: step * turns, to: start) ?? now.addingTimeInterval(86_400)
+        } while at <= now
         return at
     }
 
