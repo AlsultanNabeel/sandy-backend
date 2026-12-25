@@ -27,7 +27,7 @@ _live_model_working: str = ""
 _live_model_loaded: bool = False
 _LIVE_MODEL_COLL = "sandy_runtime"
 _LIVE_MODEL_ID = "live_model"
-# Settings a model refused at its dial (`session._refused_setting`): "thinking", "language".
+# Settings a model refused at its dial (`live_dial._refused_setting`): "thinking", "language".
 # Kept on the same row, so a new process does not pay the refused dial again.
 _refused: dict[str, set[str]] = {}
 
@@ -186,7 +186,7 @@ _CHUNK_BYTES = 1280
 
 # Context compression (without it an audio session dies at fifteen minutes). The sliding window
 # never drops the instruction or the tools (they «always stay at the beginning»), so both limits
-# are the call's own fixed part plus room for the talk (`session._compression`): fixed at 25,000
+# are the call's own fixed part plus room for the talk (`live_dial._compression`): fixed at 25,000
 # and 8,000 under a fixed part of 25,600 (24 Dec 2026), every turn dropped all the ones before.
 # The talk kept after a cut: about five minutes of both voices at 25 tokens a second.
 _TALK_KEPT_TOKENS = 8_000
@@ -201,7 +201,7 @@ _VAD_MIN_UTTER_MS = int(os.getenv("SANDY_VAD_MIN_MS", "300"))      # أقصر = 
 # اللوح بيوقف الإرسال لمّا يسكت؛ فجوة بطول الصمت معناها الدور خلص.
 _SILENCE_GAP_S = _VAD_SILENCE_MS / 1000.0
 # أقل كلام يعتبر مقاطعة وهي عم تردّ (أقصر = ضجّة). بينحسب من الصوت البشري بس
-# (`session._voiced`)، مش من أي ضجّة: سيارة أو مروحة ما بتقطع ردّها.
+# (`turn_detector._voiced`)، مش من أي ضجّة: سيارة أو مروحة ما بتقطع ردّها.
 _BARGE_MIN_MS = 1200
 # How strongly a frame must repeat at a speaking pitch to count as a voice (0–1).
 _VOICED_MIN = 0.45
@@ -272,3 +272,8 @@ def discover_live_models(client) -> tuple[str, ...]:
     else:
         logger.warning("[voice_ws] the API listed no live-capable model")
     return tuple(found)
+
+
+# اسم القناة لمكالمة التطبيق: بينحفظ مع كل جملة وبيفرّق مسار التطبيق عن الروبوت.
+_APP_CHANNEL = "مكالمة التطبيق"
+_ROBOT_CHANNEL = "الروبوت"

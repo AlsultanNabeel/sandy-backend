@@ -77,7 +77,7 @@ the one with the server's Python, which installs it for a change to any of the t
 | server: every query has an index | the whole test suite with `tests/query_recorder.py`, each query the server's code makes held to the indexes it makes as it boots or on first use (`queries.py`; a vector search has its own Atlas index); a new one no index serves fails at its line |
 | server: answer times | `speed_server.py`: an account with 300 rows of each kind, each main route asked 40 times and a chat turn with her model replaced (nothing is paid); p95 and the ms spent in database calls |
 | app: start | Xcode's launch metric (`SandyAppUITests`), to the sign-in screen |
-| app: scrolling | blocked: it needs a signed-in account with rows on the simulator |
+| app: scrolling | `SandyAppTests/ScrollSpeed`: the chat, My Life and Today filled with made-up data and scrolled end to end and back; the main thread's own ms a frame, on average and at p95. It compares two versions of the app; it is not a phone's number |
 | robot: firmware size and memory | a real build, then `idf.py size --format json2`: the image, flash code and data, DIRAM, IRAM, RTC |
 
 A number is taken only when nothing else builds or tests on this Mac (`speed.busy`: another gate,
@@ -173,7 +173,9 @@ so and lets the push go.
 ## CI
 
 `.github/workflows/tests.yml` keeps its jobs `test`, `firmware` and `ios`. Each gives the gate its
-tools and runs it for its area. It runs on push only, so a pull request runs once; a new push
+tools and runs it for its area. `ios` is two Macs side by side and is green when both are: `ios-app`
+runs the simulator check alone (`--check NAME`), `ios-code` every other one (`--not-check NAME`), so a
+new check of the app always lands on one of them. It runs on push only, so a pull request runs once; a new push
 cancels the old run of the same branch. Main always runs everything and is never cancelled,
 because Heroku waits for it. The `test` job also runs `security --ci` on every push: every
 branch's history and the libraries' known holes, with the public list out of reach failing it.

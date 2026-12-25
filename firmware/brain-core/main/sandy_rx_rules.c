@@ -48,6 +48,10 @@ bool rx_new_socket(rx_state_t *s) {
     return listening;
 }
 
+size_t tx_stale(size_t queued, size_t held, size_t max) {
+    return held || queued <= max ? 0 : queued - max;
+}
+
 bool rx_keep_while_down(bool was_open, bool his_words, bool she_talks) {
     return !was_open || (his_words && !she_talks);
 }

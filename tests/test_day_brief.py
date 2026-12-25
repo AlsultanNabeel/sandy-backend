@@ -44,7 +44,7 @@ def _later_today():
 
 def _fill(profile=A, text="اجتماع الفريق"):
     with active_user_profile_context(profile):
-        schedules.add("reminder", text, _now() + timedelta(minutes=5))
+        schedules.add("reminder", text, _later_today())
         items.add("tasks", "ادفع الفاتورة", due=_now() - timedelta(days=2))
         notify.deliver("t1", "مراقبة الأسعار", "نزل السعر لـ 40", "ar", {}, [], [], "")
 

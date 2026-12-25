@@ -44,6 +44,10 @@ def plain(monkeypatch):
         url = web_page.check_url(url)
         return url, "text/html", pages[url].encode()
     monkeypatch.setattr(web_page, "_fetch_html", fetch)
+
+    def steel_is_down(url, **kw):   # the next way to read the page: never the real service
+        raise steel_client.SteelError("Steel did not answer")
+    monkeypatch.setattr(steel_client, "scrape", steel_is_down)
     return pages
 
 

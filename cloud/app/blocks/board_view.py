@@ -249,12 +249,15 @@ def resolve(board: Mapping[str, Any], user_id: str, spec: Optional[Mapping[str, 
 
 def stamp(board: Mapping[str, Any], user_id: str, language: str) -> str:
     """The page's short mark: its `rev`, each table's `rev` it reads, each task's newest result,
-    his log's place when it reads his spending, the language and the tables' switch. Read from
+    his log's place when it reads his spending, the language, the tables' switch and his day. Read from
     two fields a table and one result row, never a row of data: the page's ETag."""
     from app import notify
     from app.blocks import events
     from app.utils import flags
-    parts: List[Any] = [board.get("id"), board.get("rev"), language, flags.on(tables.SWITCH, user_id)]
+    from app.utils.time import USER_TZ
+    # The day on his clock: «this week», «this month» and «today» read other rows after midnight.
+    parts: List[Any] = [board.get("id"), board.get("rev"), language, flags.on(tables.SWITCH, user_id),
+                        datetime.now(USER_TZ).date().isoformat()]
     srcs = board.get("sources") or []
     table_ids = [s["table"] for s in srcs if s.get("table")]
     if table_ids:
@@ -268,5 +271,5 @@ def stamp(board: Mapping[str, Any], user_id: str, language: str) -> str:
             last = results.find_one({"task_id": s["task"]}, {"_id": 1}, sort=[("at", -1)])
             parts.append((s["task"], (last or {}).get("_id")))
         if s.get("spending"):
-            parts.append(("log", events.last_seq(), datetime.now(timezone.utc).date().isoformat()))
+            parts.append(("log", events.last_seq()))
     return hashlib.sha256(json.dumps(parts, default=str).encode("utf-8")).hexdigest()[:20]

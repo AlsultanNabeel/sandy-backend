@@ -407,3 +407,32 @@ def test_both_parts_leave_together(monkeypatch):
     msg = sent[0]
     assert msg.get_content_type() == "multipart/alternative"
     assert [p.get_content_type() for p in msg.iter_parts()] == ["text/plain", "text/html"]
+
+
+def test_a_task_that_ends_while_the_minute_runner_sends_emails_nothing_twice(post, monkeypatch):
+    """Both send what is held: the second read the same rows while the first email was leaving."""
+    _confirmed(post)
+    keep = mail._post
+
+    def slow(to, subject, body, html=""):
+        monkeypatch.setattr(mail, "_post", keep)
+        with active_user_profile_context(A):
+            mail.flush()
+        keep(to, subject, body, html)
+
+    monkeypatch.setattr(mail, "_post", slow)
+    _deliver(body="once")
+    assert len(post.sent) == 1
+    post.clock[0] += timedelta(hours=2)
+    _deliver(body="after")                       # and the account is free again
+    assert len(post.sent) == 2
+
+
+@pytest.mark.parametrize("token", ["é", "abc.é"])
+def test_a_broken_task_link_is_no_link(post, monkeypatch, token):
+    from app import config
+    monkeypatch.setattr(config, "JWT_SECRET", "x" * 32)
+    good = mail.task_link_token("userA", "t1")
+    assert mail.read_task_link(token) is None
+    assert mail.read_task_link(good + "é") is None
+    assert mail.read_task_link(good) == ("userA", "t1")

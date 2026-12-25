@@ -305,6 +305,15 @@ final class SessionTests: XCTestCase {
         }
     }
 
+    /// Final audit: closing Google's or Apple's window showed the system's own words as an error.
+    func testClosingTheSignInWindowIsNotAnError() {
+        for (domain, code) in [("com.google.GIDSignIn", -5),
+                               ("com.apple.AuthenticationServices.AuthorizationError", 1001)] {
+            XCTAssertEqual(AuthView.authErrorText(NSError(domain: domain, code: code), ar: true), "")
+        }
+        XCTAssertFalse(AuthView.authErrorText(NSError(domain: "com.google.GIDSignIn", code: -1), ar: true).isEmpty)
+    }
+
     /// After «reset my data» the main screen is built again and the Account screen that
     /// said «done» is gone: the message is posted where the new screen shows it, briefly.
     func testTheResetDoneMessageOutlivesTheRebuiltScreenBriefly() throws {
@@ -343,5 +352,19 @@ final class SessionTests: XCTestCase {
             }
             XCTAssertNil(api.token)
         }
+    }
+
+    /// Final audit: the profile asked for just before a sign-out landed after it, and the next
+    /// account was called by the last one's name.
+    func testAProfileReadAcrossASignOutIsDropped() async throws {
+        let state = AppState()
+        state.api.token = Self.token("profile")
+        StubNetwork.install(json: #"{"done":true,"preferred_name":"سلمى","interests":[],"name":""}"#)
+        StubNetwork.delay("GET", by: 0.4)
+        let reading = Task { await state.refreshOnboarding() }
+        try await Task.sleep(for: .milliseconds(100))
+        state.signOut()
+        await reading.value
+        XCTAssertEqual(state.onboarding.preferredName, "", "the last account's name stayed for the next one")
     }
 }

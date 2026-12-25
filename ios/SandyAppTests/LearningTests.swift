@@ -169,4 +169,36 @@ final class LearningTests: XCTestCase {
         XCTAssertTrue(router.handle(URL(string: "sandy://suggestions") ?? URL(fileURLWithPath: "/")))
         XCTAssertEqual(router.take(), .suggestions)
     }
+
+    /// Final audit: with no internet a quiet refresh closed the skill he was reading.
+    func testARefreshThatCannotReadTheSkillLeavesItOpen() async {
+        let skill = #"{"id":"k1","name":"أ","description":"","status":"active","version":1,"successes":0,"# +
+            #""last_used_at":"","tools":[],"blocked":0"#
+        let whole = skill + #","when_to_use":"","pitfalls":[],"check":"","steps":[],"versions":[]}"#
+        var status = 200
+        StubNetwork.install { request in
+            request.url?.path == "/api/skills" ? (200, Data(#"{"skills":[\#(skill)}],"auto":false}"#.utf8))
+                : (status, Data(whole.utf8))
+        }
+        let api = TestClient.make()
+        let store = SkillsStore()
+        await store.open("k1", api: api)
+        XCTAssertNotNil(store.opened)
+        status = 500
+        await store.refresh(api: api)
+        XCTAssertNotNil(store.opened, "one failed read closed the open skill")
+        status = 404
+        await store.refresh(api: api)
+        XCTAssertNil(store.opened, "a skill that is gone stayed open")
+    }
+
+    /// Final audit: the server's code was looked for in the words shown, so a scene's name taken
+    /// already read as «could not save».
+    func testATakenSceneNameIsSaidAsSuch() async {
+        StubNetwork.install(status: 409, json: #"{"ok":false,"error":"exists"}"#)
+        let store = RobotStore()
+        let added = await store.add(api: TestClient.make(), name: "n", label: "ليل", icon: "moon", actions: [])
+        XCTAssertFalse(added)
+        XCTAssertEqual(store.notice, LanguageManager.shared.s("robot.nameExists"))
+    }
 }

@@ -32,10 +32,10 @@ def test_a_sensitive_call_with_an_unreadable_voiceprint_says_to_teach_it_again()
     """The call's gate answers «teach me your voice again», not «not ready, try shortly»: an
     unreadable print never comes back by itself."""
     import inspect
-    from app.api.voice_ws import session
+    from app.api.voice_ws import tool_rounds
     from app.brain import lang
 
-    src = inspect.getsource(session)
+    src = inspect.getsource(tool_rounds)
     assert '"voice_gate_relearn" if relearn else "voice_gate_not_ready"' in src
     assert "_print_unreadable, get_voice_identity()" in src
     for code in ("ar", "en"):

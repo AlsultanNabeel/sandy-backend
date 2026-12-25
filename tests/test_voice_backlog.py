@@ -102,7 +102,7 @@ def loop():
 def test_a_drained_buffer_is_one_question(loop, monkeypatch):
     """Ten seconds of buffered speech arriving instantly must not become four
     turns. Each extra turn cancels the reply to the one before it."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     # A sentence, a pause, more sentence — the shape of ordinary speech.
@@ -125,7 +125,7 @@ def test_a_pause_in_real_time_still_ends_the_turn(loop):
     """The hold is for catching up, not a mute button. Once the audio clock and
     the wall clock meet, a pause means what it has always meant — otherwise the
     fix for "she answers nothing" is "she waits forever"."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     class _LiveReader(_Reader):
@@ -210,7 +210,7 @@ def test_the_hold_lifts_and_stays_lifted(loop):
     `turn closed`. The backlog is a fact about the beginning of a call, so it is
     decided once.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     class _NeverEmpties(_Reader):
@@ -241,7 +241,7 @@ def test_a_noisy_room_still_gets_an_answer(loop):
     that end a turn never accumulated, and Gemini was never told the question
     was over. Not one `turn closed` line in thirty-nine seconds of talking.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def _at(level: int, ms: int = 300) -> bytes:
@@ -265,7 +265,7 @@ def test_a_noisy_room_still_gets_an_answer(loop):
 def test_a_quiet_room_does_not_turn_a_hiss_into_a_sentence(loop):
     """The other way to be wrong. With no absolute minimum, a floor near zero
     makes any faint noise stand out by the required margin."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def _at(level: int, ms: int = 300) -> bytes:
@@ -289,7 +289,7 @@ def test_the_turn_ends_when_the_board_goes_quiet(loop):
     device, the end of a question arrives as *nothing arriving*, and a plain
     `async for` waits for that forever.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     class _ThenSilence(_Reader):
@@ -335,7 +335,7 @@ def test_room_frames_in_the_backlog_do_not_gag_the_turn(loop):
     hears everything and answers nothing, which is the failure of the last week
     exactly.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def _at(level: int, ms: int = 300) -> bytes:
@@ -362,7 +362,7 @@ def test_the_pull_task_never_outlives_the_bridge(loop):
     finished and held a worker thread for ten minutes."""
     import asyncio as aio
 
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     class _Slow(_Reader):
@@ -398,7 +398,7 @@ def test_the_floor_is_not_learned_from_the_speech_itself(loop):
     keeps updating fills with speech, climbs to the quietest word, and puts the
     threshold above the voice. The second question of a call was never forwarded
     at all, and a long first one closed a dozen times mid-sentence."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def _at(level: int, ms: int = 300) -> bytes:
@@ -476,8 +476,8 @@ def test_the_model_list_is_only_asked_for_when_it_is_needed(monkeypatch, loop):
     """Building the candidate list eagerly called `models.list()` on every call —
     seven hundred milliseconds of network before the first candidate had even
     been tried, on a path where the microphone is recording the whole time."""
-    import app.api.voice_ws.session as session_mod
-    from app.api.voice_ws.session import _open_live_session
+    import app.api.voice_ws.live_dial as live_dial
+    from app.api.voice_ws.live_dial import _open_live_session
 
     import contextlib
 
@@ -503,8 +503,8 @@ def test_the_model_list_is_only_asked_for_when_it_is_needed(monkeypatch, loop):
     client.models = type("_M", (), {"list": staticmethod(
         lambda: asked.__setitem__("n", asked["n"] + 1) or [])})()
 
-    monkeypatch.setattr(session_mod, "pinned_live_model", lambda: "model-a")
-    monkeypatch.setattr(session_mod, "live_model_candidates",
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "model-a")
+    monkeypatch.setattr(live_dial, "live_model_candidates",
                         lambda: ("model-a", "model-b"))
 
     cm, _s, name, _e = loop.run_until_complete(_open_live_session(client, None))
@@ -526,7 +526,7 @@ def test_a_blip_does_not_cancel_the_answer(loop):
     A real interruption is still honoured. It just has to be long enough to be a
     sentence rather than a noise.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def _at(level: int, ms: int = 300) -> bytes:
@@ -550,7 +550,7 @@ def test_a_blip_does_not_cancel_the_answer(loop):
 def test_a_real_interruption_still_gets_through(loop):
     """The other half. If nothing can close a turn while she is answering, the
     fix for "she says nothing" becomes "she cannot be stopped"."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def _at(level: int, ms: int = 300) -> bytes:
@@ -583,7 +583,7 @@ def test_an_onset_does_not_cancel_the_answer_it_interrupts(loop):
     added before this one covered the *close*, and the close was never the
     thing doing the damage.
     """
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def _at(level: int, ms: int = 300) -> bytes:
@@ -605,7 +605,7 @@ def test_an_onset_does_not_cancel_the_answer_it_interrupts(loop):
 def test_an_interruption_keeps_the_beginning_of_its_sentence(loop):
     """The held frames go up the moment the interruption qualifies. Dropping
     them would trade one bug for a question that always loses its first word."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     def _at(level: int, ms: int = 300) -> bytes:

@@ -14,6 +14,7 @@ import uuid
 
 import mongomock
 import pytest
+from brain_fakes import chat_lines
 
 
 @pytest.fixture()
@@ -69,6 +70,19 @@ def test_duplicate_client_msg_id_does_not_run_the_turn_twice(env):
     assert len(calls) == 2
 
 
+def test_a_reply_with_unicode_line_ends_reaches_the_app_whole(env, monkeypatch):
+    """The app's reader (`bytes.lines`) also ends a line on U+0085, U+2028 and U+2029: a reply
+    holding one lost its `done` and failed on every retry."""
+    c, _, _ = env
+    from app.brain import loop
+    words = "أول\u2028تاني\u2029تالت\x85رابع"
+    monkeypatch.setattr(loop, "run_turn", lambda message, **kw: {"final_response": words})
+    s = c.post("/api/agent/stream", json={"message": "x", "client_msg_id": uuid.uuid4().hex},
+               headers=_h("u1"))
+    done = _sse_done(s)   # `splitlines` ends a line on the same three
+    assert done["done"] is True and done["reply"] == words
+
+
 def test_duplicate_while_first_run_is_processing_is_not_rerun(env):
     c, db, calls = env
     from app.api.conversations_api import claim_turn
@@ -110,7 +124,7 @@ def test_another_users_conversation_id_is_refused(env):
     assert calls == []
 
     doc = db.conversations.find_one({"_id": cid})
-    assert doc["user_id"] == "u1" and [m["text"] for m in doc["messages"]] == ["سر"]
+    assert doc["user_id"] == "u1" and [m["text"] for m in chat_lines(db, cid)] == ["سر"]
     assert db.conversations.count_documents({}) == 1
 
 

@@ -53,6 +53,19 @@ final class ChatMarkdownTests: XCTestCase {
         ])
     }
 
+    /// Final audit: with a paragraph between two items every item was numbered 1 again.
+    func testANumberedItemAfterAParagraphKeepsItsNumber() {
+        let text = "1. افتح الراوتر\nمن المتصفح.\n\n2. غيّر القناة\n3. احفظ\n\nخلص.\n\n٤. جرّب"
+        XCTAssertEqual(ChatMarkdown.blocks(text), [
+            .list(ordered: true, items: ["افتح الراوتر"]),
+            .paragraph("من المتصفح."),
+            .list(ordered: true, items: ["غيّر القناة", "احفظ"], start: 2),
+            .paragraph("خلص."),
+            .list(ordered: true, items: ["جرّب"], start: 4),
+        ])
+        XCTAssertTrue(ChatMarkdown.plain(text).contains("2. غيّر القناة\n3. احفظ"))
+    }
+
     func testLinesOfOneParagraphStayTogether() {
         XCTAssertEqual(ChatMarkdown.blocks("سطر أول\nسطر تاني\n\nفقرة تانية"),
                        [.paragraph("سطر أول\nسطر تاني"), .paragraph("فقرة تانية")])
@@ -70,6 +83,11 @@ final class ChatMarkdownTests: XCTestCase {
     func testCodeStillStreamingIsCodeSoFar() {
         XCTAssertEqual(ChatMarkdown.blocks("خذ:\n```python\nprint(1)\n"),
                        [.paragraph("خذ:"), .code(language: "python", body: "print(1)")])
+    }
+
+    func testCodeFencedOnOneLineDoesNotSwallowTheRest() {
+        XCTAssertEqual(ChatMarkdown.blocks("```git status```\n\nبعدها **ارفع**"),
+                       [.paragraph("```git status```"), .paragraph("بعدها **ارفع**")])
     }
 
     func testTable() {

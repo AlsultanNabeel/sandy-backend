@@ -34,7 +34,14 @@ final class SkillsStore: LoadableStore {
         guard !loading, let r = try? await api.skills() else { return }
         skills = Self.shown(r.skills)
         auto = r.auto
-        if let id = opened?.skill.id { opened = try? await api.skill(id: id) }
+        guard let id = opened?.skill.id else { return }
+        do {
+            let detail = try await api.skill(id: id)
+            if opened?.skill.id == id { opened = detail }
+        } catch {
+            // Gone, it closes; not read this time, he goes on reading what is open.
+            if (error as? APIError)?.status == 404, opened?.skill.id == id { opened = nil }
+        }
     }
 
     func open(_ id: String, api: APIClient) async {

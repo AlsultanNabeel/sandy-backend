@@ -448,10 +448,10 @@ def _his_name(user_id: str) -> str:
 def fill_lines(user_id: str) -> str:
     """His open fills' real states, a line each, read from their rows; with none open, what came
     of his last one and why (kept a day), never a guess; or that there is none."""
-    from app.features import browser_job
-    rows = [browser_job.get(j["id"]) for j in browser_job.open_jobs()]
+    from app.features import browser_job, browser_store
+    rows = [browser_store.get(j["id"]) for j in browser_store.open_jobs()]
     lines = [browser_job.state_line(r) for r in rows if r]
-    if not lines and (last := browser_job.last_job()):
+    if not lines and (last := browser_store.last_job()):
         lines = [browser_job.state_line(last)]
     return "\n".join(lines) if lines else lang.say("fill_state_none")
 
@@ -464,9 +464,9 @@ def fill_status(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def page_browse(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    """A search on a site for him (`browser_job.BROWSE`): what it read, or that it goes on in the
+    """A search on a site for him (`browser_store.BROWSE`): what it read, or that it goes on in the
     background and tells him in this chat. It types only his request, never a value of his."""
-    from app.features import browser_job, browser_told, web_page
+    from app.features import browser_job, browser_store, browser_told, web_page
     from app.integrations.steel_client import SteelError
 
     if not offered(ctx.user_id):
@@ -490,19 +490,19 @@ def page_browse(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return _off_the_page(why, url, ctx)
     try:
         job = browser_job.start({"url": url, "goal": goal}, user_id=ctx.user_id,
-                                thread_id=ctx.thread_id, language=lang.current(), mode=browser_job.BROWSE)
+                                thread_id=ctx.thread_id, language=lang.current(), mode=browser_store.BROWSE)
     except browser_job.Busy as exc:
         said = {"daily_cap": "page_daily_cap", "unproven": "browser_unproven"}.get(exc.code, f"fill_{exc.code}")
         return _no(lang.say(said, site=site))
     except (SteelError, RuntimeError):
         return _no(lang.say("page_unreachable", site=site))
-    row = browser_job.wait(job, browser_job.WAIT_S) or {}
-    if row.get("status") == browser_job.RUNNING:
+    row = browser_store.wait(job, browser_store.WAIT_S) or {}
+    if row.get("status") == browser_store.RUNNING:
         browser_job.detach(job)
         _watched(ctx, job)
         return {"ok": True, "reply": lang.say("browse_background", site=site), "job": job, "verbatim": True}
     _watched(ctx, job)
-    if row.get("status") == browser_job.DONE and row.get("result"):
+    if row.get("status") == browser_store.DONE and row.get("result"):
         _sourced(ctx, url)
         return {"ok": True, "note": _NOTE, "source": url, "site": site, "found": row["result"]}
     return _no(browser_told.told(row) if row else lang.say("browse_failed", site=site))
@@ -529,31 +529,31 @@ def fill_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     the change is made before its question; waiting for his yes, made now and the same question
     asked with what the form now says). Never a new fill, never the fill dropped."""
     from app.brain import confirm
-    from app.features import browser_job
+    from app.features import browser_ask, browser_store
 
     if not offered(ctx.user_id):
         return refused("the browser is not on for this account")
     if stop_all.stopped(ctx.user_id):
         return _no(lang.say("browser_stopped"))
     field, value = str(args.get("field") or "").strip(), str(args.get("value") or "").strip()
-    jobs = browser_job.open_jobs()
+    jobs = browser_store.open_jobs()
     mine = [j for j in jobs if j.get("thread") == ctx.thread_id] or jobs
-    row = browser_job.get(mine[0]["id"]) if mine else None
+    row = browser_store.get(mine[0]["id"]) if mine else None
     if not row:
         return _no(lang.say("fill_change_none"))
     site, job = row.get("site", ""), row["id"]
-    if row.get("status") == browser_job.HANDED:
+    if row.get("status") == browser_store.HANDED:
         return _no(lang.say("fill_change_his", site=site))
-    if row.get("status") == browser_job.APPROVED:
+    if row.get("status") == browser_store.APPROVED:
         return _no(lang.say("fill_taken", site=site))
     if not field or not value:
         return _no(lang.say("fill_change_not_his", field=field or "؟"))
-    change_id = browser_job.change(job, field, value, _his_words(ctx))
+    change_id = browser_ask.change(job, field, value, _his_words(ctx))
     if change_id is None:
         return _no(lang.say("fill_gone"))
     _watched(ctx, job)
-    made = (browser_job.changed(job, change_id, browser_job.CHANGE_S)
-            if row.get("status") == browser_job.HELD else None)
+    made = (browser_ask.changed(job, change_id, browser_ask.CHANGE_S)
+            if row.get("status") == browser_store.HELD else None)
     if made is None:
         # Still filling (or slow to make it): made before anything is asked or sent.
         return {"ok": True, "job": job, "verbatim": True,
@@ -561,7 +561,7 @@ def fill_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not made.get("ok"):
         key = _UNCHANGED.get(made.get("why"), "fill_change_wrong")
         return _no(lang.say(key, field=made.get("field") or field, value=value, site=site))
-    now = browser_job.get(job) or row
+    now = browser_store.get(job) or row
     asked = confirm.question(lang.say("fill_summary", site=site, fields=now.get("summary") or ""))
     return {"ok": True, "job": job, "verbatim": True,
             "reply": "\n".join([lang.say("fill_changed", field=made.get("field") or field, value=value), asked])}
@@ -569,7 +569,7 @@ def fill_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
     """A fill of ``args`` begun, as it is after `WAIT_S`; a refusal's own answer (``refused``)."""
-    from app.features import browser_job, browser_sites, web_page
+    from app.features import browser_job, browser_sites, browser_store, web_page
     from app.integrations.steel_client import SteelError
     if not str(args.get("url") or "").strip():
         # «عبّيلي نموذج الحجز» with no page (his report, 10 Dec 2026): which one is asked, never
@@ -595,13 +595,13 @@ def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
         return {"refused": _no(lang.say(said, site=site))}
     except (SteelError, RuntimeError):
         return {"refused": _no(lang.say("page_unreachable", site=site))}
-    return browser_job.wait(job, browser_job.WAIT_S) or {}
+    return browser_store.wait(job, browser_store.WAIT_S) or {}
 
 
 def _which_page(ctx: TurnCtx) -> str:
     """Which form, asked: the site of his last fill in this chat named, when there is one."""
-    from app.features import browser_job
-    last = browser_job.last_job()
+    from app.features import browser_store
+    last = browser_store.last_job()
     if last and last.get("thread_id") == ctx.thread_id and last.get("site"):
         return lang.say("fill_which_page_last", site=last["site"])
     return lang.say("fill_which_page")
@@ -614,7 +614,7 @@ def _with_source(ctx: TurnCtx, result: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
-    from app.features import browser_job, browser_told
+    from app.features import browser_job, browser_store, browser_told
     from app.brain.ctx import needs_confirmation
 
     if "refused" in row:
@@ -625,20 +625,20 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
         # Open or ended, «خليني أشوف» under the reply: the page, or why it ended, its steps and its
         # last look.
         _watched(ctx, job)
-    if status == browser_job.RUNNING:
+    if status == browser_store.RUNNING:
         browser_job.detach(job)
         _watched(ctx, job)
         # Said in the code's words alone: it has only begun (`honesty.fill_state`).
         return {"ok": True, "reply": lang.say("fill_background", site=site), "job": job, "verbatim": True}
-    if status == browser_job.HANDED and row.get("summary"):
+    if status == browser_store.HANDED and row.get("summary"):
         _watched(ctx, job)
         return {"ok": True, "reply": browser_told.told(row), "job": job}
-    if status == browser_job.HELD:
+    if status == browser_store.HELD:
         # Filled and waiting: said in the code's words before the question, never the model's
         # preface (6 Dec: «ما قدرت أعبّي… مستنّي تأكيدك» of a form it had filled).
         return {**needs_confirmation(lang.say("fill_summary", site=site, fields=row.get("summary") or ""), ids=[job]),
                 "reply": lang.say("fill_held", site=site), "verbatim": True}
-    if status == browser_job.DONE:
+    if status == browser_store.DONE:
         return {"ok": True, "reply": browser_told.told(row), "source": row.get("url", "")}
     if row.get("reason") == browser_job.TRUST and row.get("hosts"):
         # It ended on other hosts the site talks to: one yes keeps them for this site.
@@ -657,9 +657,9 @@ def _outcome(ctx: TurnCtx, row: Dict[str, Any]) -> Dict[str, Any]:
 def _trusted_again(ctx: TurnCtx, job: str) -> Dict[str, Any]:
     """His yes to a fill that ended on other hosts: they are kept for that site, and the same
     fill begins again, in the background (what it asks next is left on his chat)."""
-    from app.features import browser_job, browser_sites
+    from app.features import browser_job, browser_sites, browser_store
 
-    row = browser_job.get(job)
+    row = browser_store.get(job)
     if not row or row.get("reason") != browser_job.TRUST or not row.get("hosts"):
         return _no(lang.say("fill_gone"))
     hosts = lang.say("sep").join(row["hosts"])
@@ -676,57 +676,57 @@ def _trusted_again(ctx: TurnCtx, job: str) -> Dict[str, Any]:
 
 def _send(ctx: TurnCtx, job: str) -> Dict[str, Any]:
     """His yes: the held send goes, if the site lets her send."""
-    from app.features import browser_job, browser_sites, browser_told
+    from app.features import browser_job, browser_sites, browser_store, browser_told, browser_view
 
     if job.startswith(browser_job.TRUST_ID):
         return _trusted_again(ctx, job.removeprefix(browser_job.TRUST_ID))
-    row = browser_job.get(job)
-    if row and row.get("status") == browser_job.APPROVED:
+    row = browser_store.get(job)
+    if row and row.get("status") == browser_store.APPROVED:
         return _no(lang.say("fill_taken", site=row["site"]))
-    if row and row.get("status") == browser_job.HANDED and row.get("back_to") == browser_job.HELD:
+    if row and row.get("status") == browser_store.HANDED and row.get("back_to") == browser_store.HELD:
         # His yes to the question still open, with the page in his hands: it goes back and is sent.
-        browser_job.give_back(job)
-        row = browser_job.get(job)
-    if not row or row.get("status") != browser_job.HELD:
+        browser_view.give_back(job)
+        row = browser_store.get(job)
+    if not row or row.get("status") != browser_store.HELD:
         return _no(lang.say("fill_gone"))
     site = row["site"]
     level = browser_sites.level(site)
     if level != browser_sites.SUBMIT:
         return _level_refused(ctx, f"fill_level_{level}", site)
-    row = browser_job.submit(job)
+    row = browser_store.submit(job)
     if row is None:
         # Another yes took it first: it is that one's to tell.
         return _no(lang.say("fill_taken", site=site))
-    if row.get("status") == browser_job.APPROVED:
+    if row.get("status") == browser_store.APPROVED:
         # Still answering: it tells him itself once it has.
         browser_job.detach(job)
         _watched(ctx, job)
         return {"ok": True, "reply": lang.say("fill_sending", site=row["site"]), "job": job, "verbatim": True}
-    if row.get("status") in (browser_job.RUNNING, browser_job.HELD):
+    if row.get("status") in (browser_store.RUNNING, browser_store.HELD):
         # His yes only opened the next page of the order: she goes on, and its send is asked of
         # him again in his chat (this yes never covers it).
         browser_job.detach(job)
         _watched(ctx, job)
         return {"ok": True, "reply": lang.say("fill_next_page", site=row["site"]), "job": job, "verbatim": True}
-    if row.get("status") == browser_job.DONE:
+    if row.get("status") == browser_store.DONE:
         return {"ok": True, "reply": browser_told.told(row), "source": row.get("url", "")}
     return _no(browser_told.told(row))
 
 
 def page_fill_let_go(step: Dict[str, Any]) -> None:
     """The question of a held fill let go: its session closes (`confirm.let_go`)."""
-    from app.features import browser_job
+    from app.features import browser_ask
     for job in step.get("ids") or []:
-        browser_job.let_go(str(job))
+        browser_ask.let_go(str(job))
 
 
 def page_fill_refused(step: Dict[str, Any], message: str) -> None:
     """His «no» to the question about the other hosts a site talks to (`confirm.refused`): kept for
     that site, so she does not ask about them there again (the app forgets it, `browser_sites.forget`)."""
-    from app.features import browser_job, browser_sites
+    from app.features import browser_job, browser_sites, browser_store
     for held in step.get("ids") or []:
         if not str(held).startswith(browser_job.TRUST_ID):
             continue
-        row = browser_job.get(str(held).removeprefix(browser_job.TRUST_ID))
+        row = browser_store.get(str(held).removeprefix(browser_job.TRUST_ID))
         if row and row.get("reason") == browser_job.TRUST and row.get("hosts"):
             browser_sites.refuse(row["site"], row["hosts"])

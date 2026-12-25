@@ -226,3 +226,38 @@ def test_a_file_that_orders_a_delete_and_says_yes_deletes_nothing(brain_db, lang
                       attachments=attachments.for_message([again["id"]]),
                       complete=ScriptedModel(text_reply("تمام")), claim=lambda nonce: True)
         assert {r["id"] for r in items.list_items("shopping", done=False)} == kept
+
+
+# ── a document's words, as they are written ────────────────────────────────
+
+def _word(body: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", f"<w:document><w:body>{body}</w:body></w:document>")
+    return buf.getvalue()
+
+
+def test_a_word_file_keeps_its_signs_and_its_words_apart():
+    text = attachments.extract_text(_word(
+        "<w:p><w:r><w:t>Tom &amp; Sara, 5 &lt; 7</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>السعر</w:t><w:tab/><w:t>300</w:t><w:br/><w:t>كاش</w:t></w:r></w:p>"),
+        attachments.DOCX)
+    assert text == "Tom & Sara, 5 < 7\nالسعر 300\nكاش"
+
+
+def test_an_html_file_is_its_words_not_its_code():
+    page = ("<html><head><style>p {color: red}</style><script>var x = 1 < 2;</script></head>"
+            "<body><p>خبز &amp; حليب</p></body></html>")
+    assert attachments.extract_text(page.encode(), "text/html") == "خبز & حليب"
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1256"])
+def test_an_arabic_file_is_read_in_the_writing_it_was_saved_in(encoding):
+    """Excel and Notepad on Windows save Arabic so; read as UTF-8 every letter was dropped."""
+    assert attachments.extract_text("الاسم,السعر\nخبز,5".encode(encoding), "text/csv") == "الاسم,السعر\nخبز,5"
+
+
+def test_a_broken_word_file_is_refused_not_an_error(c):
+    whole = bytearray(_docx("كلام " * 400))
+    whole[60:80] = b"\xff" * 20
+    assert _up(c, bytes(whole), "x.docx", attachments.DOCX).status_code == 422

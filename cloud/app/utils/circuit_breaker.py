@@ -25,7 +25,7 @@ def states() -> Dict[str, str]:
     return {name: cb.state for name, cb in sorted(_ALL.items())}
 
 
-def _status_of(exc: BaseException) -> Optional[int]:
+def status_of(exc: BaseException) -> Optional[int]:
     """The HTTP status a provider answered with, when the error carries one (the OpenAI SDK
     on the error, requests on its response, google-genai as `code`)."""
     for value in (getattr(exc, "status_code", None),
@@ -40,7 +40,7 @@ def counts_as_outage(exc: BaseException) -> bool:
     """A failure that says the provider is down: no connection, a timeout, a 5xx or a 429.
     A 4xx is the provider answering that this one request was wrong (a content filter, a
     prompt too long): it says nothing about the next customer's call."""
-    status = _status_of(exc)
+    status = status_of(exc)
     return status is None or status >= 500 or status == 429
 
 

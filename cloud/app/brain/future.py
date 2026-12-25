@@ -14,6 +14,7 @@ from typing import Any, List, Optional, Tuple
 from app.utils.ltm_crypto import decrypt_field
 from app.blocks import _base, schedules
 from app.brain import lang
+from app.brain.when import local_text
 
 KIND = "message_to_future_self"
 MAX_DUE = 3
@@ -24,7 +25,7 @@ def _line(row: dict) -> str:
     if (row.get("payload") or {}).get("encrypted"):
         text = decrypt_field(text)
     created = row.get("created_at")
-    day = created.strftime("%Y/%m/%d") if hasattr(created, "strftime") else ""
+    day = local_text(created)[:10].replace("-", "/") if isinstance(created, datetime) else ""
     return f"({day}): {text}" if day else text
 
 

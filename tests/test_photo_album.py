@@ -187,3 +187,19 @@ def test_a_photo_that_cannot_be_read_is_sent_as_it_is():
     assert photo_album.smaller(b"not a photo", 320) == b"not a photo"
     tiny = _picture(100, 100)
     assert photo_album.smaller(tiny, 320) == tiny
+
+
+def test_a_photo_with_no_name_is_named_by_his_clock(monkeypatch):
+    """Its title is shown to him: it said the hour of London."""
+    from datetime import datetime, timezone
+
+    from app.features import photo_album
+    from app.utils.time import USER_TZ
+
+    class Night(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 24, 23, 30, tzinfo=timezone.utc).astimezone(tz)
+    monkeypatch.setattr(photo_album, "datetime", Night)
+    his = Night.now(USER_TZ).strftime("%Y-%m-%d %H:%M")
+    assert his.startswith("2026-12-25") and his in photo_album._default_name("")

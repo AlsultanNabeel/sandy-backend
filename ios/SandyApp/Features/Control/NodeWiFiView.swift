@@ -125,19 +125,17 @@ struct NodeWiFiView: View {
         }
     }
 
-    /// السبب اللي رجّعه الخادم، بجملة مفهومة.
-    ///
-    /// الأكواد بتيجي زي ما هي من `wifi_switch.py`. أي كود مش معروف بينعرض زي ما
-    /// هو بدل ما ينستبدل بجملة عامة: كود غريب ع الشاشة بتقدر تبعتلي إياه، وجملة
-    /// عامة بتخفيه.
-    private func reason(from error: Error) -> String {
+    /// Why the server refused, in a sentence: told by its code (`wifi_switch.py`), never by the
+    /// words shown; a code with no sentence here shows the server's own.
+    static func reason(_ error: Error) -> String {
+        let lang = LanguageManager.shared
         guard let api = error as? APIError else { return lang.s("wifi.sendFailed") }
         switch api.kind {
         case .connection:  return lang.s("wifi.err.offline")
         case .unauthorized: return lang.s("wifi.err.session")
         default: break
         }
-        switch api.message {
+        switch api.code {
         case "not_yours": return lang.s("wifi.err.notYours")
         case "not_sent":  return lang.s("wifi.err.notSent")
         case "no_node":   return lang.s("wifi.err.noNode")
@@ -175,7 +173,7 @@ struct NodeWiFiView: View {
             // محدّدًا — الوحدة مش إلك، الروبوت ما استقبل، اللوح مش معروف — فكنّا
             // نرميه ونحطّ مكانه اتهامًا للنت. المالك بيروح يفحص راوتره وهو
             // شغّال، والسبب الحقيقي مكتوب وانرمى.
-            notice = reason(from: error)
+            notice = Self.reason(error)
             return
         }
 

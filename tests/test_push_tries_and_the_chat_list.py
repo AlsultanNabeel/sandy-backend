@@ -1,13 +1,12 @@
-"""A push that missed a bad moment goes again (B6-12), and a chat that has no more room says so
-instead of losing its lines in silence; the history list goes past its first page (B3-09)."""
+"""A push that missed a bad moment goes again (B6-12); the history list goes past its first page
+(B3-09), and an older app's copy of a turn is not kept twice."""
 from __future__ import annotations
 
 from datetime import timedelta
 
 import pytest
-from brain_fakes import A, brain_db  # noqa: F401
-from pymongo.errors import WriteError
-from test_chat_first_send_and_retry import _h, _sse_done, env  # noqa: F401
+from brain_fakes import A, brain_db, chat_lines  # noqa: F401
+from test_chat_first_send_and_retry import _h, env  # noqa: F401
 from test_schedule_runner import NOW, _add, _get, _tick, push  # noqa: F401
 
 from app.api import conversations_api as C
@@ -81,60 +80,9 @@ def test_a_push_that_goes_the_second_time_is_sent_and_her_robot_rings_once(brain
     assert _get(sid)["status"] == "sent" and rang == [1]
 
 
-# ── a chat at its end ──
+# ── his chats ──
 
 UID, CID = A["chat_id"], "conversation-1"
-
-
-@pytest.fixture
-def full(brain_db, monkeypatch):  # noqa: F811
-    """His chat, whose document has no room for another line."""
-    assert C.ensure_conversation(brain_db, UID, CID)
-    real = C.ScopedCollection.update_one
-
-    def update_one(self, where, change, *a, **kw):
-        if "$push" in change:
-            raise WriteError("Resulting document after update is larger than 16777216", 17419)
-        return real(self, where, change, *a, **kw)
-    monkeypatch.setattr(C.ScopedCollection, "update_one", update_one)
-    return brain_db
-
-
-def test_a_full_chat_is_marked_and_only_that_one(full):
-    assert not C.is_full(full, UID, CID)
-    C.keep_turn(full, UID, CID, "message-1", "مرحبا", [], {"reply": "أهلين"}, None)
-    assert C.is_full(full, UID, CID)
-    assert not C.is_full(full, "userB", CID) and not C.is_full(full, UID, "") and not C.is_full(None, UID, CID)
-
-
-def test_a_write_that_failed_for_another_reason_is_not_a_full_chat(brain_db, monkeypatch):  # noqa: F811
-    assert C.ensure_conversation(brain_db, UID, CID)
-
-    def update_one(self, *a, **kw):
-        raise WriteError("something else", 2)
-    monkeypatch.setattr(C.ScopedCollection, "update_one", update_one)
-    C.keep_turn(brain_db, UID, CID, "message-1", "مرحبا", [], {"reply": "أهلين"}, None)
-    assert not C.is_full(brain_db, UID, CID)
-
-
-def test_he_is_told_under_her_reply_and_the_app_gets_a_reason(env, monkeypatch):  # noqa: F811
-    c, db, _ = env
-    say = {"message": "مرحبا", "conversation_id": CID}
-    reply = c.post("/api/agent", json={**say, "client_msg_id": "message-0"}, headers=_h("u1")).get_json()["reply"]
-    assert reply == "رد على مرحبا"
-    real = C.ScopedCollection.update_one
-
-    def update_one(self, where, change, *a, **kw):
-        if "$push" in change:
-            raise WriteError("larger than 16777216", 17419)
-        return real(self, where, change, *a, **kw)
-    monkeypatch.setattr(C.ScopedCollection, "update_one", update_one)
-    r = c.post(f"/api/conversations/{CID}/messages", json={"role": "user", "text": "سطر"}, headers=_h("u1"))
-    assert r.status_code == 409 and r.get_json()["error"] == "chat_full" and r.get_json()["message"]
-    for route in ("/api/agent", "/api/agent/stream"):
-        r = c.post(route, json={**say, "client_msg_id": "message-" + route[-6:].replace("/", "-")}, headers=_h("u1"))
-        got = _sse_done(r) if route.endswith("stream") else r.get_json()
-        assert got["reply"].startswith("رد على مرحبا\n\n") and "محادثة جديدة" in got["reply"]
 
 
 def test_the_list_goes_on_from_the_last_row(env, monkeypatch):  # noqa: F811
@@ -157,7 +105,8 @@ def test_an_older_apps_copy_of_a_turn_the_server_kept_first_is_not_a_second_one(
     C.keep_turn(brain_db, UID, CID, "message-1", "مرحبا", [], {"reply": "أهلين"}, None)
     C.keep_line(brain_db, UID, CID, "user", "مرحبا")
     C.keep_line(brain_db, UID, CID, "sandy", "أهلين")
-    assert len(brain_db["conversations"].find_one({"_id": CID})["messages"]) == 2
-    brain_db["conversations"].update_one({"_id": CID}, {"$set": {"messages.1.ts": "2026-01-01T00:00:00+00:00"}})
+    assert len(chat_lines(brain_db, CID)) == 2
+    brain_db["conversation_messages"].update_one({"conversation_id": CID, "role": "sandy"},
+                                                 {"$set": {"ts": "2026-01-01T00:00:00+00:00"}})
     C.keep_line(brain_db, UID, CID, "user", "مرحبا")          # he said it again, later
-    assert len(brain_db["conversations"].find_one({"_id": CID})["messages"]) == 3
+    assert len(chat_lines(brain_db, CID)) == 3

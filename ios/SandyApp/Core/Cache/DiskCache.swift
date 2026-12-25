@@ -50,17 +50,18 @@ enum DiskCache {
         await withCheckedContinuation { done in queue.async { done.resume() } }
     }
 
-    /// Every account's copies but their `keep` files (the outbox: unsent changes stay with
+    /// Every account's copies but their `keep` files and those named under one of them,
+    /// `<keep>.<more>` (the outbox: unsent changes stay with
     /// their owner until they sign in again). On the same serial queue, so a save queued
     /// before it is written and then removed.
     static func clearAll(except keep: String...) {
         guard let root else { return }
-        let kept = Set(keep.map { safe($0) + ".json" })
+        let kept = keep.map { safe($0) + "." }
         queue.async {
             let fm = FileManager.default
             for account in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
                 for file in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? []
-                where !kept.contains(file.lastPathComponent) {
+                where !kept.contains(where: { file.lastPathComponent.hasPrefix($0) }) {
                     try? fm.removeItem(at: file)
                 }
             }

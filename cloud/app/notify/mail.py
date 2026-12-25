@@ -35,10 +35,11 @@ import re
 import secrets
 import smtplib
 import ssl
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from app.blocks import _base, tasks
 from app.brain import lang, task_diff
@@ -56,6 +57,9 @@ RESEND_AFTER = timedelta(minutes=5)
 # At most this many links to one account in LINKS_WINDOW, whatever the address.
 LINKS_A_DAY = 5
 LINKS_WINDOW = timedelta(hours=24)
+# The accounts whose held results are being emailed now (`flush`).
+_flushing: Set[str] = set()
+_flushing_lock = threading.Lock()
 # One email, from the line opened to the server's last answer, ends in this.
 TOTAL_S = 30
 HELD, SENT, FAILED = "held", "sent", "failed"
@@ -278,7 +282,7 @@ def read_task_link(token: str) -> Optional[tuple]:
     except (ValueError, UnicodeDecodeError):
         return None
     good = task_link_token(uid, tid)
-    return (uid, tid) if good and hmac.compare_digest(good, token) else None
+    return (uid, tid) if good and hmac.compare_digest(good.encode(), str(token).encode()) else None
 
 
 def _links(row: Dict[str, Any]) -> Optional[tuple]:
@@ -570,8 +574,9 @@ def send(row: Dict[str, Any]) -> None:
 
 
 def flush() -> None:
-    """The current user's held results that may go now, each task the way he said, at most
-    ACCOUNT_CAP emails an hour: the last one gathers every result that was due."""
+    """The current user's held results that may go now. One at a time for an account: a task that
+    just ended and the minute runner both come here, and each would email what the other is still
+    sending; what the second one held goes with the next minute's."""
     from app import notify
     from app.utils.user_profiles import current_user_id
 
@@ -579,6 +584,22 @@ def flush() -> None:
     address = _address(uid) if coll is not None and ready() else ""
     if not address:
         return
+    with _flushing_lock:
+        if uid in _flushing:
+            return
+        _flushing.add(uid)
+    try:
+        _send_due(coll, address, uid)
+    finally:
+        with _flushing_lock:
+            _flushing.discard(uid)
+
+
+def _send_due(coll, address: str, uid: str) -> None:
+    """Each task's held results the way he said, at most ACCOUNT_CAP emails an hour: the last
+    one gathers every result that was due."""
+    from app import notify
+
     now = _now()
     held: Dict[str, List[Dict[str, Any]]] = {}
     for r in coll.find({"email": HELD}).sort("at", 1):

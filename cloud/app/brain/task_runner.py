@@ -415,6 +415,7 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
             trace_store.background(uid, "task", task_id=_id(doc)):
         try:
             message, found, seen, diff, direct, listed = None, None, None, None, False, None
+            coded = None        # the message when the code wrote it
             cursor = before.get("cursor")
             if before.get("batch_id"):
                 # A batch this task submitted: its answer, once Azure has it.
@@ -476,6 +477,7 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
                 message = (NOTHING if task_diff.empty(diff) else
                            task_diff.page_body(listed, _site(found), _every(tasks.every_minutes(doc) or 1),
                                                tasks.changes_of(doc) == tasks.NEW) if listed else task_diff.template(diff))
+                coded = message
                 if listed and (_review(spec, diff, message, uid) or NOTHING).strip() == NOTHING:
                     # The model only says whether its items are worth telling him, never in its words.
                     message = NOTHING
@@ -495,8 +497,9 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
         except Exception as exc:  # noqa: BLE001 — a task's run is a background edge: it counts
             _failed(doc, before, exc)
             return None
-        if message.strip() != NOTHING and not task_diff.faithful(message, diff, before.get("last_seen"), found):
-            # It names what did not change: never sent.
+        if message not in (coded, NOTHING) and not task_diff.faithful(
+                message, diff, before.get("last_seen"), found):
+            # The model names what did not change: never sent.
             logger.warning("[tasks] task %s: a message naming what did not change was held back", _id(doc))
             message = NOTHING
         # What it saw now, and where it stopped in the log, is where the next run starts,

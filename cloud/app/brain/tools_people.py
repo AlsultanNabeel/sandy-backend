@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
+from app.brain.when import local_text
 from app.features import people_store as P
 
 _S = {"type": "string"}
@@ -100,7 +101,7 @@ def person_recall(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return {"ok": True, "person": {"name": person["name"], "relation": person["relation"],
                                    "work": person["work"], "notes": person["notes"],
                                    "last_talked_about": last.get("about") or "",
-                                   "last_at": str(last.get("at") or "")},
+                                   "last_at": local_text(last.get("at"))},
             "note": "what he told you of someone he knows: say only what serves his question"}
 
 

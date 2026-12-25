@@ -11,8 +11,9 @@ import numpy as np
 import pytest
 from test_listen_session import QUIET, _Reader, _Session
 
-from app.api.voice_ws import calls, speaker
-from app.api.voice_ws import session as sess
+from call_source import fake_in_call
+
+from app.api.voice_ws import calls, routes, speaker, turn_detector
 
 
 def _voice(hz, amp=9000):
@@ -29,10 +30,10 @@ def test_the_second_speaker_is_judged_on_his_own_words(monkeypatch):
 
     async def verify(session, pcm):
         judged.append(pcm)
-    monkeypatch.setattr(sess, "_verify_and_inject", verify)
+    monkeypatch.setattr(turn_detector, "_verify_and_inject", verify)
     recent = speaker._RecentAudio()
     talk = [QUIET] * 6 + [OWNER] * 40 + [QUIET] * 40 + [STRANGER] * 25 + [QUIET] * 40
-    asyncio.run(sess._device_to_live(_Reader(talk), _Session(), recent, verify=True, live_state={}))
+    asyncio.run(turn_detector._device_to_live(_Reader(talk), _Session(), recent, verify=True, live_state={}))
     assert len(judged) == 2, len(judged)
     assert OWNER in judged[0] and STRANGER not in judged[0]
     assert STRANGER in judged[1] and OWNER not in judged[1]
@@ -60,16 +61,16 @@ class _Socket(NS):
 @pytest.mark.parametrize("who, runs", [("", 1), ("u1", 3)])
 def test_robots_nobody_paired_hold_one_call_between_them(monkeypatch, who, runs):
     monkeypatch.setattr(calls, "slots", threading.BoundedSemaphore(6))
-    monkeypatch.setattr(sess, "_authenticate", lambda ws, remote: True)
-    monkeypatch.setattr(sess, "get_voice_identity", lambda: who)
+    monkeypatch.setattr(routes, "_authenticate", lambda ws, remote: True)
+    fake_in_call(monkeypatch, "get_voice_identity", lambda: who)
     go, ran = threading.Event(), []
 
     async def live(ws, remote):
         ran.append(1)
         go.wait(3)
-    monkeypatch.setattr(sess, "_live_session", live)
+    monkeypatch.setattr(routes, "_live_session", live)
     sockets = [_Socket(sent=[]) for _ in range(3)]
-    threads = [threading.Thread(target=sess._voice_stream, args=(ws,)) for ws in sockets]
+    threads = [threading.Thread(target=routes._voice_stream, args=(ws,)) for ws in sockets]
     for t in threads:
         t.start()
     for t in threads:

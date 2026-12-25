@@ -249,8 +249,12 @@ def _put_fields(handle, e: Dict[str, Any]) -> int:
     elif e["coll"] == ENTRIES and "text" in new:
         new["embedding"] = _with_vector({**now_row, "text": new["text"]}).get("embedding")
     change = {**({"$set": new} if new else {}), **({"$unset": gone} if gone else {})}
-    return write("updated", e["coll"], e["id"], handle, journal=False,
+    done = write("updated", e["coll"], e["id"], handle, journal=False,
                  apply=lambda s: handle.update_one({"_id": e["id"]}, change, session=s).matched_count)
+    if now_row.get("kind") == "task" and any(k.startswith(("payload.probe", "payload.instructions")) for k in back):
+        from app.blocks import tasks
+        tasks.afresh(e["id"])
+    return done
 
 
 def _with_vector(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -314,9 +318,13 @@ def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
             done += 1
             if name == SCHEDULES and before.get("kind") == "task":
                 from app.blocks import tasks
-                tasks.back(row_id)
+                tasks.afresh(row_id)
     if facts:
         fact_changed()
+    remade = [e["id"] for e in effects or [] if e.get("coll") == TABLES and e.get("op") == "updated"]
+    if remade:
+        from app.blocks import table_versions
+        table_versions.renamed(remade)
     if any(e.get("coll") == SCHEDULES for e in effects or []):
         # A reminder put back or taken away must reach the phone too.
         from app.services import schedule_sync

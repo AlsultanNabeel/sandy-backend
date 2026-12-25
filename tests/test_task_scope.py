@@ -314,3 +314,68 @@ def test_what_he_added_in_the_same_moment_just_before_the_task_was_made_is_not_n
         world.db["sandy_schedules"].update_one({"_id": doc["id"]}, {"$set": {"created_at": at}})
     _run(schedules_get(doc["id"]))
     assert world.sent == []
+
+
+# ── what it does changed: it starts from now ───────────────────────────────
+
+SHOPPING, TODOS = ({"tool": "recall", "args": {"list": name}} for name in ("shopping", "tasks"))
+
+
+def _todo_added(world):
+    with active_user_profile_context(A):
+        items.add("tasks", "دفع الفاتورة")
+
+
+def test_a_new_check_tells_nothing_of_what_was_there_before_it(world):
+    """His shopping task turned to his to-dos emailed him a to-do he had added before the change."""
+    doc = _task(SHOPPING)
+    _run(doc)
+    _todo_added(world)
+    with active_user_profile_context(A):
+        assert tasks.edit(doc["id"], probe=TODOS)
+        doc = schedules.get(doc["id"])
+    _run(doc)
+    assert world.sent == []
+    with active_user_profile_context(A):
+        items.add("tasks", "حجز")
+    _run(doc)
+    assert len(world.sent) == 1 and "حجز" in world.sent[0] and "الفاتورة" not in world.sent[0]
+
+
+def test_an_undo_of_a_new_check_starts_from_now_too(world):
+    from app.blocks import changes
+    doc = _task(TODOS)
+    _run(doc)
+    with active_user_profile_context(A):
+        with changes.recording("t1"):
+            tasks.edit(doc["id"], probe=SHOPPING)
+        _todo_added(world)
+        assert changes.undo(changes.of_turn("t1"))
+        doc = schedules.get(doc["id"])
+        assert doc["payload"]["probe"] == TODOS
+    _run(doc)
+    assert world.sent == []
+
+
+def test_new_words_drop_the_answer_of_a_batch_on_the_old_ones(world):
+    doc = _task(SHOPPING)
+    with active_user_profile_context(A):
+        tasks.save_state(doc["id"], {"batch_id": "b1", "batch_diff": {}, "batch_found": {}})
+        tasks.edit(doc["id"], title="اسم تاني")
+        assert tasks.state(doc["id"])["batch_id"] == "b1"       # only its name: it does the same
+        tasks.edit(doc["id"], instructions="بس الفواكه")
+        assert not tasks.state(doc["id"])["batch_id"]
+
+
+def test_news_of_a_list_is_told_when_a_row_is_called_as_the_list_is(world):
+    """«حليب» added was held back for good: «قائمة التسوق» in the code's own line was read as his
+    old item «تسوق»."""
+    doc = _task(SHOPPING)
+    with active_user_profile_context(A):
+        items.add("shopping", "تسوق")
+    _run(doc)
+    world.sent.clear()
+    with active_user_profile_context(A):
+        items.add("shopping", "حليب")
+    _run(doc)
+    assert len(world.sent) == 1 and "حليب" in world.sent[0]

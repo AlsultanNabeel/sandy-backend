@@ -13,6 +13,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 from app import db as appdb
+from accounts import agreed
 
 SECRET = "x" * 32
 EMAIL = "sara@example.com"
@@ -27,8 +28,8 @@ def api(monkeypatch):
     db = mongomock.MongoClient().db
     appdb.configure(db)
     monkeypatch.setattr(auth_handlers, "_ip_hits", {})
-    db.sandy_users.insert_one({"_id": "u1", "provider": "email", "provider_sub": EMAIL,
-                               "email": EMAIL, "password_hash": generate_password_hash(PASSWORD)})
+    db.sandy_users.insert_one(agreed(_id="u1", provider="email", provider_sub=EMAIL, email=EMAIL,
+                                      password_hash=generate_password_hash(PASSWORD)))
     yield create_app(mongo_db=db).test_client(), db
     appdb.reset()
 
@@ -155,7 +156,7 @@ def test_a_failed_read_with_nothing_kept_lets_the_request_through(api, monkeypat
 def test_the_live_call_refuses_a_deleted_account_s_token(api):
     import json
 
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import handshake
 
     class _WS:
         def __init__(self, hello):
@@ -171,9 +172,9 @@ def test_the_live_call_refuses_a_deleted_account_s_token(api):
     _, db = api
     token = _token()
     ok = _WS({"type": "hello", "token": token})
-    assert sess._authenticate(ok, "t")
+    assert handshake._authenticate(ok, "t")
     from app.features.account_delete import delete_account
     assert delete_account("u1")["ok"]
     gone = _WS({"type": "hello", "token": token})
-    assert not sess._authenticate(gone, "t")
+    assert not handshake._authenticate(gone, "t")
     assert gone.sent[-1] == {"type": "error", "msg": "auth_fail"}

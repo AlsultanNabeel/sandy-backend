@@ -61,13 +61,13 @@ def test_a_wake_over_the_playing_radio_waits_instead_of_asking_for_a_call():
     assert "if (!over_radio) s_wake_req = true;" in woke
     assert "radio_turn = 90 + off;" in woke
     # What he says meanwhile is kept for the call.
-    assert "if ((s_wake_req || s_radio_confirm_at) && s_preroll)" in task
+    assert "if ((s_wake_req || RADIO_CONFIRMING()) && s_preroll)" in task
 
 
 def test_his_words_open_the_call_and_silence_puts_the_radio_back():
     task = _fn(voice_source(), "void proc_task(")
     c = task[task.index("if (s_radio_confirm_at && !s_wake_req) {"):]
-    c = c[:c.index("#endif")]
+    c = c[:c.index("\n#endif\n        } else {")]
     assert "since >= RADIO_CONFIRM_SETTLE_MS && vad && avg >= VOICE_NEAR_MIN" in c
     assert "confirm_ms >= RADIO_CONFIRM_SPEECH_MS" in c
     yes = c[c.index("confirm_ms >= RADIO_CONFIRM_SPEECH_MS"):c.index("since >= RADIO_WAKE_CONFIRM_MS")]

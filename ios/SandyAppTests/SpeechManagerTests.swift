@@ -28,4 +28,17 @@ final class SpeechManagerTests: XCTestCase {
         try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(session.category, .ambient, "the old reply was read")
     }
+
+    /// Final audit: a call that began while a reply was read left the radio lowered for good.
+    func testTheRadioComesBackUpWhenACallCutsTheReading() {
+        defer { RadioPlayer.shared.duck("speech", false) }
+        let full = RadioPlayer.shared.level
+        var asked = 0
+        let speech = SpeechManager(callActive: {
+            asked += 1
+            return asked > 1   // free when the reply begins, a call by its end
+        })
+        speech.playReply(wav: nil, fallbackText: "", localeID: "ar-SA")
+        XCTAssertEqual(RadioPlayer.shared.level, full, accuracy: 0.001, "the radio stayed lowered")
+    }
 }

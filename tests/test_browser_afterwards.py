@@ -12,7 +12,9 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from app.brain import browser_guard, lang
 from app.brain.ctx import TurnCtx
-from app.features import browser_job
+from driver import agent as driven
+
+from app.features import browser_job, browser_store, browser_view
 from app.integrations import browser_cdp
 from app.utils.user_profiles import active_user_profile_context
 
@@ -35,9 +37,9 @@ def seen(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(browser_cdp, "connect", photographed)
 
     async def agent(row, gate, client, tab, user_id, asked):  # noqa: F811
-        browser_job._logged(row["_id"], "click", "Add to cart", "https://forms.example.com/shop?sid=9")
-        browser_job._logged(row["_id"], "type", "Quantity", "https://forms.example.com/shop")
-        return {"status": browser_job.FAILED, "reason": "steps"}
+        browser_view._logged(row["_id"], "click", "Add to cart", "https://forms.example.com/shop?sid=9")
+        browser_view._logged(row["_id"], "type", "Quantity", "https://forms.example.com/shop")
+        return {"status": browser_store.FAILED, "reason": "steps"}
     monkeypatch.setattr(browser_job, "AGENT", agent)
     world.shots = shots
     return world
@@ -45,7 +47,7 @@ def seen(world, monkeypatch):  # noqa: F811
 
 def _view(job):
     with active_user_profile_context(A):
-        return browser_job.view(job)
+        return browser_view.view(job)
 
 
 @pytest.mark.parametrize("language, words, did", [("en", "25 steps", "Pressed «Add to cart»"),
@@ -63,7 +65,7 @@ def test_an_ended_fill_shows_why_its_steps_and_its_last_look(seen, language, wor
     assert [s["page"] for s in shown["steps"]][1:] == ["forms.example.com/shop", "forms.example.com/shop"]
     assert shown["shot"] is True and seen.shots[-1]["format"] == "jpeg"
     with active_user_profile_context(A):
-        assert browser_job.shot(job) == base64.b64decode(PICTURE)
+        assert browser_view.shot(job) == base64.b64decode(PICTURE)
 
 
 def test_the_last_look_comes_from_its_route_his_alone(seen, client, monkeypatch):  # noqa: F811
@@ -103,7 +105,7 @@ def test_a_step_is_logged_by_what_it_did_never_what_it_typed():
                                           4: Node(words="", attributes={"name": "email"}, tag_name="input")}))
     output = NS(action=[Act(click={"index": 3}), Act(input={"index": 4, "text": "n@example.com"}),
                         Act(navigate={"url": "https://shop.example/cart?x=1"}), Act(scroll={"down": True})])
-    acts = browser_job._acts(state, output)
+    acts = driven.acts_of(state, output)
     assert acts == [("click", "Place order"), ("type", "email"), ("go", "shop.example/cart"), ("scroll", "")]
     assert "n@example.com" not in repr(acts)
 
@@ -115,15 +117,15 @@ def test_only_the_last_steps_are_kept(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(ltm_crypto, "decrypt_field",
                         lambda v: v[len("sealed:"):][::-1] if str(v).startswith("sealed:") else sealed[1](v))
     with active_user_profile_context(A):
-        browser_job._coll().insert_one({"_id": "j1", "site": "shop.example", "status": browser_job.FAILED,
+        browser_store._coll().insert_one({"_id": "j1", "site": "shop.example", "status": browser_store.FAILED,
                                         "reason": "loop", "thread_id": "t1"})
-        for n in range(browser_job.LOG_STEPS + 5):
-            browser_job._logged("j1", "click", f"b{n}", "https://shop.example/")
-        steps = browser_job.view("j1")["steps"]
-    assert len(steps) == browser_job.LOG_STEPS and "b34" in steps[-1]["did"] and "b4" not in steps[0]["did"]
+        for n in range(browser_view.LOG_STEPS + 5):
+            browser_view._logged("j1", "click", f"b{n}", "https://shop.example/")
+        steps = browser_view.view("j1")["steps"]
+    assert len(steps) == browser_view.LOG_STEPS and "b34" in steps[-1]["did"] and "b4" not in steps[0]["did"]
     # Sealed on the row: each step goes through the row's sealing, never kept as plain words.
     with active_user_profile_context(A):
-        kept = browser_job._coll().find_one({"_id": "j1"})["log"]
+        kept = browser_store._coll().find_one({"_id": "j1"})["log"]
     assert all(k.startswith("sealed:") for k in kept) and "b34" not in repr(kept)
 
 

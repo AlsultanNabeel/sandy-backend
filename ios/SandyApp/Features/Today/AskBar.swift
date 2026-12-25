@@ -23,6 +23,8 @@ struct AskBar: View {
     /// The same words again after a lost reply are the same message: never added twice.
     @State private var sends = RequestIDs()
     @State private var activity = ""
+    /// How long an answer stands before the next waiting line goes.
+    private static let readTime: Duration = .seconds(4)
     /// Each of her live lines stays long enough to be read.
     @State private var pacer = StepPacer()
     /// The mic was held while it is off for the app: say so, with the way to Settings.
@@ -175,6 +177,11 @@ struct AskBar: View {
         typed.isEmpty ? sent : typed
     }
 
+    /// Lines past their window come back to the field, all of them, over what he typed since.
+    static func textWithExpired(_ lines: [String], typed: String) -> String {
+        (lines + [typed]).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
     /// What the server said when it refused (today's limit); else that it did not get through.
     static func failure(_ error: Error) -> String {
         guard let refused = error as? APIError, refused.kind == .server, refused.code != "internal_error" else {
@@ -197,7 +204,7 @@ struct AskBar: View {
     private func sendWaiting() {
         guard !thinking else { return }
         let (due, expired) = ChatStore.askBarDue(state.api)
-        if text.isEmpty, let old = expired.last { text = old.text }
+        if !expired.isEmpty { text = Self.textWithExpired(expired.map(\.text), typed: text) }
         guard let line = due else { return }
         go(line.text, id: line.clientMsgId)
     }
@@ -206,6 +213,7 @@ struct AskBar: View {
         reply = ""
         thinking = true
         Task {
+            var sent = false
             do {
                 let out = try await ChatStore.withConnectionRetry(onRetry: { reply = "" }, {
                     try await state.api.sendMessageStreaming(message, clientMsgId: id, onStep: { step, line in
@@ -214,6 +222,7 @@ struct AskBar: View {
                         reply = partial
                     })
                 })
+                sent = true
                 sends.answered(message)
                 ChatStore.forgetUnsent(state.api, [id])
                 reply = out.reply
@@ -239,6 +248,10 @@ struct AskBar: View {
             pacer.stop()
             activity = ""
             await onDone()
+            guard sent, ChatStore.unsent(state.api).contains(where: { $0.cid == ChatStore.askBarCid }) else { return }
+            // Another line written offline: it goes too, once this answer was there to read.
+            try? await Task.sleep(for: Self.readTime)
+            sendWaiting()
         }
     }
 }

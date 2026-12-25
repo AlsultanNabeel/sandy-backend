@@ -116,6 +116,7 @@ let L10nRegistry: [String: L10nTable] = [
     L10nSettings.ns:   L10nSettings.table,
     L10nTips.ns:       L10nTips.table,
     L10nAccount.ns:    L10nAccount.table,
+    L10nConsent.ns:    L10nConsent.table,
     L10nOnboarding.ns: L10nOnboarding.table,
     L10nNudge.ns:      L10nNudge.table,
     L10nPaywall.ns:    L10nPaywall.table,

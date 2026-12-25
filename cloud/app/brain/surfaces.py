@@ -44,6 +44,7 @@ def a(why: str) -> Entry:
 _PLUMBING = "the app's own plumbing, not an action of his"
 _OWNER = "the owner's operations tools, not a user's action"
 _BOARD = "called by the robot itself, not by him"
+_DRIVER = "called by the browser's own machine, not by him"
 _MAIL = "a page a mail link opens; talk does the same through the tool named in its line"
 _SIGN_IN = "signing in or up happens on the phone before there is anyone to talk to"
 _CHAT = "the chat itself: what he types is the request"
@@ -58,6 +59,8 @@ ACTIONS: Dict[str, Entry] = {
     "GET /api/kinds": a("the log form's list of kinds; talk names the kind in `remember`"),
     "GET /api/onboarding": a("the first-run questions on the phone"),
     "POST /api/onboarding": a("the first-run questions on the phone"),
+    "POST /api/consent": a("his yes to what goes to the AI services comes before there is a "
+                           "Sandy to talk to, read on the phone with what it names"),
     "POST /api/push/register": a(_PLUMBING),
     "POST /api/push/unregister": a(_PLUMBING),
     "POST /api/attachments": a("a file picked on the phone; once sent, every tool reads it by id"),
@@ -95,6 +98,8 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/voice/enroll": a("his voice print is recorded on the phone's microphone"),
     "GET /voice/enroll": a(_BOARD),
     "GET /robot": a(_BOARD),
+    "GET /driver": a(_DRIVER),
+    "GET /driver/page": a(_DRIVER),
     "GET /api/weather": t("weather"),
     # ── his life: log, lists, reminders ──────────────────────────────────────────
     "GET /api/entries": t("recall"),

@@ -1,4 +1,9 @@
-"""GET/POST /api/onboarding: first-open preferred name, interests and notes (sandy_users.onboarding)."""
+"""GET/POST /api/onboarding: first-open preferred name, interests and notes (sandy_users.onboarding).
+
+POST /api/consent: his yes to what the app's consent screen names as sent to the AI services
+(`users_store.set_ai_consent`); `consent_needed` in the onboarding answer and the sign-in
+answers says whether the app still has to ask.
+"""
 
 from __future__ import annotations
 
@@ -28,6 +33,7 @@ def register_onboarding_api(app):
             "preferred_name": str(onboarding.get("preferred_name", "") or ""),
             "interests": [str(i) for i in interests],
             "name": str(user.get("name", "") or ""),
+            "consent_needed": users_store.needs_ai_consent(user),
         }), 200
 
     @app.route("/api/onboarding", methods=["POST"])
@@ -62,5 +68,12 @@ def register_onboarding_api(app):
             notes=notes,
         )
         if not ok:
+            return jsonify({"error": "save_failed"}), 400
+        return jsonify({"ok": True}), 200
+
+    @app.route("/api/consent", methods=["POST"])
+    @require_auth
+    def api_give_consent(claims):
+        if not users_store.set_ai_consent(claims.get("user_id") or ""):
             return jsonify({"error": "save_failed"}), 400
         return jsonify({"ok": True}), 200

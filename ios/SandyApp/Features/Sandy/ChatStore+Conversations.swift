@@ -13,6 +13,7 @@ extension ChatStore {
         sendGeneration += 1
         opening += 1
         messages = []
+        olderFrom = nil
         conversations = []
         currentID = nil
         editingLast = false
@@ -53,8 +54,10 @@ extension ChatStore {
            let cached = DiskCache.load([ConversationMeta].self, key: "chat.list", userId: api.currentUserId) {
             conversations = cached
         }
-        if let list = try? await api.listConversations() {
-            conversations = list
+        let session = AccountSession.generation
+        if let list = try? await api.listConversations(), session == AccountSession.generation {
+            // One deleted with «تراجع» still offered stays out until its delete is sent.
+            conversations = list.filter { !UndoCenter.shared.hidden.contains($0.id) }
             DiskCache.save(list, key: "chat.list", userId: api.currentUserId)
         }
     }
@@ -69,7 +72,7 @@ extension ChatStore {
         loadingOlder = true
         defer { loadingOlder = false }
         guard let older = try? await api.listConversations(before: last.updatedAt) else { return }
-        let shown = Set(conversations.map(\.id))
+        let shown = Set(conversations.map(\.id)).union(UndoCenter.shared.hidden)
         conversations += older.filter { !shown.contains($0.id) }
     }
 
@@ -82,13 +85,14 @@ extension ChatStore {
         var boards: [ChatBoardLink]?
         var parts: [ChatPart]?
         var clientMsgId: String?
+        var seq: Int?
     }
 
     func saveLines(_ api: APIClient, id: String) {
         DiskCache.save(messages.map { Line(role: $0.role, text: $0.text, attachments: $0.attachments,
                                            liveJob: $0.liveJob, boards: $0.boards,
                                            parts: $0.parts.filter { !$0.isAction },
-                                           clientMsgId: $0.clientMsgId) },
+                                           clientMsgId: $0.clientMsgId, seq: $0.seq) },
                        key: "chat." + id, userId: api.currentUserId)
     }
 
@@ -102,13 +106,16 @@ extension ChatStore {
         guard mine == opening else { return }
         if let r = loaded {
             messages = r.messages
+            olderFrom = r.next
             saveLines(api, id: id)
         } else if let lines = DiskCache.load([Line].self, key: "chat." + id, userId: api.currentUserId) {
             messages = lines.map { ChatMessage(role: $0.role, text: $0.text, attachments: $0.attachments ?? [],
                                                clientMsgId: $0.clientMsgId, liveJob: $0.liveJob,
-                                               boards: $0.boards ?? [], parts: $0.parts ?? []) }
+                                               boards: $0.boards ?? [], parts: $0.parts ?? [], seq: $0.seq) }
+            olderFrom = nil   // offline: what was saved is all there is to show
         } else if Self.unsent(api).contains(where: { $0.cid == id }) {
             messages = []   // never reached the server, nor saved here: only what waits
+            olderFrom = nil
         } else {
             return
         }
@@ -118,6 +125,30 @@ extension ChatStore {
         currentID = id
         UserDefaults.standard.set(id, forKey: currentKey)
         await lineIsBack(api: api)
+    }
+
+    /// The page before the oldest line shown («رسائل أقدم»), put above it.
+    func loadOlderLines(api: APIClient) async {
+        guard let id = currentID, let before = olderFrom, !loadingOlderLines else { return }
+        loadingOlderLines = true
+        defer { loadingOlderLines = false }
+        guard let r = try? await api.getConversation(id: id, before: before), id == currentID,
+              olderFrom == before else { return }
+        messages.insert(contentsOf: r.messages, at: 0)
+        olderFrom = r.next
+    }
+
+    /// How many of the lines shown come before the server's newest `page` of them: pages loaded
+    /// with «رسائل أقدم», and lines that new ones pushed off it. A line said since the chat was
+    /// opened has no number yet, so the page's first two are looked for among those by their words.
+    static func olderThan(_ page: [ChatMessage], more: Bool, in shown: [ChatMessage]) -> Int {
+        guard more, let first = page.first, let from = first.seq else { return 0 }
+        let numbered = shown.prefix { ($0.seq ?? Int.max) < from }.count
+        guard numbered < shown.count, shown[numbered].seq == nil, page.count > 1 else { return numbered }
+        func same(_ a: ChatMessage, _ b: ChatMessage) -> Bool { a.role == b.role && a.text == b.text }
+        return shown.indices.dropLast().first {
+            $0 >= numbered && same(shown[$0], page[0]) && same(shown[$0 + 1], page[1])
+        } ?? numbered
     }
 
     /// While a fill asked from the conversation on screen is open, what Sandy writes there on her
@@ -168,41 +199,70 @@ extension ChatStore {
     @discardableResult
     func refresh(api: APIClient, endedJob: String? = nil) async -> Bool {
         guard let id = currentID, !replying, !sending,
-              let r = try? await api.getConversation(id: id),
-              id == currentID, !replying, Self.hasNew(r.messages, shown: messages) else { return false }
+              let r = try? await api.getConversation(id: id), id == currentID, !replying else { return false }
+        // The server sends its newest page: the lines older than it stay as they are.
+        let older = Array(messages.prefix(Self.olderThan(r.messages, more: r.next != nil, in: messages)))
+        let shown = Array(messages.dropFirst(older.count))
+        // A line that did not go and the server never had is not one still being saved.
+        let known = shown.filter { line in
+            !line.failed || r.messages.contains { $0.role == line.role && $0.text == line.text }
+        }
+        guard Self.hasNew(r.messages, shown: known) else { return false }
         // The rows already shown keep their ids: under new ones every row was taken out and put
         // back, and a pull to refresh jittered (11 Dec).
         var fresh = r.messages
+        let answered = Set(fresh.compactMap(\.replyTo))
         // Matched by who said what, not by place: a result put under its job's card (below) is
         // not where the server keeps it.
         var used = Set<Int>()
         for i in fresh.indices {
-            guard let j = messages.indices.first(where: {
-                !used.contains($0) && messages[$0].role == fresh[i].role && messages[$0].text == fresh[i].text
+            guard let j = shown.indices.first(where: {
+                !used.contains($0) && shown[$0].role == fresh[i].role && shown[$0].text == fresh[i].text
             }) else { continue }
             used.insert(j)
-            fresh[i].id = messages[j].id
+            fresh[i].id = shown[j].id
             // Its buttons too: the history keeps none, and an unused «yes» stays usable.
-            if !messages[j].parts.isEmpty { fresh[i].parts = messages[j].parts }
+            if !shown[j].parts.isEmpty { fresh[i].parts = shown[j].parts }
             // And the job it started: the history does not keep it, and its card would go.
-            fresh[i].job = messages[j].job
+            fresh[i].job = shown[j].job
+            if shown[j].failed { keepFailed(shown[j], in: &fresh[i], answered: answered, api) }
         }
-        let known = Set(messages.map(\.id))
+        let before = Set(shown.map(\.id))
         if let endedJob, let from = fresh.firstIndex(where: { $0.job == endedJob }),
-           let told = fresh.indices.first(where: { !known.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
+           let told = fresh.indices.first(where: { !before.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
            told > from + 1 {
             fresh.insert(fresh.remove(at: told), at: from + 1)
         }
-        messages = fresh
+        // What the server never had stays, after what it has.
+        let unsent = shown.indices.filter { !used.contains($0) && shown[$0].failed }.map { shown[$0] }
+        messages = older + fresh + unsent
         saveLines(api, id: id)
         return true
+    }
+
+    /// A line that did not go is still so under the server's copy of it, «أعد المحاولة» and its
+    /// photos with it, unless its reply is there: the turn ran after all.
+    private func keepFailed(_ line: ChatMessage, in row: inout ChatMessage, answered: Set<String>,
+                            _ api: APIClient) {
+        let ids = [line.clientMsgId, line.failedSend].compactMap { $0 }
+        guard answered.isDisjoint(with: ids) else {
+            forgetUnsent(api, line.clientMsgId, line.failedSend)
+            return
+        }
+        row.failed = true
+        row.failedSend = line.failedSend
+        row.offlineSince = line.offlineSince
+        if !line.picks.isEmpty {
+            row.attachments = line.attachments
+            row.picks = line.picks
+        }
     }
 
     /// A reply still coming belongs to the conversation being left: it stops there and what
     /// arrived is kept in it, as with «stop». Cancelled bare, nothing of it was saved and the
     /// question was left with no answer.
     private func leave(_ api: APIClient) {
-        if replying { stop(api: api) } else { sendTask?.cancel() }
+        if replying { stop(api: api, leaving: true) } else { sendTask?.cancel() }
     }
 
     /// محادثة جديدة فورية (كسولة): يصفّي العرض، والإنشاء الفعلي عند أول رسالة.
@@ -210,6 +270,7 @@ extension ChatStore {
         leave(api)
         opening += 1
         messages = []
+        olderFrom = nil
         editingLast = false
         errorMessage = ""
         currentID = nil
@@ -223,7 +284,7 @@ extension ChatStore {
         if id == currentID { startNew(api: api) }
         UndoCenter.shared.offer(
             String(format: LanguageManager.shared.s("chat.deletedToast"), removed.title),
-            icon: "trash",
+            icon: "trash", hiding: id,
             undo: { [weak self] in
                 guard let self, !self.conversations.contains(where: { $0.id == id }) else { return }
                 self.conversations.insert(removed, at: min(idx, self.conversations.count))
@@ -231,11 +292,13 @@ extension ChatStore {
             commit: { [weak self] in
                 do {
                     try await api.deleteConversation(id: id)
+                    Self.forgetUnsent(api, Set(Self.unsent(api).filter { $0.cid == id }.map(\.clientMsgId)))
                 } catch where (error as? APIError)?.status != 404 {
                     self?.notChanged(error)
                     if let self, !self.conversations.contains(where: { $0.id == id }) {
                         self.conversations.insert(removed, at: min(idx, self.conversations.count))
                     }
+                    return   // back on the list: a reload would still leave it out
                 } catch {}   // gone already
                 await self?.loadList(api: api)
             })

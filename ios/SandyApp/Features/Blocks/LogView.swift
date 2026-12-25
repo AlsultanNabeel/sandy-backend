@@ -37,21 +37,6 @@ struct LogView: View {
                              : store.entries.filter { $0.text.localizedCaseInsensitiveContains(query) }
     }
 
-    /// The rows by day, newest day first as they come; a row with no time goes under none.
-    private var byDay: [LogDay] {
-        var out: [LogDay] = []
-        let cal = Calendar.current
-        for entry in shown {
-            let day = NotificationManager.parseISO(entry.at ?? "").map { cal.startOfDay(for: $0) }
-            if let last = out.indices.last, out[last].day == day {
-                out[last].entries.append(entry)
-            } else {
-                out.append(LogDay(day: day, entries: [entry]))
-            }
-        }
-        return out
-    }
-
     /// Asks the server for the search, a moment after typing stops.
     private func lookUp() async {
         guard !query.isEmpty else { store.found = nil; return }
@@ -91,18 +76,22 @@ struct LogView: View {
             } else if shown.isEmpty && !store.loading {
                 LivelyEmptyState(line: lang.s("blocks.emptyLog")).blockRow()
             }
-            ForEach(byDay) { group in
-                if let day = group.day {
-                    dayTitle(day).blockRow()
+            ForEach(LogLine.lines(of: shown)) { line in
+                // One view a line, always: with a title or a day's rows behind an `if` or a loop
+                // of their own, the list counted every line again for each row it brought up.
+                VStack(alignment: .leading, spacing: 0) {
+                    switch line {
+                    case .day(let day): dayTitle(day)
+                    case .entry(let entry): row(entry)
+                    }
                 }
-                ForEach(group.entries) { entry in
-                    row(entry)
-                        .blockRow()
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(role: .destructive) { store.delete(api: state.api, entry) } label: {
-                                Label(lang.s("blocks.delete"), systemImage: "trash")
-                            }
+                .blockRow()
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    if case .entry(let entry) = line {
+                        Button(role: .destructive) { store.delete(api: state.api, entry) } label: {
+                            Label(lang.s("blocks.delete"), systemImage: "trash")
                         }
+                    }
                 }
             }
         }
@@ -273,11 +262,31 @@ struct LogView: View {
     }
 }
 
-/// One day of the log.
-private struct LogDay: Identifiable {
-    let day: Date?
-    var entries: [LogEntry]
-    var id: String { day.map { String($0.timeIntervalSince1970) } ?? "none" }
+/// One line of the log on screen: a day's title, or a row under it.
+enum LogLine: Identifiable, Equatable {
+    case day(Date)
+    case entry(LogEntry)
+
+    var id: String {
+        switch self {
+        case .day(let day): return "day:\(day.timeIntervalSince1970)"
+        case .entry(let entry): return entry.id
+        }
+    }
+
+    /// The rows as they come (newest first), a title where the day changes; a row with no time
+    /// goes under none.
+    static func lines(of entries: [LogEntry], calendar: Calendar = .current) -> [LogLine] {
+        var out: [LogLine] = []
+        var under: Date?
+        for entry in entries {
+            let day = NotificationManager.parseISO(entry.at ?? "").map { calendar.startOfDay(for: $0) }
+            if let day, day != under { out.append(.day(day)) }
+            under = day
+            out.append(.entry(entry))
+        }
+        return out
+    }
 }
 
 private struct SummaryText: Identifiable {

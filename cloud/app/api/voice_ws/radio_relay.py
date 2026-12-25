@@ -1,5 +1,5 @@
 """The robot's radio socket (phase six): a signed hello with ``"mode": "radio"`` comes here
-instead of a call (`session._voice_stream`), and the station plays on her speaker in her own
+instead of a call (`routes._voice_stream`), and the station plays on her speaker in her own
 voice's format, 24 kHz 16-bit mono, as binary frames.
 
 The same socket carries her replies when his «reply on the robot» switch is on
@@ -218,7 +218,9 @@ class Relay:
     def _audio(self, chunk: bytes) -> None:
         self.send(chunk)
         self.bytes_out += len(chunk)
-        self.sent_s += len(chunk) / radio_stream.BYTES_PER_S
+        # A gap the robot sat silent through is not owed: made up for in one burst, it would
+        # pass what the robot's buffer holds, which drops the rest.
+        self.sent_s = max(self.sent_s, self.clock() - self.t0) + len(chunk) / radio_stream.BYTES_PER_S
 
     def _ahead(self) -> float:
         return self.sent_s - (self.clock() - self.t0)

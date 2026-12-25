@@ -1,14 +1,27 @@
 import Foundation
 
-/// رد نقاط المصادقة: توكن الجلسة + هل خلص التعارف.
+/// رد نقاط المصادقة: توكن الجلسة + هل خلص التعارف + هل لسا لازم نسأله الموافقة.
 private struct AuthResponse: Decodable {
     let token: String?
     let onboardingDone: Bool?
+    let consentNeeded: Bool?
 
     enum CodingKeys: String, CodingKey {
         case token
         case onboardingDone = "onboarding_done"
+        case consentNeeded = "consent_needed"
     }
+
+    /// No answer about the consent asks it: a missing yes is never taken for one.
+    var arrival: SignInArrival {
+        SignInArrival(onboardingDone: onboardingDone ?? false, consentNeeded: consentNeeded ?? true)
+    }
+}
+
+/// Where a fresh sign-in goes next (`AppState.routeAfterAuth`).
+struct SignInArrival {
+    let onboardingDone: Bool
+    let consentNeeded: Bool
 }
 
 private struct PersonaResponse: Decodable {
@@ -54,10 +67,12 @@ private struct OnboardingResponse: Decodable {
     let preferredName: String?
     let interests: [String]?
     let name: String?
+    let consentNeeded: Bool?
 
     enum CodingKeys: String, CodingKey {
         case done, interests, name
         case preferredName = "preferred_name"
+        case consentNeeded = "consent_needed"
     }
 }
 
@@ -86,36 +101,36 @@ struct ServerFeatures: Codable, Equatable {
 extension APIClient {
     // لا `devLogin`: كل طرق الدخول (أبل، جوجل، إيميل) بتعطي حسابًا حقيقيًا.
 
-    func signInApple(idToken: String, name: String) async throws -> Bool {
+    func signInApple(idToken: String, name: String) async throws -> SignInArrival {
         let r: AuthResponse = try await fetch("/api/auth/apple", method: "POST",
                                               body: ["id_token": idToken, "name": name], auth: false)
         guard let t = r.token else { throw APIError(message: L10nErrors.s("verifyFailed")) }
         token = t
-        return r.onboardingDone ?? false
+        return r.arrival
     }
 
-    func signInGoogle(idToken: String) async throws -> Bool {
+    func signInGoogle(idToken: String) async throws -> SignInArrival {
         let r: AuthResponse = try await fetch("/api/auth/google", method: "POST",
                                               body: ["id_token": idToken], auth: false)
         guard let t = r.token else { throw APIError(message: L10nErrors.s("googleVerifyFailed")) }
         token = t
-        return r.onboardingDone ?? false
+        return r.arrival
     }
 
-    func signUpEmail(email: String, password: String) async throws -> Bool {
+    func signUpEmail(email: String, password: String) async throws -> SignInArrival {
         let r: AuthResponse = try await fetch("/api/auth/email/register", method: "POST",
                                               body: ["email": email, "password": password], auth: false)
         guard let t = r.token else { throw APIError(message: L10nErrors.s("signupFailed")) }
         token = t
-        return r.onboardingDone ?? false
+        return r.arrival
     }
 
-    func signInEmail(email: String, password: String) async throws -> Bool {
+    func signInEmail(email: String, password: String) async throws -> SignInArrival {
         let r: AuthResponse = try await fetch("/api/auth/email/login", method: "POST",
                                               body: ["email": email, "password": password], auth: false)
         guard let t = r.token else { throw APIError(message: L10nErrors.s("wrongCredentials")) }
         token = t
-        return r.onboardingDone ?? false
+        return r.arrival
     }
 
     // ── التنبيه اليومي + الدفع ──
@@ -163,7 +178,13 @@ extension APIClient {
         return OnboardingData(done: r.done ?? false,
                               preferredName: r.preferredName ?? "",
                               interests: r.interests ?? [],
-                              name: r.name ?? "")
+                              name: r.name ?? "",
+                              consentNeeded: r.consentNeeded ?? true)
+    }
+
+    /// His yes on the consent screen, kept on the account so no other phone asks again.
+    func giveConsent() async throws {
+        try await send("/api/consent", method: "POST")
     }
 
     func saveOnboarding(preferredName: String, interests: [String]) async throws {

@@ -1,0 +1,13 @@
+/* Sandy's public pages (site/, published by .github/workflows/pages.yml): the privacy policy and the terms. */
+:root { color-scheme: light dark; --accent: #3b82f6; --muted: #6b7280; --line: #e5e7eb; }
+@media (prefers-color-scheme: dark) { :root { --muted: #9ca3af; --line: #374151; } }
+body { font-family: -apple-system, "SF Pro Text", "Segoe UI", Tahoma, sans-serif;
+       line-height: 1.7; max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; }
+h1 { font-size: 1.8em; margin-bottom: 0.2em; }
+h2 { font-size: 1.25em; margin-top: 1.8em; }
+.meta { color: var(--muted); font-size: 0.95em; }
+nav { display: flex; gap: 16px; margin: 12px 0 24px; }
+a { color: var(--accent); }
+section + section { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 24px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95em; }
+th, td { border: 1px solid var(--line); padding: 8px 10px; vertical-align: top; text-align: start; }

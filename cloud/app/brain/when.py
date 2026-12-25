@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
-from typing import Optional, Tuple
+from typing import List, Optional, Set, Tuple
 
 from dateutil.rrule import rrulestr
 
@@ -96,10 +96,11 @@ _BARE = re.compile(r"(?<![\d:.])(\d{1,2})(?:[:.](\d{2}))?(?![\d:.])")
 # «يوم 15»، «15 بالشهر»: a day of the month, not an hour («اليوم 5» is today at 5).
 _MONTH_DAY = re.compile(r"(?<!ال)(?:\bيوم|\bبيوم)\s*(\d{1,2})(?![\d:.])|(\d{1,2})\s*(?:بالشهر|من الشهر|الشهر)")
 # Whole words only: «مع» is not «م», «صالة» is not «ص».
-_MORNING = {"الصبح", "صبح", "الصباح", "صباحا", "صباحاً", "الفجر", "ص", "am", "morning"}
-_EVENING = {"المسا", "مسا", "مساء", "مساءً", "مساءا", "بالليل", "الليل", "العصر", "الظهر",
-            "المغرب", "العشا", "الليله", "الليلة", "م", "pm", "afternoon", "evening", "tonight", "night", "noon"}
-_NIGHT = {"بالليل", "الليل", "الليله", "الليلة", "night", "tonight", "midnight"}
+_MORNING = {"الصبح", "صبح", "الصباح", "صباح", "صباحا", "صباحاً", "الفجر", "ص", "am", "morning"}
+_EVENING = {"المسا", "المساء", "مسا", "مساء", "مساءً", "مساءا", "بالليل", "الليل", "ليلا", "العصر", "عصرا",
+            "المغرب", "العشا", "الليله", "الليلة", "م", "pm", "afternoon", "evening", "tonight", "night"}
+_NOON = {"الظهر", "الضهر", "ظهرا", "ضهرا", "noon"}
+_NIGHT = {"بالليل", "الليل", "ليلا", "الليله", "الليلة", "night", "tonight", "midnight"}
 _TODAY = {"اليوم", "النهارده", "النهاردة", "today", "tonight", "الليله", "الليلة"}
 # Each with the space some write inside it («و ربع»), and what it adds to the hour.
 _PARTS = ((re.compile(r"\bو\s?نصف?\b|\band a half\b"), 30), (re.compile(r"\bو\s?ربع\b"), 15),
@@ -136,6 +137,28 @@ def _month_day(day: int, minutes: int, now: datetime) -> Optional[date]:
     return None
 
 
+def hours_said(hour: int, words: Set[str]) -> List[int]:
+    """The hours of the day «الساعة ``hour``» may be with ``words`` around it: one when they say
+    which part of the day, both when nothing does."""
+    if hour == 12:
+        # «12 الظهر» is noon; «12 بالليل», «12 الصبح» and "12 am" are midnight.
+        return [0] if words & (_NIGHT | _MORNING) else [12]
+    if hour < 5 and words & _NIGHT:
+        return [hour]                                    # «1 بالليل» is after midnight
+    if hour > 12 or words & _MORNING:
+        return [hour]
+    if words & _NOON:
+        return [hour + 12 if hour < 7 else hour]         # «2 الضهر» is 14, «11 الضهر» still 11
+    if words & _EVENING:
+        return [hour % 12 + 12]
+    return [hour % 12, hour % 12 + 12]
+
+
+def on_the_clock(hour: int, part: str) -> int:
+    """«٩ بالليل» as an hour of the day (21); with no part of the day, the hour as it was said."""
+    return hours_said(hour, {part})[0] if part else hour
+
+
 def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     """«عالخمسة»، «الساعة ٥ ونص»، «بكرا الساعة ٨ الصبح»، «الجمعة الساعة 5»، «يوم 15 الساعة 5»
     → the next such moment. With no morning/evening word, the nearest one still ahead
@@ -165,17 +188,7 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     else:
         minute += next((n for said_so, n in _PARTS if said_so.search(t)), 0)
     words = set(re.sub(r"[^\w\s]", " ", t).split())
-    if hour == 12:
-        # «12 الظهر» is noon; «12 بالليل», «12 الصبح» and "12 am" are midnight.
-        hours = [0] if words & (_NIGHT | _MORNING) else [12]
-    elif hour < 5 and words & _NIGHT:
-        hours = [hour]                                   # «1 بالليل» is after midnight
-    elif hour > 12 or words & _MORNING:
-        hours = [hour]
-    elif words & _EVENING:
-        hours = [hour % 12 + 12]
-    else:
-        hours = [hour % 12, hour % 12 + 12]
+    hours = hours_said(hour, words)
     now = (now or datetime.now(USER_TZ)).astimezone(USER_TZ)
     weekday = find_day_in_text(" ".join(words))
     if month_day:

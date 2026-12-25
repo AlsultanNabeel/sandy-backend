@@ -60,10 +60,13 @@ final class LogStore: LoadableStore {
     }
 
     /// Entries made on the phone, with when; My Life adds the ones newer than its numbers.
-    private(set) static var made: [(at: Date, entry: LogEntry)] = []
+    private static var made: [(at: Date, entry: LogEntry)] = []
+    /// Those taken off the screen since (deleted, or refused): not counted, and counted again
+    /// when «تراجع» brings them back.
+    private static var gone: Set<String> = []
 
     static func madeSince(_ date: Date) -> [LogEntry] {
-        made.filter { $0.at > date }.map(\.entry)
+        made.filter { $0.at > date && !gone.contains($0.entry.id) }.map(\.entry)
     }
 
     static func noteMade(_ entry: LogEntry) {
@@ -72,9 +75,11 @@ final class LogStore: LoadableStore {
 
     static func forgetMade() {
         made = []
+        gone = []
     }
 
     static func addEverywhere(_ entry: LogEntry, userId: String?) {
+        gone.remove(entry.id)
         everywhere(kind: entry.kind, userId: userId) { rows in
             guard !rows.contains(where: { $0.id == entry.id }) else { return }
             rows.insert(entry, at: 0)
@@ -86,11 +91,13 @@ final class LogStore: LoadableStore {
     }
 
     static func removeEverywhere(_ id: String, kind: String, userId: String?) {
+        if made.contains(where: { $0.entry.id == id }) { gone.insert(id) }
         everywhere(kind: kind, userId: userId) { $0.removeAll { $0.id == id } }
         for store in live.all { store.found?.removeAll { $0.id == id } }
     }
 
     private static func replaceEverywhere(_ entry: LogEntry, userId: String?) {
+        if let i = made.firstIndex(where: { $0.entry.id == entry.id }) { made[i].entry = entry }
         let put: (inout [LogEntry]) -> Void = { rows in
             if let i = rows.firstIndex(where: { $0.id == entry.id }) { rows[i] = entry }
         }

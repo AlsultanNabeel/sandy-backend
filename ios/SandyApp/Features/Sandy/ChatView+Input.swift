@@ -288,12 +288,13 @@ extension ChatView {
     private func send() {
         let dictating = finishComposing()
         let text = trimmedInput
-        let attachments = composer.ready
+        let attachments = composer.outgoing
         guard !text.isEmpty || !attachments.isEmpty, !store.sending, !composer.holdsSend else {
             input = ""
             return
         }
 
+        let picks = composer.keepWaiting(state.api)
         clearField(sent: text, dictating: dictating)
         composer.clear()
         speech.stopSpeaking()               // لو عم تقرأ رد قديم، تسكت
@@ -301,9 +302,9 @@ extension ChatView {
         // ساندي تقرأ ردها بصوت جيميني الحقيقي (لو السمّاعة شغّالة).
         if store.editingLast {
             store.editingLast = false
-            speak { await store.editLast(api: state.api, to: text) }
+            speak { await store.editLast(api: state.api, to: text, adding: attachments, picks: picks) }
         } else {
-            speak { await store.send(api: state.api, text: text, attachments: attachments) }
+            speak { await store.send(api: state.api, text: text, attachments: attachments, picks: picks) }
         }
     }
 

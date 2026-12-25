@@ -3,6 +3,7 @@ search keeps what it had and reports nothing new."""
 from __future__ import annotations
 
 import pytest
+import requests
 
 from app.brain import lang, task_runner
 from app.brain.ctx import TurnCtx
@@ -40,6 +41,23 @@ def test_he_is_told_the_service_failed_not_that_nothing_was_found(down, language
         for _ in range(3):
             assert research.web_answer("x", "x") == (False, lang.say("research_error", query="x"))
     assert len(down) == 2                    # the provider failed, not a call that never reached it
+
+
+@pytest.mark.parametrize("language, word", [("ar", "رصيد"), ("en", "credit")])
+def test_no_credit_is_said_as_no_credit_and_never_as_a_bad_connection(monkeypatch, language, word):
+    """24 Dec 2026: the search service answered 402 and he was told the connection had failed."""
+    def no_credit(*_args):
+        answer = requests.Response()
+        answer.status_code = 402
+        answer.raise_for_status()
+    monkeypatch.setattr(exa_client, "_do_search", no_credit)
+    monkeypatch.setattr(exa_client, "_cb", CircuitBreaker(name="exa-test", failure_threshold=2, recovery_timeout=60.0))
+    monkeypatch.setattr(research, "EXA_API_KEY", "test")
+    with lang.using(language):
+        for _ in range(3):                   # the service answered: its circuit stays closed
+            ran, said = research.web_answer("x", "x")
+            assert not ran and said == lang.say("research_no_credit")
+            assert word in said and said != lang.say("research_error", query="x")
 
 
 def test_nothing_found_is_still_nothing_found(monkeypatch):

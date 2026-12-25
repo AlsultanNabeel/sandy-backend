@@ -1,7 +1,7 @@
 """Native Google/Apple sign-in: verify the provider ID token and mint our app JWT.
 
   POST /api/auth/google {"id_token"} · POST /api/auth/apple {"id_token", "name"?}
-  → {"token", "user_id", "role", "onboarding_done"}
+  → {"token", "user_id", "role", "onboarding_done", "consent_needed"}
 
 Tokens are checked against the provider JWKS (signature, exp, issuer, audience).
 """
@@ -15,7 +15,7 @@ from typing import Optional
 import jwt
 from flask import jsonify, request
 
-from app.api.auth_handlers import auth_refused, make_token, may_sign_up, role_for_email
+from app.api.auth_handlers import auth_refused, may_sign_up, role_for_email, signed_in
 from app.config import APP_ENV, APPLE_BUNDLE_ID, GOOGLE_OAUTH_CLIENT_ID
 from app.features import users_store
 
@@ -211,18 +211,4 @@ def _issue_for_identity(*, provider: str, sub: str, email: str, name: str,
         logger.warning("[social_auth] %s upsert returned no user (store down?)", provider)
         return jsonify({"error": "auth_unavailable"}), 503
 
-    user_id = user.get("_id")
-    role = role_for_email(email) if email_trusted else "user"
-    try:
-        token = make_token(role, user_id=user_id, gen=user.get(users_store.TOKEN_GEN_FIELD) or 0)
-    except RuntimeError:
-        logger.error("[social_auth] cannot mint token: JWT_SECRET unset")
-        return jsonify({"error": "auth_unavailable"}), 503
-
-    onboarding = user.get("onboarding") or {}
-    return jsonify({
-        "token": token,
-        "user_id": user_id,
-        "role": role,
-        "onboarding_done": bool(onboarding.get("done", False)),
-    }), 200
+    return signed_in(user, role_for_email(email) if email_trusted else "user")

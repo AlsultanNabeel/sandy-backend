@@ -16,6 +16,7 @@ from typing import Any, Dict, List
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
+from app.brain.when import local_text
 from app.features import idle_life
 from app.utils.time import zone_for
 
@@ -134,7 +135,7 @@ def idle_moves(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             idle_life.configure(mute_minutes=int(args.get("minutes") or 60))
             until = idle_life.settings(ctx.user_id)["muted_until"]
             local = until.astimezone(zone_for(ctx.user_id))
-            return {"ok": True, "muted_until": until.isoformat(),
+            return {"ok": True, "muted_until": local_text(until),
                     "reply": lang.say("idle_moves_muted", time=lang.clock(local.hour, local.minute))}
         if action == "unmute":
             idle_life.configure(unmute=True)
@@ -158,7 +159,7 @@ def idle_moves(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         got = idle_life.settings(ctx.user_id)
         muted = got["muted_until"]
         return {"ok": True, "on": got["on"], "pace": got["pace"], "talk": got["talk"], "robot": got["robot"],
-                "muted_until": muted.isoformat() if muted else None, "birthday": got["birthday"],
+                "muted_until": local_text(muted) or None, "birthday": got["birthday"],
                 "coming": bool(got["coming"]), "days": got["days"], "moments": got["moments"],
                 "moves": [{"move": m["name"], "name": _label(m["name"]), "unlocked": m["unlocked"],
                            "day": m["day"]} for m in got["moves"]]}

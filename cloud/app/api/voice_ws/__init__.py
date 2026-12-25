@@ -1,4 +1,4 @@
-"""Streaming voice WebSocket (_config, speaker, memory, tools, session)."""
-from app.api.voice_ws.session import register_voice_ws
+"""Streaming voice WebSocket: `routes` lets a socket in, `session` runs its call (§3 of the map)."""
+from app.api.voice_ws.routes import register_voice_ws
 
 __all__ = ["register_voice_ws"]

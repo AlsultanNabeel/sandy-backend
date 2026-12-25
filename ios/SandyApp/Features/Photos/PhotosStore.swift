@@ -40,6 +40,7 @@ final class PhotosStore: LoadableStore {
             }
         }
         let gen = beginLoad()
+        let edits = localEdits
         let task = Task { @MainActor in
             defer { endLoad(gen) }
             do {
@@ -50,7 +51,8 @@ final class PhotosStore: LoadableStore {
                 let (p, next) = try await photosRes
                 let a = try await albumsRes
                 let g = await groupsRes
-                guard isCurrentLoad(gen) else { return }
+                // A list read before a photo was deleted here would bring it back.
+                guard isCurrentLoad(gen), edits == localEdits else { return }
                 photos = p
                 nextPage = next
                 albums = a
@@ -75,9 +77,11 @@ final class PhotosStore: LoadableStore {
         defer { loadingMore = false }
         let album = selectedAlbum
         let group = selectedGroup
+        let edits = localEdits
         do {
             let (more, next) = try await api.photosList(album: album, group: group, before: cursor)
-            guard album == selectedAlbum, group == selectedGroup, cursor == nextPage else { return }
+            guard album == selectedAlbum, group == selectedGroup, cursor == nextPage,
+                  edits == localEdits else { return }
             let seen = Set(photos.map(\.id))
             photos += more.filter { !seen.contains($0.id) }
             nextPage = next
@@ -219,7 +223,7 @@ final class PhotosStore: LoadableStore {
         guard let idx = photos.firstIndex(where: { $0.id == photo.id }) else { return }
         optimistic(
             "photos.errorDelete",
-            apply: { self.photos.remove(at: idx) },
+            apply: { self.photos.remove(at: idx); self.noteEdit() },
             rollback: { self.photos.insert(photo, at: min(idx, self.photos.count)) },
             call: {
                 try await api.photosDelete(id: photo.id)

@@ -148,10 +148,10 @@ def test_without_the_switch_the_stream_is_as_it_was(brain_db, monkeypatch):  # n
 def test_the_calls_working_frame_carries_the_line_with_the_switch(monkeypatch):
     from types import SimpleNamespace
 
-    from app.api.voice_ws import session
+    from app.api.voice_ws import tool_rounds
     calls = [SimpleNamespace(name="weather", args={"city": "Paris"})]
     monkeypatch.setenv("SANDY_FLAGS", '{"live_status": ["userA"]}')
-    assert session.working_frame("userA", calls, "en") == {"type": "working",
+    assert tool_rounds.working_frame("userA", calls, "en") == {"type": "working",
                                                            "line": "Checking the weather in Paris"}
     monkeypatch.setenv("SANDY_FLAGS", "{}")
-    assert session.working_frame("userA", calls, "en") == {"type": "working"}
+    assert tool_rounds.working_frame("userA", calls, "en") == {"type": "working"}

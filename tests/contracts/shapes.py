@@ -44,7 +44,11 @@ FEATURES = "FeaturesResponse, ios/SandyApp/Core/Networking/APIClient+Auth.swift"
 ITEM = "ListItem, ios/SandyApp/Core/Models/BlockModels.swift"
 NODES = "NodeListResponse, ios/SandyApp/Core/Networking/APIClient+Devices.swift"
 CHATS = "ConversationListResponse, ios/SandyApp/Core/Networking/APIClient+Chat.swift"
+CHAT = "ConversationDetailResponse, ios/SandyApp/Core/Networking/APIClient+Chat.swift"
 REPLY = "sendMessage, ios/SandyApp/Core/Networking/APIClient+Chat.swift"
+
+THREE_LINES = [Call("POST", f"/api/conversations/{ITEM_ID}/messages", reads={},
+                    body={"role": "user", "text": f"line {i}"}) for i in range(3)]
 
 APP_CALLS = [
     Call("POST", "/api/auth/email/register", signed_in=False,
@@ -58,6 +62,13 @@ APP_CALLS = [
                 "items[].text": (str, ITEM), "items[].done": (bool, ITEM)}),
     Call("GET", "/api/nodes", reads={"items": (list, NODES)}),
     Call("GET", "/api/conversations", reads={"items": (list, CHATS)}),
+    # A chat's lines: this app asks for a page and reads the number of each line and of the page
+    # before; one that names no `limit` (every app from before pages) is sent the whole thread.
+    Call("GET", f"/api/conversations/{ITEM_ID}?limit=2", before=THREE_LINES,
+         reads={"next": (int, CHAT), "messages[].seq": (int, CHAT),
+                "messages[].role": (str, CHAT), "messages[].text": (str, CHAT)}),
+    Call("GET", f"/api/conversations/{ITEM_ID}", before=THREE_LINES,
+         reads={"messages[].role": (str, CHAT), "messages[].text": (str, CHAT)}),
     Call("POST", "/api/agent", body={"message": "hello", "client_msg_id": ITEM_ID},
          reads={"reply": (str, REPLY)}),
 ]

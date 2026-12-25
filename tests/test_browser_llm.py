@@ -72,13 +72,13 @@ def test_a_step_has_room_to_answer_and_its_call_ends_before_the_step_does(monkey
     such steps end the fill; its call is cut before the fill's own watch on the step gives up."""
     from browser_use.llm.messages import UserMessage
 
-    from app.features import browser_job
+    from app.features import browser_agent
     seen = []
     monkeypatch.setattr(background, "call", lambda what, messages, **kw: seen.append(kw) or _answer("ok"))
     asyncio.run(browser_llm.SandyLLM(user_id="u").ainvoke([UserMessage(content="x")]))
     assert seen[0]["max_tokens"] == browser_llm.MAX_TOKENS >= 4000
-    assert seen[0]["budget"] == browser_llm.CALL_S < browser_job.STEP_S
-    assert browser_job.MAX_STEPS >= 25
+    assert seen[0]["budget"] == browser_llm.CALL_S < browser_agent.STEP_S
+    assert browser_agent.MAX_STEPS >= 25
 
 
 def test_a_calls_budget_reaches_every_provider_it_tries(monkeypatch):

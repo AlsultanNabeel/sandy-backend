@@ -136,6 +136,13 @@ def _next_time(doc: Dict[str, Any], now: datetime) -> Optional[datetime]:
         return None
 
 
+def _repeat_now(coll, doc: Dict[str, Any]) -> Dict[str, Any]:
+    """The fired row with its repeat as it is now: he may have changed it while the row fired (a
+    task runs for minutes), and the old one would settle a new repeat as a one-off."""
+    row = coll.find_one({"_id": doc["_id"]}, {"recurrence": 1, "series_start": 1}) or doc
+    return {**doc, **{k: row.get(k) for k in ("recurrence", "series_start")}}
+
+
 def _claim(coll, doc: Dict[str, Any], now: datetime) -> Optional[datetime]:
     """The atomic claim: the lease it holds the row until, or None when another worker
     has it, or when the row has been claimed MAX_FIRE_TRIES times and never settled
@@ -443,12 +450,12 @@ def _run_due(uid: str, now: Optional[datetime], kinds: Tuple[str, ...]) -> Dict[
             if int(doc.get("fire_tries") or 0) >= MAX_FIRE_TRIES:
                 counts["failed"] += 1
             continue
-        nxt = _next_time(doc, now)
         try:
             ok, error = _fire(doc, uid, now)
         except Exception as exc:  # noqa: BLE001 — one row never stops the tick
             logger.exception("[schedules] %s %s raised", doc["kind"], doc["_id"])
             ok, error = False, type(exc).__name__
+        nxt = _next_time(_repeat_now(coll, doc), now)
         if ok:
             counts["fired"] += 1
             _settle_fired(coll, doc, lease, nxt, now)
@@ -602,9 +609,9 @@ def start_schedule_runner(mongo_db) -> bool:
             max_instances=1, coalesce=True, misfire_grace_time=30,
         )
         # The browser's sessions no one holds any more, closed and billed.
-        from app.features import browser_job
+        from app.features import browser_sessions
         _scheduler.add_job(
-            browser_job.sweep, "interval", minutes=1, id="browser_sweep", replace_existing=True,
+            browser_sessions.sweep, "interval", minutes=1, id="browser_sweep", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
         # What is failing, told once to whoever it is for (`features/monitor`).

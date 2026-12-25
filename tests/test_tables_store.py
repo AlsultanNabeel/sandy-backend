@@ -304,6 +304,23 @@ def test_a_dropped_table_and_its_rows_come_back_on_undo(mine):
     assert _base.TABLES == tables.TABLES
 
 
+def test_a_key_field_taken_back_names_the_rows_by_it_again(mine):
+    from app.blocks import changes
+    fields = [{"name": "الاسم", "type": "text"}, {"name": "المدينة", "type": "text"}]
+    t = tables.create("الزباين", fields, rows=[[{"field": "الاسم", "value": "سامي"},
+                                               {"field": "المدينة", "value": "رام الله"}]])
+    with changes.recording("turn-1"):
+        tables.change(t["id"], key_field="المدينة")
+    assert [r["text"] for r in tables.by_text(t, "رام الله")] == ["رام الله"]
+    changes.undo(changes.of_turn("turn-1"))
+    assert tables.get(t["id"])["key_field"] == "f1"
+    assert [r["text"] for r in tables.by_text(t, "سامي")] == ["سامي"]
+    tables.change(t["id"], key_field="المدينة")
+    table_versions.restore(t["id"])
+    assert tables.get(t["id"])["key_field"] == "f1"
+    assert [r["text"] for r in tables.by_text(t, "سامي")] == ["سامي"]
+
+
 ONE = [{"name": "الاسم", "type": "text"}]
 
 

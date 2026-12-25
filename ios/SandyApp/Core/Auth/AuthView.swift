@@ -151,8 +151,8 @@ struct AuthView: View {
         Task {
             do {
                 let idToken = try await GoogleAuth.signIn()
-                let done = try await state.api.signInGoogle(idToken: idToken)
-                state.routeAfterAuth(onboardingDone: done)
+                let arrival = try await state.api.signInGoogle(idToken: idToken)
+                state.routeAfterAuth(arrival)
             } catch {
                 self.error = friendlyAuthError(error)
             }
@@ -165,10 +165,10 @@ struct AuthView: View {
         emailLoading = true; error = ""
         Task {
             do {
-                let done = isSignUp
+                let arrival = isSignUp
                     ? try await state.api.signUpEmail(email: mail, password: emailPassword)
                     : try await state.api.signInEmail(email: mail, password: emailPassword)
-                state.routeAfterAuth(onboardingDone: done)
+                state.routeAfterAuth(arrival)
             } catch {
                 self.error = friendlyAuthError(error)
             }
@@ -183,6 +183,10 @@ struct AuthView: View {
     /// بتفرّع على `code` مش `message` لأن الرسالة نص عربي بيتغيّر. Every code the sign-in
     /// routes answer has a sentence, so none reaches the user as a machine word.
     static func authErrorText(_ error: Error, ar: Bool) -> String {
+        // He closed Google's or Apple's own window: nothing went wrong.
+        let closed = ["com.google.GIDSignIn": -5,
+                      ASAuthorizationError.errorDomain: ASAuthorizationError.canceled.rawValue]
+        if closed[(error as NSError).domain] == (error as NSError).code { return "" }
         let apiError = error as? APIError
         let msg = apiError?.message ?? error.localizedDescription
         switch apiError?.code ?? msg {
@@ -209,6 +213,7 @@ struct AuthView: View {
     }
 
     private func handleApple(_ result: Result<ASAuthorization, Error>) {
+        if case let .failure(why) = result, friendlyAuthError(why).isEmpty { return }
         guard case let .success(authResult) = result,
               let cred = authResult.credential as? ASAuthorizationAppleIDCredential,
               let data = cred.identityToken,
@@ -219,9 +224,9 @@ struct AuthView: View {
             .compactMap { $0 }.joined(separator: " ")
         Task {
             do {
-                let done = try await state.api.signInApple(idToken: idToken, name: name)
-                state.routeAfterAuth(onboardingDone: done)
-            } catch { self.error = error.localizedDescription }
+                let arrival = try await state.api.signInApple(idToken: idToken, name: name)
+                state.routeAfterAuth(arrival)
+            } catch { self.error = friendlyAuthError(error) }
         }
     }
 }

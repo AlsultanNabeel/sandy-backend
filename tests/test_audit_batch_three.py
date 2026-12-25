@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import mongomock
 import pytest
+from accounts import agreed
 
 SECRET = "x" * 32
 
@@ -39,7 +40,7 @@ def _get(c, token):
 
 def test_a_day_old_token_comes_back_renewed_on_the_same_generation(api):
     c, db = api
-    db.sandy_users.insert_one({"_id": "u1"})
+    db.sandy_users.insert_one(agreed(_id="u1"))
     r = _get(c, _token(age_hours=30))
     assert r.status_code == 200
     fresh = r.headers.get("X-Sandy-Token")
@@ -50,7 +51,7 @@ def test_a_day_old_token_comes_back_renewed_on_the_same_generation(api):
 
 def test_a_fresh_revoked_expired_or_orphan_token_is_not_renewed(api):
     c, db = api
-    db.sandy_users.insert_one({"_id": "u1", "token_gen": 2})
+    db.sandy_users.insert_one(agreed(_id="u1", token_gen=2))
     assert not _get(c, _token(age_hours=1, gen=2)).headers.get("X-Sandy-Token")
     assert not _get(c, _token(age_hours=30, gen=1)).headers.get("X-Sandy-Token"), \
         "a revoked token (an older generation) was renewed"

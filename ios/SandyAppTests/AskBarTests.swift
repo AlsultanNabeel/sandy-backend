@@ -11,4 +11,11 @@ final class AskBarTests: XCTestCase {
     func testWordsTypedSinceAreKept() {
         XCTAssertEqual(AskBar.textAfterFailure(sent: "قديم", typed: "جديد"), "جديد")
     }
+
+    /// Final audit: of several lines past their window only the last came back, and none when
+    /// something was typed.
+    func testEveryExpiredLineComesBack() {
+        XCTAssertEqual(AskBar.textWithExpired(["صرفت خمسين"], typed: ""), "صرفت خمسين")
+        XCTAssertEqual(AskBar.textWithExpired(["أول", "تاني"], typed: "جديد"), "أول\nتاني\nجديد")
+    }
 }

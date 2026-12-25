@@ -56,3 +56,8 @@ bool rx_new_socket(rx_state_t *s);
 // the call first opened (his question); in a call that dropped only his near words, never her
 // own voice still playing.
 bool rx_keep_while_down(bool was_open, bool his_words, bool she_talks);
+
+// How many of the uplink's oldest bytes to drop, so what he says now is at most `max` behind.
+// `held`: bytes still queued of the question said with the wake word. They are the oldest, so
+// nothing is dropped while any wait: that would cut the start of the question first.
+size_t tx_stale(size_t queued, size_t held, size_t max);

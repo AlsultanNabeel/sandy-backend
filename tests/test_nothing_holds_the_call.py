@@ -13,8 +13,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from test_voice_relay import _audio, _content, _Gemini, _Ws, alone  # noqa: E402
 
-from app.api.voice_ws import memory  # noqa: E402
-from app.api.voice_ws import session as sess  # noqa: E402
+from app.api.voice_ws import _config, memory, playback  # noqa: E402
 from app.features import radio_store as R  # noqa: E402
 from app.features import robot_voice as V  # noqa: E402
 from app.features import speaker_id  # noqa: E402
@@ -41,7 +40,7 @@ def deaf(monkeypatch):
 
 
 def _on_the_app(coro):
-    channel = memory._channel_name.set(sess._APP_CHANNEL)
+    channel = memory._channel_name.set(_config._APP_CHANNEL)
     try:
         return asyncio.run(coro)
     finally:
@@ -66,7 +65,7 @@ def test_a_robot_that_does_not_answer_never_stops_the_calls_loop(deaf):
 
 
 def test_a_robot_that_never_opens_its_socket_leaves_her_voice_to_the_phone(deaf, monkeypatch):
-    monkeypatch.setattr(sess, "_ROBOT_OPEN_S", 0.2)
+    monkeypatch.setattr(playback, "_ROBOT_OPEN_S", 0.2)
     ws, state = _Ws(), {}
     first, second = A_SECOND, b"\x02\x00" * 24000
     _on_the_app(alone(ws, _Gemini([_audio(first), lambda g: asyncio.sleep(0.8), _audio(second),

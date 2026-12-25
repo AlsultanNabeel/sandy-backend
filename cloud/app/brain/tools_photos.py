@@ -18,6 +18,7 @@ from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.features import attachments as AT
 from app.features import photo_album as PA
 from app.features.storage_cap import StorageFull
+from app.utils.time_awareness import parse_ts
 
 _S = {"type": "string"}
 _IDS = {"type": "array", "items": _S}
@@ -88,8 +89,9 @@ def offered(user_id: str) -> bool:
 
 
 def _date(doc: Dict[str, Any]) -> str:
-    at = doc.get("created_at")
-    return (at.isoformat() if hasattr(at, "isoformat") else str(at or ""))[:10]
+    """The day it was added, on his clock; "" when it is not known."""
+    at = parse_ts(doc.get("created_at"))
+    return at.strftime("%Y-%m-%d") if at else ""
 
 
 def photo_row(doc: Dict[str, Any]) -> Dict[str, Any]:

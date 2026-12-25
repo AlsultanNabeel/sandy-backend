@@ -152,15 +152,30 @@ class LoadableStore: ObservableObject {
         remove()
         UndoCenter.shared.offer(String(format: LanguageManager.shared.s("blocks.deletedToast"), text),
                                 icon: "trash", hiding: id, undo: restore,
-                                commit: { await self.attempt("blocks.errorSave", rollback: restore, call: call) })
+                                commit: {
+                                    await self.inTurn("blocks.errorSave", rollback: restore, call: call).value
+                                })
     }
 
     /// The store's last optimistic call: the next one waits for it.
     private var lastCall: Task<Void, Never>?
 
+    /// `call` once the store's one before it is done. A store's calls leave in the order they
+    /// were made, so a quick second change (a save then its «تراجع», an add then its delete) can
+    /// never reach the server first and be overwritten by the first.
+    @discardableResult
+    private func inTurn(_ noticeKey: String, rollback: @escaping () -> Void,
+                        call: @escaping () async throws -> Void) -> Task<Void, Never> {
+        let before = lastCall
+        let mine = Task { @MainActor in
+            await before?.value
+            await self.attempt(noticeKey, rollback: rollback, call: call)
+        }
+        lastCall = mine
+        return mine
+    }
+
     /// Optimistic mutation: `apply` now, `call` in the background, `rollback` + notice on failure.
-    /// A store's calls leave in the order they were made, so a quick second change (a save,
-    /// then its «تراجع») can never reach the server first and be overwritten by the first.
     func optimistic(
         _ noticeKey: String,
         apply: () -> Void,
@@ -168,11 +183,7 @@ class LoadableStore: ObservableObject {
         call: @escaping () async throws -> Void
     ) {
         apply()
-        let before = lastCall
-        lastCall = Task { @MainActor in
-            await before?.value
-            await self.attempt(noticeKey, rollback: rollback, call: call)
-        }
+        inTurn(noticeKey, rollback: rollback, call: call)
     }
 
     /// `call`, then `rollback` + notice on failure.

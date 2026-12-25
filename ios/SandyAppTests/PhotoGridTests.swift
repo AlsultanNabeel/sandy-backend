@@ -48,6 +48,19 @@ final class PhotoGridTests: XCTestCase {
         XCTAssertTrue(store.hasMore)
     }
 
+    func testAListReadBeforeADeleteDoesNotBringThePhotoBack() async {
+        StubNetwork.install(json: Self.page)
+        let api = TestClient.make()
+        let store = PhotosStore()
+        await store.load(api: api)
+        StubNetwork.delay("GET", by: 0.4)
+        let reload = Task { await store.load(api: api) }
+        try? await Task.sleep(for: .milliseconds(100))
+        store.delete(api: api, photo: store.photos[0])
+        await reload.value
+        XCTAssertEqual(store.photos, [], "the older answer brought back a deleted photo")
+    }
+
     func testOnlyThePhotosBesideTheOpenOneAreKept() {
         let ids = ["a", "b", "c", "d", "e"]
         XCTAssertEqual(PhotoViewer.near("c", in: ids), ["b", "c", "d"])

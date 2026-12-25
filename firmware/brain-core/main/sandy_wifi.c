@@ -41,6 +41,7 @@ static TaskHandle_t       s_retry_task;
 
 // Declared here: the retry task reads it.
 static volatile bool s_switching;
+static volatile bool s_try_over;  // the switch's connect attempt ended without joining
 static volatile bool s_hold;      // wifi_sandy_hold: a scan owns the radio
 static volatile int  s_bad_pass_count;
 
@@ -86,6 +87,7 @@ static void _handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
                 // absent ones are tried between the refusals and neither count nor clear.
                 s_bad_pass_count = 0;
             }
+            if (reason != WIFI_REASON_ASSOC_LEAVE) s_try_over = true;   // not our own leaving
             ESP_LOGW(TAG, "disconnected (reason=%d rssi=%d%s)", reason, rssi,
                      refused ? ", password refused" : "");
             if (was_up) {   // the drop, not every failed retry after it
@@ -361,6 +363,7 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
     s_bad_pass_count = 0;
     esp_wifi_disconnect();
     esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    s_try_over = false;
     esp_wifi_connect();
 
     // بننتظر عنوان مش «اتصال»: بلا عنوان ما في وصول للخادم.
@@ -372,6 +375,13 @@ wifi_switch_result_t wifi_sandy_switch(const char *ssid, const char *pass) {
         waited += step_ms;
         if (wifi_sandy_is_connected() && wifi_sandy_ip()[0]) { ok = true; break; }
         if (wifi_sandy_password_rejected()) break;   // no point waiting it out
+        // The driver tries once per connect, and the retry task stands aside here: one scan
+        // that missed the router would lose the whole window, and one refusal alone is not
+        // yet a wrong password.
+        if (s_try_over) {
+            s_try_over = false;
+            esp_wifi_connect();
+        }
     }
     const bool bad_pass = !ok && wifi_sandy_password_rejected();
 

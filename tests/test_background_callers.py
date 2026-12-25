@@ -2,6 +2,7 @@
 work, so its model is set per kind and one place can limit them all."""
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace as NS
 
 import pytest
@@ -13,10 +14,13 @@ from app.utils.user_profiles import active_user_profile_context
 
 @pytest.fixture
 def calls(monkeypatch):
-    seen = []
+    seen, here = [], threading.get_ident()
 
     def call(what, messages, **kw):
-        seen.append({"what": what, **kw})
+        # Every call here is made on the test's own thread. One from another is work an earlier
+        # file's test left running (a chat's title), and it is not this test's.
+        if threading.get_ident() == here:
+            seen.append({"what": what, **kw})
         return NS(choices=[NS(message=NS(content=kw.pop("answer", "ok")))])
     monkeypatch.setattr(background, "call", call)
     return seen

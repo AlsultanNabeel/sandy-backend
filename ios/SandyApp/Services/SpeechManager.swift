@@ -54,8 +54,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Done reading: the session goes back, and other apps' sound with it.
     private func release() {
-        guard !callActive(), player == nil, !synth.isSpeaking else { return }
+        guard player == nil, !synth.isSpeaking else { return }
         RadioPlayer.shared.duck("speech", false)
+        // A call began meanwhile: the session is the call's.
+        guard !callActive() else { return }
         // The radio plays on: the session stays, as its own playback.
         if RadioPlayer.shared.isPlaying {
             RadioPlayer.shared.keepSession()

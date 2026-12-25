@@ -59,6 +59,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     var onSignedOut: (() -> Void)?
     /// The server no longer serves this version of the app: the update screen, as for a 426.
     var onUpdateRequired: (() -> Void)?
+    /// The account has not agreed to the AI services: the consent screen, as for a 403.
+    var onConsentNeeded: (() -> Void)?
 
     private var ws: URLSessionWebSocketTask?
     /// Sends a control frame on the call's socket; set when it connects (tests set their own).
@@ -394,6 +396,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         fail(Self.errorLine(code, why: m["why"] as? String), alarm: !Self.ordinaryEnds.contains(code ?? ""))
         if code == "auth_fail" { onSignedOut?() }
         if code == APIClient.updateCode { onUpdateRequired?() }
+        if code == APIClient.consentCode { onConsentNeeded?() }
     }
 
     /// The system's soft «tink».
@@ -408,6 +411,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     /// Ends that are not a fault: no failure buzz.
     private static let ordinaryEnds: Set<String> = [
         "call_idle", "call_time_limit", "call_replaced", "listen_idle", APIClient.updateCode,
+        APIClient.consentCode,
     ]
 
     /// What the call screen says for an error frame: the server's own endings of a call read
@@ -416,6 +420,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         if why == "restart" { return LanguageManager.shared.s("sandy.callRestart") }
         if code == "auth_fail" { return L10nErrors.s("sessionEnded") }
         if code == APIClient.updateCode { return L10nUpdate.s("line") }
+        if code == APIClient.consentCode { return L10nErrors.s("consentNeeded") }
         let lines = ["call_idle": "sandy.callIdle", "call_time_limit": "sandy.callTimeLimit",
                      "call_minutes_exceeded": "sandy.callMinutesExceeded",
                      "live_quota": "sandy.callUnavailable", "live_timeout": "sandy.callUnavailable",

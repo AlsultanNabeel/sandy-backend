@@ -9,6 +9,7 @@ he agrees to), and the skills' permission to turn on by themselves stays on the 
 from __future__ import annotations
 
 import pytest
+from accounts import agreed
 from brain_fakes import A, B, brain_db  # noqa: F401 (fixture)
 
 from app.brain import tools, voice
@@ -19,7 +20,7 @@ from app.utils.user_profiles import active_user_profile_context
 
 @pytest.fixture()
 def users(brain_db):  # noqa: F811
-    brain_db["sandy_users"].insert_many([{"_id": "userA"}, {"_id": "userB"}])
+    brain_db["sandy_users"].insert_many([agreed(_id="userA"), agreed(_id="userB")])
     return brain_db
 
 

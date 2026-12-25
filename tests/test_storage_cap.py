@@ -10,6 +10,7 @@ import pytest
 from bson import ObjectId
 from pymongo.errors import OperationFailure
 
+from accounts import agreed
 from app.api.auth_handlers import make_token
 from app.brain import lang
 from app.features import photo_album, screen_layout, storage_cap, users_store
@@ -44,7 +45,7 @@ def app(monkeypatch):
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
     monkeypatch.setattr(thread_pool, "submit_background", lambda fn, **kw: None)
     db = mongomock.MongoClient().db
-    db["sandy_users"].insert_many([{"_id": "u1"}, {"_id": "u2"}])
+    db["sandy_users"].insert_many([agreed(_id="u1"), agreed(_id="u2")])
     client = create_app(mongo_db=db).test_client()
     monkeypatch.setattr(photo_album, "_gridfs", Grid(db))
     return client, db

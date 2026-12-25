@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+
+from call_source import call_source
+
 from app.integrations.robot_link import Sent
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cloud"))
@@ -90,7 +93,7 @@ def test_a_voice_session_belongs_to_whoever_is_on_it():
         "the derived name is not cleared where the identity is set — that is "
         "exactly how two copies of one fact drift")
 
-    session = _read("cloud/app/api/voice_ws/session.py")
+    session = call_source()
     for call in ("_build_cached_instruction, _who",
                  "load_recent_turns, _who",
                  "get_voice_identity(), get_voice_channel()",
@@ -99,7 +102,7 @@ def test_a_voice_session_belongs_to_whoever_is_on_it():
             f"`{call}` stopped carrying the identity — that work runs on a pool "
             "thread and will resolve to nobody")
 
-    session = _read("cloud/app/api/voice_ws/session.py")
+    session = call_source()
     assert 'claims.get("role") in ("owner", "user")' in session, (
         "voice is owner-only again — every Apple/Google customer is locked out "
         "of the feature the product is named for")

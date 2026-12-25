@@ -355,13 +355,8 @@ struct ProfileSettingsView: View {
     }
 
     @ViewBuilder
-    private func linkRow(icon: String, titleKey: String, link: String) -> some View {
-        if let url = AppLinks.url(link) {
-            Link(destination: url) { rowLabel(icon, lang.s(titleKey),
-                                              trailing: "arrow.up.forward") }.buttonStyle(.plain)
-        } else {
-            rowLabel(icon, lang.s(titleKey), value: lang.s("settings.soon"), trailing: nil)
-        }
+    private func linkRow(icon: String, titleKey: String, link: URL) -> some View {
+        Link(destination: link) { rowLabel(icon, lang.s(titleKey), trailing: "arrow.up.forward") }.buttonStyle(.plain)
     }
 
     private func permissionRow(icon: String, titleKey: String, off: Bool) -> some View {

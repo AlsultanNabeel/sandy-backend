@@ -282,6 +282,29 @@ def _test_findings(ctx: Context, out: str) -> list[Finding]:
     return found
 
 
+def _hang(ctx: Context, out: str) -> Finding | None:
+    """The test that never ended, from the threads pytest wrote out before it stopped the run
+    (pytest.ini, tests/conftest.py): its name, and the line of ours it waits on."""
+    m = re.search(r"Timeout \((\d\S*)\)!\n(.*)", out, re.S)
+    if not m:
+        return None
+    root = str(ctx.root.resolve())
+    ours = lambda block: [(_rel(ctx, p), int(n), fn) for p, n, fn in  # noqa: E731
+                          re.findall(r'^  File "([^"]+)", line (\d+) in (\S+)', block, re.M)
+                          if p.startswith(root) and "/site-packages/" not in p]
+    threads = [ours(t) for t in re.split(r"^(?:Current thread|Thread) ", m.group(2), flags=re.M)]
+    fix = "find what it waits for and give the wait an end"
+    for frames in reversed(threads):                     # the main thread is written last
+        test = next((f for f in frames if f[2].startswith("test_")), None)
+        if test:
+            at = frames[0]
+            return Finding(test[0], test[1], f"{test[2]} hangs (stopped after {m.group(1)}), "
+                                             f"waiting at {at[0]}:{at[1]} in {at[2]}", fix)
+    left = next((f[0] for f in threads if f), None)
+    where = f"a thread waits at {left[0]}:{left[1]} in {left[2]}" if left else "no line of ours waits"
+    return Finding("tests/", None, f"the run hangs outside a test (stopped after {m.group(1)}): {where}", fix)
+
+
 # The server tests run in order, one process, unless SANDY_GATE_PARALLEL=1: then in four processes,
 # a whole file to each (pytest-xdist's `loadfile`), with coverage added up from every process before
 # the floor is read. Off by default: some tests still fail in parallel on a loaded machine (the
@@ -328,6 +351,8 @@ def server_tests(ctx: Context) -> Result:
     scope = "all" if selected is None else f"{len(selected)} files"
     detail = f"{scope}: " + ", ".join(f"{n} {k}" for k, n in counts.items()) if counts else scope
     findings = _test_findings(ctx, out)
+    hang = _hang(ctx, out)
+    findings += [hang] if hang else []
     skipped, skip_findings = _skips(ctx, out)
     findings += skip_findings
     detail += f" ({skipped})" if skipped else ""
@@ -564,6 +589,9 @@ def app_build_and_tests(ctx: Context) -> Result:
                                 "read the log"))
     m = re.search(r"passed: (\d+)\s+failed: (\d+)", out)
     detail = f"{m.group(1)} passed, {m.group(2)} failed" if m else ""
+    took = re.search(r"^took: (.+)$", out, re.M)
+    if took:
+        detail = f"{detail}; {took.group(1)}".lstrip("; ")
     return Result(FAILED if code else PASSED, detail, findings)
 
 
@@ -675,9 +703,18 @@ def app_start(ctx: Context) -> Result:
 
 
 def app_scrolling(ctx: Context) -> Result:
-    return Result(BLOCKED, "needs a signed-in account with rows on the simulator: not measured",
-                  [Finding("ios/SandyAppUITests", None, "the simulator has no account and no server",
-                           "time it in Instruments on a signed-in phone")])
+    """The main thread's work a frame while the long screens scroll, with made-up data."""
+    blocked = _no_xcode(ctx) or _free(ctx)
+    if blocked:
+        return blocked
+    code, out = run_tool(ctx, ["zsh", "scripts/run_ios_tests.sh", "-only-testing:SandyAppTests/ScrollSpeed"],
+                         env={"TEST_RUNNER_SANDY_SCROLL": "1"}, timeout=3600)
+    log = ctx.root / "ios/test-results/latest/log.txt"
+    numbers = speed.scroll_numbers(log.read_text(errors="replace") if log.exists() else out)
+    if code or numbers is None:
+        return Result(FAILED, "scrolling could not be timed",
+                      [Finding("ios/test-results/latest/log.txt", None, out.strip()[-300:], "read the log")])
+    return _against_budget(ctx, "app_scrolling", numbers)
 
 
 def firmware_size(ctx: Context) -> Result:

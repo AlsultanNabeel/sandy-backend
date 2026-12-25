@@ -17,8 +17,10 @@ import pytest
 
 import mongomock  # noqa: E402
 
+from call_source import fake_in_call
+
 from app import db as appdb  # noqa: E402
-from app.api.voice_ws import session as sess  # noqa: E402
+from app.api.voice_ws import carried, handshake, live_dial, live_relay, memory, playback, session as sess, tool_rounds  # noqa: E402
 from app.api.voice_ws.speaker import _RecentAudio  # noqa: E402
 
 PCM = "audio/pcm;rate=24000"
@@ -110,9 +112,9 @@ class _Ws:
 
 async def alone(ws, gemini, state, reader=None):
     """The relay with no call around it: what the call would carry is made and closed here."""
-    state["carried"] = sess._Carried()
+    state["carried"] = carried._Carried()
     try:
-        await sess._live_to_device(ws, gemini, _RecentAudio(), state, reader=reader)
+        await live_relay._live_to_device(ws, gemini, _RecentAudio(), state, reader=reader)
     finally:
         state["carried"].close()
 
@@ -130,8 +132,8 @@ def tools(monkeypatch):
     def dispatch(name, *a):
         time.sleep(2 if name == "hang" else 0.3)
         return {"ok": True, "reply": f"{name} done"}
-    monkeypatch.setattr(sess, "_dispatch_tool", dispatch)
-    monkeypatch.setattr(sess, "TOOL_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", dispatch)
+    fake_in_call(monkeypatch, "TOOL_TIMEOUT_S", 0.5)
 
 
 # ── Tools ──
@@ -147,7 +149,7 @@ def test_a_hanging_tool_is_answered_as_timed_out_and_the_relay_keeps_reading(too
     took = time.monotonic() - started
     assert gemini.log[0] == "read on", "the relay waited on the tools before reading on"
     answers = {a.id: a.response["output"] for a in gemini.answers}
-    assert answers["1"] == sess._TOOL_TIMED_OUT
+    assert answers["1"] == tool_rounds._TOOL_TIMED_OUT
     assert answers["2"] == answers["3"] == "quick done"
     assert took < 1.5, f"the calls ran one after another ({took:.1f}s)"
 
@@ -158,7 +160,7 @@ def test_a_tool_is_handed_his_words_heard_so_far(monkeypatch):
     def dispatch(name, args, user_id, turn, trace, language, channel, browsed, words):
         heard.append(words)
         return {"ok": True, "reply": "done"}
-    monkeypatch.setattr(sess, "_dispatch_tool", dispatch)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", dispatch)
     gemini = _Gemini([_content(input_transcription=NS(text="احذفي مهارة")),
                       _content(input_transcription=NS(text=" الملخص")),
                       _calls(("1", "skill_delete")), lambda g: g.answered.wait(),
@@ -242,7 +244,7 @@ def test_barge_in_cuts_her_reply_at_once_and_it_never_resumes():
 
 def test_barge_in_opens_his_turn_on_the_next_frame():
     """No voiced bar of ours: the robot is sure, and Gemini must stop at once."""
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
 
     class _Session:
         def __init__(self):
@@ -276,7 +278,7 @@ def test_barge_in_opens_his_turn_on_the_next_frame():
 # ── Pacing and type ──
 
 def test_her_audio_never_runs_far_ahead_of_the_robot(monkeypatch):
-    monkeypatch.setattr(sess, "_OUT_AHEAD_MAX_S", 0.2)
+    monkeypatch.setattr(playback, "_OUT_AHEAD_MAX_S", 0.2)
     chunk = b"\x00\x00" * 4800                       # 0.2 s at 24 kHz
     started = time.monotonic()
     ws, _ = _relay(_Gemini([_audio(chunk) for _ in range(6)] + [_content(turn_complete=True)]))
@@ -289,7 +291,7 @@ def test_each_reply_logs_how_far_ahead_of_playback_it_went(monkeypatch, caplog):
     """23 Dec 2026, choppy sound on the robot with her audio leaving cleanly: each reply now says
     how far ahead of the device's playback its audio went (the least, after its first piece,
     and the most) and how often the device would have run dry, on the server's own clock."""
-    monkeypatch.setattr(sess, "_OUT_AHEAD_MAX_S", 0.3)
+    monkeypatch.setattr(playback, "_OUT_AHEAD_MAX_S", 0.3)
     chunk = b"\x00\x00" * 4800                       # 0.2 s at 24 kHz
     with caplog.at_level("INFO", logger=sess.logger.name):
         _relay(_Gemini([_audio(chunk) for _ in range(4)] + [_content(turn_complete=True)]))
@@ -303,13 +305,13 @@ def test_each_reply_logs_how_far_ahead_of_playback_it_went(monkeypatch, caplog):
 
 
 def test_the_pace_of_a_reply_is_counted_from_its_second_piece():
-    stats = sess._pace_stats()
-    sess._pace_note(stats, 0.0, ran_dry=False)       # the first piece: nothing queued yet
-    sess._pace_note(stats, 0.15, ran_dry=False)
-    sess._pace_note(stats, 0.0, ran_dry=True)        # the device ran out before this one
+    stats = playback._pace_stats()
+    playback._pace_note(stats, 0.0, ran_dry=False)       # the first piece: nothing queued yet
+    playback._pace_note(stats, 0.15, ran_dry=False)
+    playback._pace_note(stats, 0.0, ran_dry=True)        # the device ran out before this one
     assert (stats["least"], stats["most"], stats["dry"], stats["n"]) == (0.0, 0.15, 1, 3)
-    assert "ran dry 1 times, 3 pieces" in sess._pace_line(stats)
-    assert sess._pace_line(sess._pace_stats()) is None
+    assert "ran dry 1 times, 3 pieces" in playback._pace_line(stats)
+    assert playback._pace_line(playback._pace_stats()) is None
 
 
 def test_audio_that_is_not_24_khz_pcm_is_skipped():
@@ -408,14 +410,14 @@ def bridge(monkeypatch):
                        ("remember_live_model", lambda name: None),
                        ("voice_seconds_left", lambda who: 3600.0),
                        ("add_voice_seconds", lambda who, s: None)):
-        monkeypatch.setattr(sess, name, fake)
+        fake_in_call(monkeypatch, name, fake)
     monkeypatch.setattr(sess, "_CALL_IDLE_S", 0.8)
     monkeypatch.setattr(sess, "_RESUME_BACKOFF_S", 0.01)
     # A dropped call's handle is kept in the database both workers share (`resume`).
     appdb.configure(mongomock.MongoClient().db)
     forgotten = []
     monkeypatch.setattr(sess, "forget_live_model", forgotten.append)
-    sess.set_voice_identity("u1")
+    memory.set_voice_identity("u1")
 
     def run(sessions, ws=None, device=""):
         handles = []
@@ -430,12 +432,12 @@ def bridge(monkeypatch):
         ws = ws or _Socket()
 
         async def main():
-            sess._device_var.set(device)
+            handshake._device_var.set(device)
             await asyncio.wait_for(sess._live_session(ws, "test"), 10)
         asyncio.run(main())
         return ws, handles, forgotten
     yield run
-    sess.set_voice_identity("")
+    memory.set_voice_identity("")
     appdb.reset()
 
 
@@ -512,7 +514,7 @@ def test_a_stale_kept_handle_falls_back_to_a_fresh_session(bridge, monkeypatch):
     monkeypatch.setattr(sess, "_open_live_session", _open)
 
     async def main():
-        sess._device_var.set("8421")
+        handshake._device_var.set("8421")
         await asyncio.wait_for(sess._live_session(_Socket(), "test"), 10)
     asyncio.run(main())
     assert handles == ["old", None]
@@ -530,7 +532,7 @@ def test_barge_in_before_any_reply_cuts_nothing():
 def test_a_tool_that_raises_is_answered_as_failed(monkeypatch):
     def boom(*a):
         raise RuntimeError("db down")
-    monkeypatch.setattr(sess, "_dispatch_tool", boom)
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", boom)
     gemini = _Gemini([_calls(("1", "list_add")), lambda g: g.answered.wait(),
                       _content(turn_complete=True)])
     _relay(gemini)
@@ -577,7 +579,7 @@ def test_a_resume_dials_the_model_its_handle_was_made_on(bridge, monkeypatch):
     monkeypatch.setattr(sess, "_open_live_session", _open)
 
     async def main():
-        sess._device_var.set("8421")
+        handshake._device_var.set("8421")
         await asyncio.wait_for(sess._live_session(_Socket(), "test"), 10)
     asyncio.run(main())
     assert dials == [("kept", "m-made-it"), ("h2", "m-made-it")]
@@ -619,14 +621,14 @@ def _held_call(monkeypatch, live, device="8421"):
         _Listed(n) for n in ("gemini-live-transcribe", "gemini-live-translate",
                              "gemini-robotics-live")]))
     monkeypatch.setattr(sess, "_live_client", lambda key: client)
-    monkeypatch.setattr(sess, "live_model_candidates", lambda: ("gemini-3.8-live", "gemini-2.5-x"))
-    monkeypatch.setattr(sess, "pinned_live_model", lambda: "gemini-3.8-live")
-    monkeypatch.setattr(sess, "_PROBE_SETTLE_S", 0)
+    monkeypatch.setattr(live_dial, "live_model_candidates", lambda: ("gemini-3.8-live", "gemini-2.5-x"))
+    monkeypatch.setattr(live_dial, "pinned_live_model", lambda: "gemini-3.8-live")
+    monkeypatch.setattr(live_dial, "_PROBE_SETTLE_S", 0)
     monkeypatch.setattr(sess, "_TAKEOVER_EVERY_S", 0.05)
     ws = _Socket()
 
     async def main():
-        sess._device_var.set(device)
+        handshake._device_var.set(device)
         await asyncio.wait_for(sess._live_session(ws, "test"), 10)
     asyncio.run(main())
     return ws

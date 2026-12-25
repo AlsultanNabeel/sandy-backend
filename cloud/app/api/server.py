@@ -74,6 +74,16 @@ class _TurnsRunning:
                 self._by_user.pop(user_id, None)
 
 
+# Line ends to a reader that splits on Unicode lines, as the app's does: inside a reply they
+# would cut its event in two, and the turn's `done` would never be read.
+_LINE_ENDS = str.maketrans({"\x85": "\\u0085", "\u2028": "\\u2028", "\u2029": "\\u2029"})
+
+
+def _sse(obj) -> str:
+    """One event of a stream, on one line whatever its words hold."""
+    return f"data: {json.dumps(obj, ensure_ascii=False).translate(_LINE_ENDS)}\n\n"
+
+
 def _still_processing() -> dict:
     return {"error": "still_processing", "message": lang.say("still_answering")}
 
@@ -164,6 +174,9 @@ def create_app(*, mongo_db=None):
 
     from app.api.control_ws import register_control_ws
     register_control_ws(app)
+
+    from app.api.driver_ws import register_driver_ws
+    register_driver_ws(app)
 
     from app.api.voice_api import register_voice_api
     register_voice_api(app)
@@ -328,10 +341,9 @@ def create_app(*, mongo_db=None):
             sent = attachments.for_message(body.get("attachments") or [])
             # The held confirmation and the conversation so far, read at once.
             with turn_timing.step("load"):
-                loaded_pending, (_, history), full = (f.result() for f in at_once(
+                loaded_pending, (_, history) = (f.result() for f in at_once(
                     lambda: pending.load(thread_id, user_id, mongo_db),
-                    lambda: stm.history(thread_id, user_id),
-                    lambda: is_full(mongo_db, user_id, conversation_id)))
+                    lambda: stm.history(thread_id, user_id)))
             state = run_turn(
                 message,
                 user_id=user_id,
@@ -358,8 +370,6 @@ def create_app(*, mongo_db=None):
         text = state.get("final_response") or ""
         made = state.get("execution_result") or {}
         result = {"reply": text, "role": role}
-        if full:
-            result["reply"] = f"{text}\n\n{lang.say('chat_full')}".strip()
         if state.get("undo"):
             # The «تراجع» the app shows under this reply for a few seconds (`POST /api/undo`).
             result["undo"] = state["undo"]
@@ -420,8 +430,8 @@ def create_app(*, mongo_db=None):
         except (ValueError, TypeError, KeyError):
             logger.warning("[timing] the line could not be written", exc_info=True)
 
-    from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn, is_full, keep_turn,
-                                           release_turn, saving_turn, turn_status, valid_client_id,
+    from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn, keep_turn, release_turn,
+                                           saving_turn, turn_status, valid_client_id,
                                            wait_for_saves)
 
     def _conversation_refusal(user_id: str, body: dict):
@@ -531,9 +541,6 @@ def create_app(*, mongo_db=None):
             return refused
 
         sse_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-
-        def _sse(obj) -> str:
-            return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
         # A retry of a send the network cut: replay the stored reply, or wait for the running one.
         cmid = _client_msg_id(body)
@@ -645,10 +652,10 @@ def create_app(*, mongo_db=None):
                     break
                 # A tool about to run ({"step": name}) or a piece of the reply.
                 event = item if isinstance(item, dict) else {"text": item}
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                yield _sse(event)
 
             if outcome.get("error"):
-                yield f"data: {json.dumps({'error': 'internal_error'})}\n\n"
+                yield _sse({"error": "internal_error"})
                 return
 
             payload = dict(outcome.get("result") or {})

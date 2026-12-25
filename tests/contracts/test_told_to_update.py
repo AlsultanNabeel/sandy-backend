@@ -89,10 +89,10 @@ class _WS:
 
 
 def _call(db, **extra):
-    from app.api.voice_ws import session
+    from app.api.voice_ws import handshake
     appdb.configure(db)
     ws = _WS({"type": "hello", "token": auth_handlers.make_token("user", "u1"), **extra})
-    return session._authenticate(ws, "test"), ws.sent[-1]
+    return handshake._authenticate(ws, "test"), ws.sent[-1]
 
 
 def test_an_app_too_old_is_told_on_the_call(db, next_release):

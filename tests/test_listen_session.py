@@ -17,6 +17,8 @@ import numpy as np
 import pytest
 from brain_fakes import brain_db  # noqa: F401
 
+from call_source import fake_in_call
+
 
 _FRAME_S = 0.04
 
@@ -144,8 +146,7 @@ class _Manager:
 
 @pytest.fixture()
 def call(monkeypatch, brain_db):  # noqa: F811
-    from app.api.voice_ws import listen
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import _config, handshake, listen, live_relay, memory, session as sess
     from app.brain import tools_listen
 
     monkeypatch.setenv("SANDY_FLAGS", '{"listen": ["u1"]}')
@@ -157,7 +158,7 @@ def call(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setattr(sess, "session_context_for", lambda *a: "")
     monkeypatch.setattr(sess, "remember_live_model", lambda name: None)
     monkeypatch.setattr(sess, "voice_seconds_left", lambda who: 3600.0)
-    monkeypatch.setattr(sess, "_save_voice_turn", lambda *a: None)
+    monkeypatch.setattr(live_relay, "_save_voice_turn", lambda *a: None)
     seconds = {"voice": [], "listen": []}
     monkeypatch.setattr(sess, "add_voice_seconds", lambda who, s: seconds["voice"].append(s))
     monkeypatch.setattr(sess, "add_listen_seconds", lambda who, s: seconds["listen"].append(s))
@@ -179,9 +180,9 @@ def call(monkeypatch, brain_db):  # noqa: F811
         return await real_watchdog(state)
     monkeypatch.setattr(sess, "_call_watchdog", _watchdog)
 
-    sess.set_voice_identity("u1")
-    sess.set_voice_channel(sess._ROBOT_CHANNEL)
-    sess._caps_var.set(("listen",))
+    memory.set_voice_identity("u1")
+    memory.set_voice_channel(_config._ROBOT_CHANNEL)
+    handshake._caps_var.set(("listen",))
 
     def run(room, gemini, limit=20.0):
         async def _open(client, config, only=""):
@@ -199,9 +200,9 @@ def call(monkeypatch, brain_db):  # noqa: F811
         return states[-1]
 
     yield NS(sess=sess, run=run, heard=heard, seconds=seconds, listen=listen, db=brain_db)
-    sess.set_voice_identity("")
-    sess.set_voice_channel("")
-    sess._caps_var.set(())
+    memory.set_voice_identity("")
+    memory.set_voice_channel("")
+    handshake._caps_var.set(())
 
 
 def _between(gemini, start, end):
@@ -277,8 +278,8 @@ def test_his_words_asking_for_it_open_it(words):
 
 
 def test_the_calls_own_limits_wait_while_listening_and_move_on_after(call, monkeypatch):
-    monkeypatch.setattr(call.sess, "_CALL_IDLE_S", 1.0)
-    monkeypatch.setattr(call.sess, "_CALL_MAX_S", 3.0)
+    fake_in_call(monkeypatch, "_CALL_IDLE_S", 1.0)
+    fake_in_call(monkeypatch, "_CALL_MAX_S", 3.0)
     call.heard[:] = ["حكي", "خلصنا"]
     room = _Room([(1.0, 1.5, "voice"), (4.5, 5.0, "voice")], hangup=7.0)
     gemini = _Gemini()
@@ -320,6 +321,38 @@ def test_ten_quiet_minutes_cue_save_and_close(call, monkeypatch):
     assert call.db["sandy_items"].count_documents({"list": "tasks"}) == 0
 
 
+def test_gemini_dropping_as_he_ends_it_still_brings_her_back(call, monkeypatch):
+    """The last words take a second to write; the connection lost meanwhile left the device in
+    listening mode for the rest of the call, and him never asked what to keep."""
+    said, sessions = threading.Event(), []
+    real_begin = call.listen.Listening.begin
+    monkeypatch.setattr(call.listen.Listening, "begin",
+                        lambda self, now: (sessions.append(self), real_begin(self, now))[1])
+
+    def slow(parts, hint=""):
+        said.set()
+        time.sleep(3)
+        return ["التسليم الخميس"], {}
+    monkeypatch.setattr("app.integrations.gemini_stt.transcribe", slow)
+
+    class _Drops(_Gemini):
+        async def receive(self):
+            first = self._first
+            async for r in super().receive():
+                yield r
+            if first:
+                yield NS(server_content=None, go_away=None, tool_call=None,
+                         session_resumption_update=NS(resumable=True, new_handle="h1"))
+                while not said.is_set() or sessions[0].phase == call.listen.LISTENING:
+                    await asyncio.sleep(0.05)
+                raise ConnectionError("1011")
+    room = _Room([(2.5, 3.1, "voice"), (4.5, 4.7, '{"type":"listen_end","by":"button"}')], hangup=11.0)
+    gemini = _Drops()
+    call.run(room, gemini)
+    assert room.at(type="mode", mode="talk")
+    assert [t for _at, t in gemini.texts if t.startswith("[خلص وضع الاستماع")]
+
+
 def test_two_hours_ask_whether_to_go_on_and_stop_writing(call, monkeypatch):
     monkeypatch.setattr(call.listen, "MAX_S", 1.5)
     room = _Room([(0.8, 1.2, "voice")], hangup=5.0)
@@ -347,25 +380,25 @@ def test_the_minutes_listened_are_not_the_calls(call):
 
 
 def test_no_switch_no_caps_no_tool(call, monkeypatch):
-    from app.api.voice_ws import session as sess
+    from app.api.voice_ws import _config, handshake, session as sess
     from app.api.voice_ws.tools import _build_live_tools
     from google.genai import types
 
     def names(**kw):
         return [d.name for t in _build_live_tools(types, user_id="u1", **kw) for d in t.function_declarations]
     assert "listen_start" in names(listen=True) and "listen_start" not in names()
-    assert sess._listen_allowed("u1", sess._ROBOT_CHANNEL)
-    sess._caps_var.set(())
-    assert not sess._listen_allowed("u1", sess._ROBOT_CHANNEL), "an old board was offered it"
-    assert sess._listen_allowed("u1", sess._APP_CHANNEL)
+    assert sess._listen_allowed("u1", _config._ROBOT_CHANNEL)
+    handshake._caps_var.set(())
+    assert not sess._listen_allowed("u1", _config._ROBOT_CHANNEL), "an old board was offered it"
+    assert sess._listen_allowed("u1", _config._APP_CHANNEL)
     monkeypatch.setenv("SANDY_FLAGS", "{}")
-    assert not sess._listen_allowed("u1", sess._APP_CHANNEL)
-    sess._caps_var.set(("listen",))
+    assert not sess._listen_allowed("u1", _config._APP_CHANNEL)
+    handshake._caps_var.set(("listen",))
 
 
 def test_a_stranger_cannot_start_it_when_the_voice_gate_is_on(call, monkeypatch):
-    monkeypatch.setattr(call.sess, "speaker_gate", lambda who, channel: True)
-    monkeypatch.setattr(call.sess, "_verify_owner", lambda pcm, uid: False)
+    fake_in_call(monkeypatch, "speaker_gate", lambda who, channel: True)
+    fake_in_call(monkeypatch, "_verify_owner", lambda pcm, uid: False)
     room = _Room([], hangup=2.0)
     gemini = _Gemini()
     call.run(room, gemini)
@@ -401,7 +434,7 @@ class _Reader:
 
 def test_ten_questions_to_her_while_listening_reach_nothing(monkeypatch):
     from app.api.voice_ws import listen
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     got = []
@@ -420,7 +453,7 @@ def test_ten_questions_to_her_while_listening_reach_nothing(monkeypatch):
 
 
 def test_outside_listening_the_same_room_opens_turns_as_before():
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     session = _Session()
@@ -435,7 +468,7 @@ def test_khalast_said_over_her_one_word_reaches_the_transcriber(monkeypatch):
     her answer to it was never played. Its words go to the transcriber, so «خلصت» said then
     still ends listening."""
     from app.api.voice_ws import listen
-    from app.api.voice_ws.session import _device_to_live
+    from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio
 
     got = []

@@ -173,7 +173,8 @@ struct AccountView: View {
     // ── الأفعال ──────────────────────────────────────────────────────────────
 
     private func reload() async {
-        nodes = (try? await state.api.getNodes()) ?? []
+        // A read that failed says nothing about his robots: the ones shown stay.
+        if let fresh = try? await state.api.getNodes() { nodes = fresh }
     }
 
     private func pair() async {

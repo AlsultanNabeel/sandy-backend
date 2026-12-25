@@ -1,7 +1,7 @@
 """Listening mode (phase eight): inside a call, on his word, she listens in silence and writes
 down what is said until he is done.
 
-**No audio reaches Gemini Live while she listens.** Our own detector (`session._device_to_live`)
+**No audio reaches Gemini Live while she listens.** Our own detector (`turn_detector._device_to_live`)
 still cuts the speech into sentences, but a sentence goes here (`Listening.utterance`), not
 to the live model: no `activity_start`, no audio, no `activity_end`, no text. So not replying
 is guaranteed by the code, not asked of the model. Sentences are sent in batches to a plain
@@ -29,7 +29,7 @@ import os
 import re
 import threading
 import time
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -146,6 +146,9 @@ class Listening:
         self.allowed_s = allowed_s
         self.capped = False
         self.exit_by = ""
+        # (why, whether to ask to go on, the window's seconds) from the moment the window closes
+        # until he is asked what to keep: a connection lost in between is finished by the next.
+        self.leaving: Optional[Tuple[str, bool, float]] = None
         self.batch: List[bytes] = []
         self.batch_s = 0.0
         self.last_utter_at = 0.0
@@ -338,3 +341,9 @@ async def wrap_up(state: Dict[str, Any]) -> None:
     for old in state.get("listen_ended") or []:
         if old is not lis:
             submit_background(old.finish, 0.0, _label="listen-finish")
+
+
+def _is_listening(state: Dict[str, Any]) -> bool:
+    """The call is in listening mode now: nothing of his reaches the live model."""
+    lis = state.get("listen")
+    return lis is not None and lis.listening

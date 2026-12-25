@@ -15,11 +15,18 @@ private struct ConversationListResponse: Decodable {
     }
 }
 
+struct ConversationPage {
+    let messages: [ChatMessage]
+    /// What to pass as `before` for the page older than this one; nil at the thread's start.
+    let next: Int?
+}
+
 private struct ConversationDetailResponse: Decodable {
-    let title: String?
     let messages: [Row]?
+    let next: Int?
 
     struct Row: Decodable {
+        let seq: Int?
         let role: String?
         let text: String?
         let attachments: [ChatAttachment]?
@@ -27,6 +34,7 @@ private struct ConversationDetailResponse: Decodable {
         let boards: [ChatBoardLink]?
         let parts: KeptParts?
         let client_msg_id: String?
+        let reply_to: String?
     }
 }
 
@@ -275,17 +283,24 @@ extension APIClient {
         }
     }
 
-    func getConversation(id: String) async throws -> (title: String, messages: [ChatMessage]) {
-        let r: ConversationDetailResponse = try await fetch("/api/conversations/\(id)")
+    /// The lines of a conversation asked for at a time.
+    static let linesPage = 100
+
+    /// A page of the conversation, oldest first: its newest lines, or those before `before`.
+    func getConversation(id: String, before: Int? = nil) async throws -> ConversationPage {
+        // `limit` says this app knows pages: one that asks for none is sent the whole thread.
+        let older = before.map { "&before=\($0)" } ?? ""
+        let r: ConversationDetailResponse = try await fetch(
+            "/api/conversations/\(id)?limit=\(Self.linesPage)\(older)")
         let msgs = (r.messages ?? []).compactMap { m -> ChatMessage? in
             guard let role = m.role else { return nil }
             let files = m.attachments ?? []
             guard !(m.text ?? "").isEmpty || !files.isEmpty else { return nil }
             return ChatMessage(role: role, text: m.text ?? "", attachments: files,
-                               clientMsgId: m.client_msg_id, liveJob: m.live?.job,
-                               boards: m.boards ?? [], parts: m.parts?.parts ?? [])
+                               clientMsgId: m.client_msg_id, replyTo: m.reply_to, liveJob: m.live?.job,
+                               boards: m.boards ?? [], parts: m.parts?.parts ?? [], seq: m.seq)
         }
-        return (r.title ?? "", msgs)
+        return ConversationPage(messages: msgs, next: r.next)
     }
 
     func appendMessage(cid: String, role: String, text: String,

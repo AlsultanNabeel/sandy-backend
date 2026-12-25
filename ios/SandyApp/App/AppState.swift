@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// `launching` = نحاول نستعيد الجلسة قبل ما نقرّر دخول/رئيسية.
+/// `consent` comes before everything after sign-in: nothing of his reaches the AI services
+/// before he agreed (`ConsentView`).
 /// `updateRequired`: the server no longer serves this version of the app (`UpdateRequiredView`).
-enum Stage { case launching, auth, onboarding, chat, updateRequired }
+enum Stage { case launching, auth, consent, onboarding, chat, updateRequired }
 
 @MainActor
 final class AppState: ObservableObject {
@@ -37,15 +39,19 @@ final class AppState: ObservableObject {
                 self?.signOut(keepingUnsent: true)
             }
         }
+        api.onConsentNeeded = { [weak self] in
+            Task { @MainActor in self?.consentNeededAgain() }
+        }
         // A call the server refuses for its sign-in is the same dead session.
         GeminiLiveManager.shared.onSignedOut = { [weak self] in self?.api.onUnauthorized?() }
         // Too old an app for the server, on any request or a call: the update screen.
         api.onUpdateRequired = { [weak self] in
             Task { @MainActor in self?.stage = .updateRequired }
         }
+        GeminiLiveManager.shared.onConsentNeeded = { [weak self] in self?.api.onConsentNeeded?() }
         GeminiLiveManager.shared.onUpdateRequired = { [weak self] in self?.api.onUpdateRequired?() }
         // Pick the first screen before the first frame so a known user skips the launch screen.
-        if api.token != nil && onboardingDoneCached {
+        if api.token != nil && onboardingDoneCached && consentGivenCached {
             stage = .chat
             launchedFromCache = true
         }
@@ -64,7 +70,7 @@ final class AppState: ObservableObject {
         guard api.token != nil else { stage = .auth; return }
 
         // Don't block launch on a server round trip; verify in the background instead.
-        if onboardingDoneCached {
+        if onboardingDoneCached && consentGivenCached {
             stage = .chat
             setupPush()
             verifyTask?.cancel()
@@ -79,14 +85,14 @@ final class AppState: ObservableObject {
             let ob = try await api.getOnboarding()
             onboarding = ob
             onboardingLoaded = true
-            onboardingDoneCached = ob.done
-            stage = ob.done ? .chat : .onboarding
+            route(onboardingDone: ob.done, consentNeeded: ob.consentNeeded)
             setupPush()
         } catch let error as APIError where error.kind == .updateRequired {
             stage = .updateRequired
         } catch let error as APIError where error.kind != .unauthorized {
-            // Offline or server restart is not a dead session: keep the token.
-            stage = .chat
+            // Offline or server restart is not a dead session: keep the token. With no yes
+            // known on this phone the consent screen waits; it sends nothing until he agrees.
+            stage = consentGivenCached ? .chat : .consent
             setupPush()
         } catch {
             api.token = nil
@@ -119,7 +125,9 @@ final class AppState: ObservableObject {
             onboarding = ob
             onboardingLoaded = true
             onboardingDoneCached = ob.done
-            if !ob.done { stage = .onboarding }
+            consentGivenCached = !ob.consentNeeded
+            // A new version of the consent asks again, even of a phone that agreed before.
+            if nextStage != .chat { stage = nextStage }
         } catch let error as APIError where error.kind == .unauthorized {
             guard generation == AccountSession.generation else { return }
             signOut(keepingUnsent: true)
@@ -128,29 +136,68 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Stored per user id so another account on the same phone never inherits it.
+    /// Stored per user id so another account on the same phone never inherits them.
     private static let onboardingDoneKey = "sandy_onboarding_done_for"
+    private static let consentGivenKey = "sandy_ai_consent_for"
+
     var onboardingDoneCached: Bool {
-        get {
-            guard let uid = api.currentUserId else { return false }
-            return UserDefaults.standard.string(forKey: Self.onboardingDoneKey) == uid
-        }
-        set {
-            if newValue, let uid = api.currentUserId {
-                UserDefaults.standard.set(uid, forKey: Self.onboardingDoneKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: Self.onboardingDoneKey)
-            }
+        get { cachedForThisUser(Self.onboardingDoneKey) }
+        set { cacheForThisUser(Self.onboardingDoneKey, newValue) }
+    }
+
+    /// He agreed to what goes to the AI services; the server keeps the yes, this saves a round
+    /// trip at launch.
+    private var consentGivenCached: Bool {
+        get { cachedForThisUser(Self.consentGivenKey) }
+        set { cacheForThisUser(Self.consentGivenKey, newValue) }
+    }
+
+    private func cachedForThisUser(_ key: String) -> Bool {
+        guard let uid = api.currentUserId else { return false }
+        return UserDefaults.standard.string(forKey: key) == uid
+    }
+
+    private func cacheForThisUser(_ key: String, _ on: Bool) {
+        if on, let uid = api.currentUserId {
+            UserDefaults.standard.set(uid, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
         }
     }
 
-    func routeAfterAuth(onboardingDone: Bool) {
+    /// Consent first, then setup, then the app.
+    private var nextStage: Stage {
+        !consentGivenCached ? .consent : onboardingDoneCached ? .chat : .onboarding
+    }
+
+    private func route(onboardingDone: Bool, consentNeeded: Bool) {
+        onboardingDoneCached = onboardingDone
+        consentGivenCached = !consentNeeded
+        stage = nextStage
+    }
+
+    func routeAfterAuth(_ arrival: SignInArrival) {
         AccountSession.next()
         verifyTask?.cancel()
         verifyTask = nil
-        onboardingDoneCached = onboardingDone
-        stage = onboardingDone ? .chat : .onboarding
+        route(onboardingDone: arrival.onboardingDone, consentNeeded: arrival.consentNeeded)
         setupPush()
+    }
+
+    /// The server says this account has not agreed (yet, or to a new version): back to the
+    /// consent screen, whatever was on screen.
+    private func consentNeededAgain() {
+        onboarding.consentNeeded = true
+        consentGivenCached = false
+        stage = .consent
+    }
+
+    /// His yes on the consent screen: kept on the account first, then the app goes on.
+    func giveConsent() async throws {
+        try await api.giveConsent()
+        onboarding.consentNeeded = false
+        consentGivenCached = true
+        stage = nextStage
     }
 
     /// لازم يجي بعد ما يجهز التوكن لأن الطلبات مُصادَقة. آمن للتكرار.
@@ -190,10 +237,12 @@ final class AppState: ObservableObject {
     }
 
     func refreshOnboarding() async {
-        if let data = try? await api.getOnboarding() {
+        let session = AccountSession.generation
+        if let data = try? await api.getOnboarding(), session == AccountSession.generation {
             onboarding = data
             onboardingLoaded = true
             onboardingDoneCached = data.done
+            consentGivenCached = !data.consentNeeded
         }
     }
 
@@ -305,6 +354,7 @@ final class AppState: ObservableObject {
         onboarding = OnboardingData()
         onboardingLoaded = false
         onboardingDoneCached = false
+        consentGivenCached = false
         stage = .auth
     }
 }

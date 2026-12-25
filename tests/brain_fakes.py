@@ -26,6 +26,11 @@ def brain_db(monkeypatch):
     appdb.reset()
 
 
+def chat_lines(db, cid: str) -> List[Dict[str, Any]]:
+    """A conversation's lines as kept (`conversation_messages`), oldest first."""
+    return list(db["conversation_messages"].find({"conversation_id": cid}).sort("seq", 1))
+
+
 def call(name: str, cid: str = "c1", **args: Any) -> ToolCall:
     return ToolCall(id=cid, name=name, args=args)
 

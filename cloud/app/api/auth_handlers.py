@@ -176,6 +176,23 @@ def renewed_token(claims: dict) -> Optional[str]:
         return None
 
 
+def signed_in(user: dict, role: str):
+    """What every sign-in answers: our token, and which first screens the app still has to show."""
+    from app.features import users_store
+    try:
+        token = make_token(role, user_id=user.get("_id"), gen=user.get(users_store.TOKEN_GEN_FIELD) or 0)
+    except RuntimeError:
+        logger.error("[auth] cannot mint token: JWT_SECRET unset")
+        return jsonify({"error": "auth_unavailable"}), 503
+    return jsonify({
+        "token": token,
+        "user_id": user.get("_id"),
+        "role": role,
+        "onboarding_done": bool((user.get("onboarding") or {}).get("done", False)),
+        "consent_needed": users_store.needs_ai_consent(user),
+    }), 200
+
+
 def verify_token(token: str) -> Optional[dict]:
     try:
         return jwt.decode(token, _jwt_secret(), algorithms=[_JWT_ALGO])
@@ -196,6 +213,47 @@ def _claims_from_request() -> Optional[dict]:
     return verify_token(token_str)
 
 
+# What an account that has not agreed to the AI services may still reach: the consent screen
+# itself and what the app does around it (its features, push, the subscription, leaving or
+# erasing the account). Everything else answers 403 `consent_needed`, so no surface (Siri, the
+# share sheet, an old build) sends his words to a model before his yes (App Store 5.1.2(i)).
+CONSENT_FREE = frozenset({
+    ("GET", "/api/onboarding"), ("POST", "/api/consent"),
+    ("GET", "/api/features"), ("GET", "/api/subscription"),
+    ("GET", "/api/notification-settings"),
+    ("POST", "/api/push/register"), ("POST", "/api/push/unregister"),
+    ("GET", "/api/account"), ("DELETE", "/api/account"), ("POST", "/api/account/reset"),
+    ("POST", "/api/account/sign-out-others"),
+})
+
+
+def consent_missing(uid: str) -> bool:
+    """True for an account whose row says it has not agreed; every request and the app's call
+    ask here. A row that cannot be read lets it through, as the generation check does: a
+    database hiccup must not send everyone back to the consent screen."""
+    from app.features import users_store
+    try:
+        user = users_store.get_user(uid)
+    except PyMongoError as exc:
+        logger.warning("[auth] consent not read, the request goes on: %s", exc)
+        return False
+    return user is not None and users_store.needs_ai_consent(user)
+
+
+def _waits_for_consent(uid: str) -> bool:
+    rule = request.url_rule.rule if request.url_rule else ""
+    return (request.method, rule) not in CONSENT_FREE and consent_missing(uid)
+
+
+def _consent_refused(uid: str):
+    """403 with the line to show: Siri, the share sheet and an app from before the consent
+    screen have no screen of their own for it, and show any refusal's `message`."""
+    from app.brain import lang
+    asked = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
+    with lang.using(asked or lang.for_user(uid)):
+        return jsonify({"error": "consent_needed", "message": lang.say("consent_needed")}), 403
+
+
 def require_auth(view):
     """401 unless a valid token is present; passes the claims as ``claims=``. A token due
     for renewal gets its successor in the ``RENEWED_HEADER`` of the response."""
@@ -213,6 +271,8 @@ def require_auth(view):
                 note_zone(claims.get("user_id"), request.headers["X-Timezone"])
             from app.brain import lang
             uid = str(claims["user_id"])
+            if _waits_for_consent(uid):
+                return _consent_refused(uid)
             if request.headers.get("X-Lang"):
                 # The app's language setting (the phone's at first); kept only when it changed.
                 lang.note(uid, request.headers["X-Lang"])

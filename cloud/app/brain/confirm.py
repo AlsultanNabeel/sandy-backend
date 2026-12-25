@@ -106,7 +106,7 @@ def live(pending: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 def asked_once(held: Dict[str, Any]) -> bool:
     """A fill's question: said once, and it waits for his yes until its own time is up
-    (`browser_job.HOLD_S`), whatever he says meanwhile that is no answer."""
+    (`browser_ask.HOLD_S`), whatever he says meanwhile that is no answer."""
     steps = held.get("steps") or []
     return bool(steps) and all(s.get("tool") == "page_fill" for s in steps)
 

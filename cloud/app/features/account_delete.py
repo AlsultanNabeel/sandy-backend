@@ -32,8 +32,8 @@ _BY_USER: List[str] = [
     "sandy_traces",
     # Cached voice prompt: holds the user's name and lists verbatim.
     "sandy_prompt_cache",
-    # Chat threads (no `sandy_` prefix).
-    "conversations",
+    # Chat threads and their lines (no `sandy_` prefix).
+    "conversations", "conversation_messages",
     # The blocks (§2.12); the app writes them since /api/entries|items|schedules.
     "sandy_entries",
     "sandy_items",
@@ -96,6 +96,7 @@ USER_ROW_KEPT = frozenset({
     "locale", "timezone", "language", "created_at", "last_seen_at",
     "subscription", "token_gen",
     "notify_links",     # when confirmation links went: a reset does not lift their daily limit
+    "ai_consent",       # his yes to what goes to the AI services: a reset is not a no
 })
 USER_ROW_FORGOTTEN = frozenset({
     "onboarding",       # preferred name, interests, notes, daily-question answers
@@ -194,11 +195,11 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
     # What still runs for him stops first, or it writes again into what was erased: his work in
     # the background, his calls, and his browser's sessions (Steel would keep them a quarter hour).
     from app.api.voice_ws import calls
-    from app.features import browser_job, jobs
+    from app.features import browser_sessions, jobs
     jobs.stop_for(user_id)
     calls.end_for(user_id)
     try:
-        browser_job.stop_for(user_id)
+        browser_sessions.stop_for(user_id)
     except (PyMongoError, RuntimeError, OSError):
         logger.warning("[delete] the browser's sessions were not closed for %s", user_id, exc_info=True)
 

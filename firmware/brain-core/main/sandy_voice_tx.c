@@ -18,8 +18,9 @@ volatile uint32_t s_tx_drop_bytes;   // uplink too far behind
 // Someone talked over her: the uplink task tells the server before the next audio.
 volatile bool s_barge_pending;
 
-// Preroll bytes the uplink must not trim as stale (the question said with the wake word).
-volatile uint32_t s_tx_protected;
+// Preroll bytes still queued, which the uplink must not trim as stale (the question said with
+// the wake word). proc_task adds, the uplink task takes away.
+_Atomic uint32_t s_tx_protected;
 
 #define TX_CHUNK_BYTES         4096
 // Own task, so waiting out a stall costs nothing real-time. As long as the link's own
@@ -55,14 +56,14 @@ volatile bool s_listen_end_pending;
 // Queue mic audio for the uplink; never blocks or touches the socket (a
 // blocking write on a weak link made esp_websocket_client drop the whole call).
 // When full, drop the NEWEST audio so what is queued stays in order.
-void mic_send(const void *pcm, size_t bytes) {
-    if (!s_tx_stream || !s_authed) return;
+bool mic_send(const void *pcm, size_t bytes) {
+    if (!s_tx_stream || !s_authed) return false;
     size_t room = xStreamBufferSpacesAvailable(s_tx_stream);
     if (room < bytes) {
         s_tx_drop_bytes += bytes;
-        return;
+        return false;
     }
-    xStreamBufferSend(s_tx_stream, pcm, bytes, 0);
+    return xStreamBufferSend(s_tx_stream, pcm, bytes, 0) == bytes;
 }
 
 // A socket write can take far past the watchdog's ten seconds on a link that drips: the poll
@@ -137,19 +138,21 @@ void ws_tx_task(void *arg) {
         }
 
         // Catch up to real time: drop the oldest past TX_MAX_LATENCY_BYTES, counted and logged.
-        size_t queued_now = xStreamBufferBytesAvailable(s_tx_stream);
-        while (queued_now > TX_MAX_LATENCY_BYTES + s_tx_protected) {
+        size_t stale = tx_stale(xStreamBufferBytesAvailable(s_tx_stream), s_tx_protected,
+                                TX_MAX_LATENCY_BYTES);
+        while (stale) {
             size_t drop = xStreamBufferReceive(s_tx_stream, chunk,
-                                               TX_CHUNK_BYTES, 0);
+                                               stale < TX_CHUNK_BYTES ? stale : TX_CHUNK_BYTES, 0);
             if (drop == 0) break;
             s_tx_stale_bytes += drop;
-            queued_now -= drop;
+            stale -= drop;
         }
 
         // Zero timeout inside the lock, so teardown never waits on a silent mic.
         size_t n = xStreamBufferReceive(s_tx_stream, chunk, TX_CHUNK_BYTES, 0);
         if (n) {
-            s_tx_protected = s_tx_protected > n ? s_tx_protected - (uint32_t)n : 0;
+            const uint32_t held = s_tx_protected;
+            s_tx_protected -= held < n ? held : (uint32_t)n;
             tx_send_begin();
             const int sent = esp_websocket_client_send_bin(s_client, (const char *)chunk, n,
                                                            pdMS_TO_TICKS(TX_SEND_TIMEOUT_MS));
@@ -167,6 +170,7 @@ void ws_tx_task(void *arg) {
         }
         xSemaphoreGive(s_ws_mutex);
         if (n == 0) {
+            s_tx_protected = 0;   // nothing queued: a count that ran late ends here
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }

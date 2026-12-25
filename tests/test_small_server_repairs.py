@@ -153,3 +153,38 @@ def test_her_places_full_with_others_work_is_not_called_his(brain_db, monkeypatc
             jobs.start("compare", "t", user_id=profile["chat_id"], thread_id="t", source="chat", language="en")
         return busy.value.code
     assert code(A) == "too_many" and code(B) == "busy"
+
+
+def test_a_day_told_from_a_row_is_his_day_not_londons():
+    """What he wrote at one in the morning in Cairo carried the day before, in her memory's
+    lines, in his message to himself and on his photos."""
+    from app.brain import context, tools_photos
+    at = datetime(2026, 12, 24, 23, 0, tzinfo=timezone.utc)
+    assert "2026-12-25" in context._entry_line({"kind": "journal", "at": at, "text": "رحنا عالبحر"})
+    assert future._line({"text": "xyz", "created_at": at}) == "(2026/12/25): xyz"
+    assert tools_photos.photo_row({"_id": "p", "created_at": at.isoformat()})["date"] == "2026-12-25"
+    assert future._line({"text": "xyz"}) == "xyz" and tools_photos.photo_row({"_id": "p"})["date"] == ""
+
+
+def test_times_her_tools_read_are_on_his_clock(brain_db, monkeypatch):  # noqa: F811
+    """A robot that restarted at one at night, a task's result, a talk she listened to, the last
+    word on someone: each came to her as London's hour, and she said it as his."""
+    from app import notify
+    from app.brain import tools_idle, tools_listen, tools_people, tools_robot_events, tools_tasks
+    at, his = datetime(2026, 12, 24, 23, 0, tzinfo=timezone.utc), "2026-12-25 01:00"
+    ctx = NS(user_id="userA")
+    monkeypatch.setattr(tools_robot_events.RE, "recent", lambda **_: [{"at": at.isoformat(), "kind": "boot"}])
+    assert tools_robot_events.robot_events({}, ctx)["events"][0]["at"] == his
+    monkeypatch.setattr(tools_people, "offered", lambda uid: True)
+    monkeypatch.setattr(tools_people, "_one", lambda args: (
+        {"name": "x", "relation": "", "work": "", "notes": [], "last": {"at": at.replace(tzinfo=None)}}, None))
+    assert tools_people.person_recall({}, ctx)["person"]["last_at"] == his
+    monkeypatch.setattr(tools_tasks, "offered", lambda uid: True)
+    monkeypatch.setattr(tools_tasks, "_one", lambda args: {"row": {"id": "t"}})
+    monkeypatch.setattr(notify, "of_task", lambda *a, **k: [{"title": "x", "at": at}])
+    assert tools_tasks.task_list({"id": "t"}, ctx)["results"][0]["at"] == his
+    assert tools_listen._row({"_id": "l", "started_at": at})["started_at"] == his
+    monkeypatch.setattr(tools_idle, "offered", lambda uid: True)
+    monkeypatch.setattr(tools_idle.idle_life, "configure", lambda **_: None)
+    monkeypatch.setattr(tools_idle.idle_life, "settings", lambda uid: {"muted_until": at})
+    assert tools_idle.idle_moves({"action": "mute"}, ctx)["muted_until"] == his

@@ -12,9 +12,13 @@ struct ChatMessage: Identifiable {
     var cut = false
     /// Photos and documents sent with it, or the picture Sandy drew.
     var attachments: [ChatAttachment] = []
+    /// Those of them not on the server yet: the line's next send takes them up first.
+    var picks: [WaitingPick] = []
     /// A line of the user's: the id its send went under, so «أعد المحاولة» sends it again as
     /// the same message (the server answers a turn it already ran from its ledger).
     var clientMsgId: String?
+    /// A reply of Sandy's: the id of the line it answers, as the server keeps it.
+    var replyTo: String?
     /// The id of its send that failed, when it was answered again under another one.
     var failedSend: String?
     /// A line of the user's that found no internet: when. Back within
@@ -34,6 +38,8 @@ struct ChatMessage: Identifiable {
     var undoneLine: String?
     /// With his «reply on the robot» switch on: the robot said it, or why it could not.
     var robotVoice: RobotVoiceHeard?
+    /// Its place in the thread as the server keeps it; nil until a line sent here is read back.
+    var seq: Int?
 }
 
 /// What a reply deleted or changed, for the «تراجع» shown after it (`POST /api/undo`).
@@ -72,6 +78,8 @@ struct OnboardingData {
     var preferredName: String = ""
     var interests: [String] = []
     var name: String = ""
+    /// He has not agreed yet to what goes to the AI services (`ConsentView`).
+    var consentNeeded: Bool = true
 }
 
 struct DialectOption: Identifiable {
@@ -280,8 +288,9 @@ struct SubscriptionStatus {
     let isSubscriber: Bool
 }
 
-/// `updateRequired`: the server no longer serves this version of the app.
-enum APIErrorKind { case connection, unauthorized, server, updateRequired, unknown }
+/// `updateRequired`: the server no longer serves this version of the app. `consentNeeded`: the
+/// account has not agreed to the AI services yet, so nothing was refused for good.
+enum APIErrorKind { case connection, unauthorized, server, updateRequired, consentNeeded, unknown }
 
 struct APIError: LocalizedError {
     let message: String

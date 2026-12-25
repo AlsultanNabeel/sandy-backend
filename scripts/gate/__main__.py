@@ -8,6 +8,8 @@
         --record       keep what was measured as the numbers and budgets (speed.json)
         --base REF     compare with REF (default origin/main) to see what changed
         --area NAME    only the checks of server, app, robot or repo (CI runs one job each)
+        --check NAME   only this check, by its name; --not-check NAME: every other one (CI's two
+                       Mac jobs split the app's checks this way, so a new one is never left out)
         --ci           a blocked check fails too: CI must have every tool
     python3 scripts/gate baseline        lower baseline.json to today's debt (never raises it)
     python3 scripts/gate tools           fetch the pinned SwiftLint into .gate-tools/
@@ -48,7 +50,9 @@ def _run(args) -> int:
         print(f"gate {ctx.level}: {len(ctx.changed)} files changed since {ctx.base}, touching "
               f"{', '.join(sorted(ctx.touched)) or 'nothing'}")
     only = frozenset(args.area) if args.area else None
-    counts = core.run_checks(checks.CHECKS, ctx, only)
+    chosen = [c for c in checks.CHECKS
+              if (not args.check or c.name in args.check) and c.name not in (args.not_check or ())]
+    counts = core.run_checks(chosen, ctx, only)
     if counts[core.FAILED] or (ctx.ci and counts[core.BLOCKED]):
         return 1
     return 0
@@ -109,6 +113,9 @@ def main(argv: list[str]) -> int:
         p.add_argument("--all", action="store_true")
         p.add_argument("--area", action="append", choices=core.AREAS)
         p.add_argument("--ci", action="store_true")
+        names = [c.name for c in checks.CHECKS]
+        p.add_argument("--check", action="append", choices=names, metavar="NAME")
+        p.add_argument("--not-check", action="append", choices=names, metavar="NAME")
         if level == "speed":
             p.add_argument("--record", action="store_true")
     b = sub.add_parser("baseline")

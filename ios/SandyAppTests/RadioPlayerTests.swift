@@ -216,4 +216,17 @@ final class RadioPlayerTests: XCTestCase {
         player.interrupted(false, resume: false)
         XCTAssertNil(player.station)
     }
+
+    /// Final audit: stopped while the server was looking for another station, it played that one.
+    func testStoppedWhileTheNextStationIsLookedForItStaysOff() async throws {
+        let rig = make()
+        rig.server.next = RadioCommand(action: "next", rev: 2, station: fairuz)
+        rig.player.apply(RadioCommand(action: "play", rev: 1, station: news))
+        rig.engine.onDead?()   // its only link
+        rig.player.stop()
+        for _ in 0..<50 where rig.server.dead.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(rig.player.station, "a station he stopped came back as another")
+        XCTAssertEqual(rig.engine.played.count, 1)
+    }
 }

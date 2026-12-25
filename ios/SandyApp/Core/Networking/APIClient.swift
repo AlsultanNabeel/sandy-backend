@@ -31,6 +31,9 @@ final class APIClient {
     private let mirrorsShared: Bool
 
     var onUnauthorized: (() -> Void)?
+    /// The account has not agreed to the AI services (a new version of what is sent, or a yes
+    /// this phone only thought it had): the server refuses with 403 `consent_needed`.
+    var onConsentNeeded: (() -> Void)?
     /// The server no longer serves this version of the app (a 426, `update_app`).
     var onUpdateRequired: (() -> Void)?
 
@@ -38,6 +41,8 @@ final class APIClient {
     /// an app too old to serve, on HTTP and on the call's socket alike.
     static let wireHeader = "X-Sandy-App"
     static let updateCode = "update_app"
+    /// The server's code for an account that has not agreed yet, on HTTP and the call's socket.
+    static let consentCode = "consent_needed"
 
     /// مفكوكة من حمولة الـJWT بلا تحقّق — للعرض والربط فقط (مثلاً app_user_id لـRevenueCat).
     var currentUserId: String? {
@@ -223,6 +228,11 @@ final class APIClient {
             if let s = sentToken, tokenLock.withLock({ s == kept && s != beingReplaced }) { onUnauthorized?() }
             throw APIError(message: human ?? L10nErrors.s("sessionEnded"),
                            code: machine, kind: .unauthorized, status: code)
+        }
+        if code == 403 && auth && machine == Self.consentCode {
+            if let s = sentToken, s == token { onConsentNeeded?() }
+            throw APIError(message: human ?? L10nErrors.s("consentNeeded"),
+                           code: machine, kind: .consentNeeded, status: code)
         }
         if code >= 400 {
             // `message` للعرض، `error` رمز آلي للتفريع.

@@ -3,7 +3,9 @@
 ``SANDY_FLAGS`` is a JSON object, one key per switch: ``"all"`` turns it on for everyone,
 a list of account ids for those accounts only.
 
-    {"dev_tools": ["9125cd8fafb74c5e820e2bd8636759cd"], "tasks": ["9125cd8fafb74c5e820e2bd8636759cd"]}
+    {"dev_tools": ["<account id>"], "tasks": ["<account id>", "<another account id>"]}
+
+The ids themselves live only in the server's setting, never in the code or the docs.
 
 A switch that is missing, or a value that cannot be read, is off, except those in `DEFAULT_ON`,
 which are on for every account until SANDY_FLAGS names them (``[]`` turns one off); a setting that is not a

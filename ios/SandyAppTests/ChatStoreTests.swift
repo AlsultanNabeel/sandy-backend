@@ -242,6 +242,45 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertEqual(Array(store.messages.map(\.id).prefix(2)), before, "the rows shown were rebuilt")
     }
 
+    /// A long thread comes a page at a time: the page before goes above, what is new still shows
+    /// at the end, and what was loaded above stays.
+    func testOlderLinesGoAboveAndARefreshKeepsThem() async {
+        func line(_ n: Int) -> String { #"{"seq":\#(n),"role":"user","text":"سطر \#(n)"}"# }
+        var newest = [3, 4]
+        StubNetwork.install { request in
+            let older = request.url?.query?.contains("before=") == true
+            let lines = (older ? [1, 2] : newest).map(line).joined(separator: ",")
+            return (200, Data(#"{"title":"","messages":[\#(lines)]\#(older ? "" : #","next":3"#)}"#.utf8))
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        await store.open(api: api, id: "c7")
+        XCTAssertEqual(store.olderFrom, 3)
+        await store.loadOlderLines(api: api)
+        XCTAssertEqual(StubNetwork.requests.last?.url?.query, "limit=100&before=3")
+        XCTAssertNil(store.olderFrom, "the thread's start: nothing before it")
+        XCTAssertEqual(store.messages.map(\.seq), [1, 2, 3, 4])
+        newest = [4, 5]
+        await store.refresh(api: api)
+        XCTAssertEqual(store.messages.map(\.seq), [1, 2, 3, 4, 5])
+    }
+
+    /// Lines said since the chat was opened have no number: the server's page is found among them
+    /// by its first two lines.
+    func testThePageIsFoundAmongLinesWithNoNumber() {
+        func said(_ words: [String], from seq: Int? = nil) -> [ChatMessage] {
+            words.enumerated().map { place, text in
+                var line = ChatMessage(role: "user", text: text)
+                line.seq = seq.map { $0 + place }
+                return line
+            }
+        }
+        let shown = said(["a", "b", "b", "c", "d"])
+        XCTAssertEqual(ChatStore.olderThan(said(["b", "c", "d"], from: 3), more: true, in: shown), 2)
+        XCTAssertEqual(ChatStore.olderThan(said(["b", "c", "d"], from: 3), more: false, in: shown), 0)
+        XCTAssertEqual(ChatStore.olderThan(said(["x", "y"], from: 9), more: true, in: shown), 0)
+    }
+
     /// 14 Dec: background work's result landed at the bottom, lost among the lines said since. It
     /// is put under the reply that started the job, where its card is, and the card stays.
     func testAJobsResultLandsUnderItsCard() async {
@@ -296,6 +335,22 @@ final class ChatStoreTests: XCTestCase {
         let replies = sent("/messages").filter { field($0, "role") == "sandy" }.map { field($0, "client_msg_id") }
         XCTAssertEqual(Set(replies), Set(sent("/api/agent/stream").map { field($0, "client_msg_id") }),
                        "a reply goes under its send's id, so the server keeps it once")
+    }
+
+    /// Final audit: a photo picked while editing the last line was dropped with nothing said.
+    func testAPhotoPickedWhileEditingGoesWithTheLine() async {
+        StubNetwork.install { request in
+            request.url?.path == "/api/agent/stream" ? (200, Self.reply) : (200, Self.ok)
+        }
+        let api = TestClient.make()
+        let store = ChatStore()
+        func file(_ id: String) -> ChatAttachment { ChatAttachment(id: id, kind: "image", name: id) }
+        _ = await store.send(api: api, text: "شو هاد؟", attachments: [file("a")])
+        _ = await store.editLast(api: api, to: "وهاد؟", adding: [file("b")])
+        XCTAssertEqual(store.messages.first?.attachments.map(\.id), ["a", "b"])
+        _ = await store.editLast(api: api, to: "وهدول؟", adding: ["c", "d", "e"].map(file))
+        XCTAssertEqual(store.messages.first?.attachments.map(\.id), ["a", "c", "d", "e"])
+        await settle { sent("/messages").count >= 6 && listReloads >= 3 }
     }
 
     /// A line from the history is named too: its id comes with it.

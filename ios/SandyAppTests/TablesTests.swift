@@ -199,4 +199,53 @@ final class TablesTests: XCTestCase {
         XCTAssertEqual(TablesStore.sorted(rows, by: day, down: true).map(\.id), ["c", "a", "b"])
         XCTAssertEqual(TablesStore.sorted(rows, by: note, down: false).map(\.id), ["b", "a", "c"])
     }
+
+    private func signedIn() -> APIClient {
+        let api = TestClient.make()
+        api.token = SessionTests.token("tables-\(UUID().uuidString.prefix(8))")
+        return api
+    }
+
+    /// Final audit: a refused change put the whole list back as it was before it, so a row
+    /// added meanwhile went from the screen.
+    func testARefusedChangePutsBackOnlyItsRow() async {
+        defer { Outbox.shared.discard() }
+        let api = signedIn()
+        let store = TablesStore()
+        StubNetwork.install { request in
+            request.httpMethod == "PATCH" ? (400, Data(#"{"error":"bad","message":"لأ"}"#.utf8))
+                : (200, Data(#"{"rows":[{"id":"r1","text":"رز","values":{"f1":"رز"}}],"count":1}"#.utf8))
+        }
+        await store.open("t1", api: api)
+        StubNetwork.delay("PATCH", by: 0.3)
+        let row = store.rows[0]
+        let refused = Task { await store.save(table: "t1", row: row, values: ["f1": .string("برغل")], api: api) }
+        try? await Task.sleep(for: .milliseconds(100))
+        await store.save(table: "t1", row: nil, values: ["f1": .string("سكر")], api: api)
+        await refused.value
+        XCTAssertEqual(store.rows.map { $0.values["f1"] }, [.string("رز"), .string("سكر")])
+        XCTAssertEqual(store.notice, "لأ")
+    }
+
+    /// Final audit: a row added while the table was being read was wiped by the older answer.
+    func testARowAddedWhileTheTableIsReadStays() async {
+        defer { Outbox.shared.discard() }
+        let api = signedIn()
+        let store = TablesStore()
+        var made = false
+        StubNetwork.install { request in
+            if request.httpMethod == "POST" { made = true; return (200, Data("{}".utf8)) }
+            let more = made ? #",{"id":"r2","text":"سكر","values":{}}"# : ""
+            return (200, Data(#"{"rows":[{"id":"r1","text":"رز","values":{}}\#(more)],"count":1,"next":"n"}"#.utf8))
+        }
+        await store.open("t1", api: api)
+        StubNetwork.delay("GET", by: 0.4)
+        StubURLProtocol.pauses = [:]
+        let reading = Task { await store.open("t1", api: api) }
+        try? await Task.sleep(for: .milliseconds(100))
+        await store.save(table: "t1", row: nil, values: [:], api: api)
+        await reading.value
+        XCTAssertEqual(store.rows.count, 2, "the older answer wiped the row just added")
+        XCTAssertTrue(store.hasMore)
+    }
 }

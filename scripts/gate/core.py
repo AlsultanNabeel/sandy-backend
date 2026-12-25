@@ -186,7 +186,9 @@ def run_tool(ctx: Context, cmd: list[str], *, cwd: Path | None = None, timeout: 
         out = subprocess.run(cmd, cwd=cwd or ctx.root, capture_output=True, text=True,
                              timeout=timeout, env=full_env)
     except subprocess.TimeoutExpired as exc:
-        text = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        # Bytes here, whatever `text` says.
+        text = "".join(o.decode(errors="replace") if isinstance(o, bytes) else o or ""
+                       for o in (exc.stdout, exc.stderr))
         return 124, text + f"\n(stopped after {timeout} s)"
     except OSError as exc:
         return 127, str(exc)

@@ -2,6 +2,7 @@
 she asked: the id used to be written into the profile's field path as it came."""
 import mongomock
 import pytest
+from accounts import agreed
 
 
 @pytest.fixture()
@@ -10,7 +11,7 @@ def c(monkeypatch):
 
     monkeypatch.setenv("JWT_SECRET", "x" * 32)
     db = mongomock.MongoClient().db
-    db["sandy_users"].insert_one({"_id": "u1", "onboarding": {}})
+    db["sandy_users"].insert_one(agreed(_id="u1", onboarding={}))
     return create_app(mongo_db=db).test_client(), db
 
 

@@ -12,6 +12,7 @@ from app import notify
 from app.blocks import tasks
 from app.notify import mail
 from app.utils.user_profiles import active_user_profile_context
+from accounts import agreed
 
 SPEC = {"instructions": "check the gold price", "notify_when": "it moves 1%",
         "probe": {"tool": "web_search", "args": {"query": "gold price"}},
@@ -132,7 +133,7 @@ def test_pause_resume_and_remove(c):
 
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_an_unknown_task_is_404_with_a_message_in_his_language(c, brain_db, language):  # noqa: F811
-    brain_db["sandy_users"].update_one({"_id": "userA"}, {"$set": {"language": language}},
+    brain_db["sandy_users"].update_one({"_id": "userA"}, {"$set": agreed(language=language)},
                                        upsert=True)
     r = c.post("/api/scheduled-tasks/nope/pause", headers=_h())
     body = r.get_json()

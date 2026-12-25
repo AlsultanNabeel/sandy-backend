@@ -12,7 +12,7 @@ enum TablesAccess {
 @MainActor
 final class TablesStore: LoadableStore {
     @Published var tables: [SandyTable] = []
-    @Published var rows: [TableRow] = []
+    @Published var rows: [TableRow] = [] { didSet { noteEdit() } }
     /// The next page did not come: the end of the list offers it again.
     @Published private(set) var moreFailed = false
     @Published private var next: String?
@@ -39,7 +39,7 @@ final class TablesStore: LoadableStore {
         if openID != id {
             // Another table's rows never stand under this one's columns.
             openID = id
-            rows = []
+            applyLoad { rows = [] }
             next = nil
         }
         moreFailed = false
@@ -47,12 +47,21 @@ final class TablesStore: LoadableStore {
         defer { endLoad(gen) }
         clearNotice()
         do {
-            await Outbox.shared.drain(api)
-            let page = try await api.tableRows(id: id)
-            guard isCurrentLoad(gen), openID == id else { return }
+            var page: TableRowsPage
+            var edits: Int
+            repeat {
+                await Outbox.shared.drain(api)
+                // Unsent changes wait: the rows on the phone are the newer copy.
+                guard Outbox.shared.isEmpty || rows.isEmpty else { offline = true; return }
+                edits = localEdits
+                page = try await api.tableRows(id: id)
+                guard isCurrentLoad(gen), openID == id else { return }
+                // Changed on the phone while it was on its way: read again, with the change in it.
+            } while edits != localEdits
             // A row deleted with «تراجع» still offered stays out until its delete is sent.
-            rows = page.rows.filter { !UndoCenter.shared.hidden.contains($0.id) }
+            applyLoad { rows = page.rows.filter { !UndoCenter.shared.hidden.contains($0.id) } }
             next = page.next
+            markLoaded()
         } catch {
             failLoad(error, generation: gen) { notify("tables.loadFailed") }
         }
@@ -70,7 +79,9 @@ final class TablesStore: LoadableStore {
             // Opened again, or another table, meanwhile: this page is of the list before.
             guard openID == id, next == cursor else { return }
             let have = Set(rows.map(\.id))
-            rows += page.rows.filter { !have.contains($0.id) && !UndoCenter.shared.hidden.contains($0.id) }
+            applyLoad {
+                rows += page.rows.filter { !have.contains($0.id) && !UndoCenter.shared.hidden.contains($0.id) }
+            }
             next = page.next
         } catch {
             if openID == id, next == cursor, !error.isCancellation { moreFailed = true }
@@ -132,30 +143,34 @@ final class TablesStore: LoadableStore {
                        call: { try await api.dropTable(id: table.id) })
     }
 
-    /// A new row or a change to one: on the screen now, sent through the Outbox.
+    /// A new row or a change to one: on the screen now, sent through the Outbox. Refused, only
+    /// what it changed goes back: other rows may have changed since.
     func save(table: String, row: TableRow?, values: [String: JSONValue], api: APIClient) async {
         clearNotice()
-        let before = rows
         let key = self.table(table)?.keyField ?? ""
         let text = values[key].map(Self.plain) ?? row?.text ?? ""
-        if let row, let i = rows.firstIndex(where: { $0.id == row.id }) {
+        let id = row?.id ?? ClientID.make()
+        let old = rows.first { $0.id == id }
+        if let i = rows.firstIndex(where: { $0.id == id }) {
             rows[i].values.merge(values) { _, new in new }
             rows[i].text = text
-        } else {
-            rows.append(TableRow(id: ClientID.make(), text: text, values: values))
+        } else if row == nil {
+            rows.append(TableRow(id: id, text: text, values: values))
         }
         do {
-            if let row {
-                try await api.setTableRow(table: table, row: row.id, values: values)
-            } else if let made = rows.last {
-                try await api.addTableRow(table: table, id: made.id, values: values)
+            if row != nil {
+                try await api.setTableRow(table: table, row: id, values: values)
+            } else {
+                try await api.addTableRow(table: table, id: id, values: values)
             }
-        } catch let error as APIError {
-            rows = before
-            notice = error.message
         } catch {
-            rows = before
-            notify("tables.saveFailed")
+            if let old, let i = rows.firstIndex(where: { $0.id == id }) {
+                for field in values.keys { rows[i].values[field] = old.values[field] }
+                rows[i].text = old.text
+            } else if row == nil {
+                rows.removeAll { $0.id == id }
+            }
+            if let refused = error as? APIError { notice = refused.message } else { notify("tables.saveFailed") }
         }
     }
 

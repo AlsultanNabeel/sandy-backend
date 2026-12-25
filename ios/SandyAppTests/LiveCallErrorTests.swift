@@ -9,7 +9,7 @@ final class LiveCallErrorTests: XCTestCase {
     func testTheServerEndingTheCallReadsAsASentence() {
         for code in ["call_idle", "call_time_limit", "call_minutes_exceeded", "live_quota", "live_timeout",
                      "live_model_unavailable", "live_error", "server_error", "call_busy", "call_replaced",
-                     "server_busy", "listen_idle", "update_app"] {
+                     "server_busy", "listen_idle", "update_app", "consent_needed"] {
             let line = GeminiLiveManager.errorLine(code)
             XCTAssertNotEqual(line, code)
             XCTAssertFalse(line.contains("_"), "\(code) shows as a code: \(line)")
@@ -131,6 +131,18 @@ final class LiveCallErrorTests: XCTestCase {
         live.handleText(#"{"type":"error","msg":"update_app"}"#)
         XCTAssertEqual(asked, 1)
         XCTAssertEqual(live.errorText, L10nUpdate.s("line"))
+        XCTAssertFalse(live.inCall)
+    }
+
+    /// No yes to the AI services yet: the call says so and the app goes to the consent screen.
+    func testNoConsentYetLeadsToTheConsentScreen() {
+        let live = GeminiLiveManager(audio: SilentAudio())
+        var asked = 0
+        live.onConsentNeeded = { asked += 1 }
+        live.begin(baseURL: "https://example.com", token: "t")
+        live.handleText(#"{"type":"error","msg":"consent_needed"}"#)
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(live.errorText, L10nErrors.s("consentNeeded"))
         XCTAssertFalse(live.inCall)
     }
 }

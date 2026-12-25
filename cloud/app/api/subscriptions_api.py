@@ -30,6 +30,8 @@ _ACTIVE_EVENTS = {
     "RENEWAL",
     "UNCANCELLATION",
     "PRODUCT_CHANGE",
+    # The store moved the end of the period later.
+    "SUBSCRIPTION_EXTENDED",
     # Auto-renew off, but access lasts until the period ends.
     "CANCELLATION",
 }
@@ -69,7 +71,7 @@ def register_subscriptions_api(app):
             logger.error("[revenuecat] REVENUECAT_WEBHOOK_AUTH not set; refusing webhook")
             return jsonify({"error": "webhook_not_configured"}), 503
         provided = request.headers.get("Authorization", "")
-        if not hmac.compare_digest(provided, expected):
+        if not hmac.compare_digest(provided.encode(), expected.encode()):
             logger.warning("[revenuecat] webhook auth failed")
             return jsonify({"error": "unauthorized"}), 401
 

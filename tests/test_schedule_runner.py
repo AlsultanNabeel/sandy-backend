@@ -19,8 +19,16 @@ from app.utils import time as T
 from app.utils.user_profiles import active_user_profile_context
 from app.integrations.robot_link import Sent
 
-# Real time: the brain's turn reads the clock itself.
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
+
+
+@pytest.fixture(autouse=True)
+def _real_time():
+    """Real time: the brain's turn reads the clock itself. Read again for each test: on GitHub the
+    whole run takes a quarter of an hour, and a reminder of «a minute ago» counted from its start
+    was by then too late to be pushed."""
+    global NOW
+    NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 
 @pytest.fixture
@@ -58,9 +66,9 @@ def _tomorrow(t):
                             tzinfo=T.current_zone()).astimezone(timezone.utc)
 
 
-def _tick(profile=A, now=NOW):
+def _tick(profile=A, now=None):
     with active_user_profile_context(profile):
-        return R.run_due(profile["chat_id"], now)
+        return R.run_due(profile["chat_id"], now or NOW)
 
 
 # ── reminders ────────────────────────────────────────────────────────────────
@@ -143,10 +151,10 @@ def test_a_phone_holding_the_whole_repeat_keeps_it_armed(brain_db, push):  # noq
     assert _get(sid)["armed"] == ["tok-userA"]
 
 
-def _claim(sid, now=NOW):
+def _claim(sid, now=None):
     with active_user_profile_context(A):
         coll = R._base.coll(R._base.SCHEDULES)
-        return R._claim(coll, coll.find_one({"_id": sid}), now)
+        return R._claim(coll, coll.find_one({"_id": sid}), now or NOW)
 
 
 def test_the_claim_is_won_once(brain_db):  # noqa: F811
@@ -425,8 +433,8 @@ def test_the_speaker_gate_covers_the_brains_destructive_calls(name, args, sensit
 def test_the_voice_loop_asks_the_gate_with_the_call_args():
     import inspect
 
-    from app.api.voice_ws import session
-    src = inspect.getsource(session)
+    from app.api.voice_ws import tool_rounds
+    src = inspect.getsource(tool_rounds)
     assert "gate_on and _is_sensitive_call(fc.name, dict(fc.args or {}))" in src
 
 
@@ -708,3 +716,60 @@ def test_a_note_she_no_longer_shows_is_left_alone(brain_db, robot, note_board, l
 def test_the_board_reporting_notes_is_kept():
     from app.features import node_store
     assert node_store._clean_caps(["screen_note", "nonsense"]) == ["screen_note"]
+
+
+# ── a new time given while, or after, the old one rings ─────────────────────
+
+def test_a_snooze_while_the_reminder_still_rings_is_kept(brain_db, push, monkeypatch):  # noqa: F811
+    """The push takes seconds and a task minutes: a new time given meanwhile was settled over
+    as «sent», and the snooze never rang."""
+    sid = _add()
+    ring = R._fire
+
+    def snoozed_meanwhile(doc, uid, now):
+        got = ring(doc, uid, now)
+        schedules.snooze(schedules.get(sid), NOW + timedelta(minutes=10))
+        return got
+
+    monkeypatch.setattr(R, "_fire", snoozed_meanwhile)
+    _tick()
+    row = _get(sid)
+    assert row["status"] == "pending" and W.aware_utc(row["fire_at"]) == NOW + timedelta(minutes=10)
+    monkeypatch.setattr(R, "_fire", ring)
+    assert _tick(now=NOW + timedelta(minutes=10)) == {"fired": 1, "failed": 0}
+
+
+def test_a_repeat_set_while_the_reminder_rings_is_kept(brain_db, push, monkeypatch):  # noqa: F811
+    sid = _add()
+    ring = R._fire
+
+    def repeated_meanwhile(doc, uid, now):
+        got = ring(doc, uid, now)
+        schedules.update(sid, recurrence="FREQ=DAILY")
+        return got
+
+    monkeypatch.setattr(R, "_fire", repeated_meanwhile)
+    _tick()
+    row = _get(sid)
+    assert row["status"] == "pending" and W.aware_utc(row["fire_at"]) > NOW
+
+
+@pytest.mark.parametrize("payload", [None, {"important": True}])
+def test_a_snooze_after_a_push_tried_twice_rings_on_the_robot_too(brain_db, push, monkeypatch,  # noqa: F811
+                                                                  payload):
+    """The count of the old ring's tries stayed on the row, and the robot took the snooze for one
+    more try of a ring it had made."""
+    rang = []
+    monkeypatch.setattr(R, "_ring_robot", lambda *a, **k: rang.append(a))
+    sid = _add(minutes_ago=0, payload=payload)
+    push["state"].update(ok=False, status="http_503")
+    _tick()
+    push["state"].update(ok=True, status="ok")
+    _tick(now=NOW + timedelta(minutes=1))
+    assert len(rang) == 1 and _get(sid)["status"] == "sent"
+    later = NOW + timedelta(minutes=10)
+    with active_user_profile_context(A):
+        row = schedules.get(sid)
+        schedules.update(sid, fire_at=later, status="pending", payload=row["payload"] if payload else None)
+    _tick(now=later)
+    assert len(rang) == 2

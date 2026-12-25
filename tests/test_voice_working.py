@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cloud"))
 
-from app.api.voice_ws import session  # noqa: E402
+from app.api.voice_ws import tool_rounds  # noqa: E402
 
 
 def test_working_repeats_until_the_tools_return():
@@ -26,7 +26,7 @@ def test_working_repeats_until_the_tools_return():
             if len(sent) >= 4:
                 repeated.set()
 
-        keep = asyncio.ensure_future(session._keep_saying_working(send_msg, every=0.01))
+        keep = asyncio.ensure_future(tool_rounds._keep_saying_working(send_msg, every=0.01))
         await asyncio.wait_for(repeated.wait(), 10)    # the limit only ends a broken run
         keep.cancel()
         count = len(sent)
@@ -42,12 +42,12 @@ def test_working_repeats_until_the_tools_return():
 
 def test_the_interval_is_well_inside_the_robots_idle_limit():
     # VOICE_SESSION_IDLE_MS on the board is 15 s; working keeps well inside it.
-    assert session._WORKING_EVERY_S <= 4.0
+    assert tool_rounds._WORKING_EVERY_S <= 4.0
 
 
 def test_working_goes_to_every_channel_not_only_the_app():
-    src = Path(session.__file__).read_text(encoding="utf-8")
-    start = src.index("if response.tool_call:")
+    src = Path(tool_rounds.__file__).read_text(encoding="utf-8")
+    start = src.index("async def tool_round(")
     block = src[start:src.index("send_tool_response", start)]
     assert "send_msg(frame)" in block and "working_frame(" in block
     assert "_APP_CHANNEL" not in block

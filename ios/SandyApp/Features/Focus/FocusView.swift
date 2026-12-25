@@ -331,7 +331,7 @@ private struct TimerSection: View {
                 scene: startScene, end_scene: endScene, label: label))
             await refresh()
         } catch {
-            notice = lang.s(error.localizedDescription == "already_active"
+            notice = lang.s((error as? APIError)?.code == "already_active"
                             ? "focus.timer.alreadyActive" : "focus.timer.startError")
         }
         busy = false

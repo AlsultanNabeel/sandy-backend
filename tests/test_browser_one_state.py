@@ -10,7 +10,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 from test_browser_fill import _fill, _level, world  # noqa: F401
 
 from app.brain import browser_gate as G
-from app.features import browser_job
+from app.features import browser_ask, browser_job, browser_store
 from app.integrations import steel_client
 from app.utils.user_profiles import active_user_profile_context
 
@@ -65,18 +65,18 @@ def test_the_second_page_of_an_order_asks_again():
 @pytest.fixture
 def row(brain_db):  # noqa: F811
     with active_user_profile_context(A):
-        browser_job._coll().insert_one({"_id": "j1", "status": browser_job.RUNNING, "site": "forms.example.com",
+        browser_store._coll().insert_one({"_id": "j1", "status": browser_store.RUNNING, "site": "forms.example.com",
                                         "shot": "x" * 1000})
-        yield brain_db[browser_job.COLLECTION]
+        yield brain_db[browser_store.COLLECTION]
 
 
 @pytest.mark.parametrize("level", ["submit", "fill"])
-@pytest.mark.parametrize("pressed", [browser_job.STOPPED, browser_job.HANDED])
+@pytest.mark.parametrize("pressed", [browser_store.STOPPED, browser_store.HANDED])
 def test_what_he_pressed_as_her_question_came_stands(row, level, pressed):
     _level(level)
     row.update_one({"_id": "j1"}, {"$set": {"status": pressed, "his": True}})
     gate = G.Gate("forms.example.com")
-    out = asyncio.run(browser_job._hold({"_id": "j1", "site": "forms.example.com"}, gate, None, "s1",
+    out = asyncio.run(browser_ask._hold({"_id": "j1", "site": "forms.example.com"}, gate, None, "s1",
                                         {"filled": [], "session": "s1"}, asyncio.Event(), "userA"))
     assert out["status"] == pressed
     now = row.find_one({"_id": "j1"})
@@ -86,20 +86,21 @@ def test_what_he_pressed_as_her_question_came_stands(row, level, pressed):
 def test_the_loops_never_read_its_picture(row, monkeypatch):
     def whole(job_id):
         raise AssertionError("the whole row was read")
-    monkeypatch.setattr(browser_job, "get", whole)
-    row.update_one({"_id": "j1"}, {"$set": {"status": browser_job.STOPPED}})
+    for reads in (browser_store, browser_job, browser_ask):
+        monkeypatch.setattr(reads, "get", whole)
+    row.update_one({"_id": "j1"}, {"$set": {"status": browser_store.STOPPED}})
 
     async def loops():
         stopped = asyncio.Event()
         await browser_job._watching("j1", "userA", stopped)
-        return stopped.is_set(), await browser_job._answered("j1", "userA")
-    assert asyncio.run(loops()) == (True, browser_job.STOPPED)
+        return stopped.is_set(), await browser_ask._answered("j1", "userA")
+    assert asyncio.run(loops()) == (True, browser_store.STOPPED)
 
 
 def test_a_session_that_could_not_be_written_down_is_closed(world, brain_db, monkeypatch):  # noqa: F811
     from pymongo.errors import PyMongoError
     _level("submit")
-    real = type(browser_job_coll := brain_db[browser_job.COLLECTION]).update_one
+    real = type(browser_job_coll := brain_db[browser_store.COLLECTION]).update_one
 
     def broken(self, query, change, *a, **kw):
         if "steel_id" in (change.get("$set") or {}):

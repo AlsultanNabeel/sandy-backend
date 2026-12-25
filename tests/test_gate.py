@@ -701,6 +701,9 @@ def test_what_each_tool_says_is_read():
     log = "Test Case '-[SandyAppUITests testLaunchPerformance]' measured [Duration (AppLaunch), s] " \
           "average: 0.512, relative standard deviation: 3.1%"
     assert speed.launch_numbers(log) == {"start_ms": 512.0}
+    scrolled = "x\nSCROLL chat still_ms=2.1 first_ms=9.1 first_p95_ms=35.72 again_ms=8.3 frames=857\ny"
+    assert speed.scroll_numbers(scrolled) == {"chat first_ms": 9.1, "chat first_p95_ms": 35.72}
+    assert speed.scroll_numbers("no screen was measured") is None
     size = {"total_size": 2893759, "layout": [{"name": "DIRAM", "used": 173849},
                                               {"name": "Flash Code", "used": 1414342}]}
     assert speed.firmware_numbers(json.dumps(size)) == {
@@ -775,3 +778,11 @@ def test_a_secret_taken_out_again_on_the_branch_fails_fast(copy: Path):
     assert got.get("repo: no secrets in this branch's commits") == core.FAILED, out
     assert got.get("repo: no secrets in the tree") == core.PASSED, out
     assert code == 1 and "cloud/app/settings.py" in out and _KEY not in out
+
+
+def test_a_check_is_run_or_left_out_by_its_name(copy: Path):
+    one = _gate(copy, "fast", "--base", "main", "--check", "repo: no file grows too big").stdout
+    rest = _gate(copy, "fast", "--base", "main", "--not-check", "repo: no file grows too big").stdout
+    assert "repo: no file grows too big" in one and "repo: no new repeated code" not in one
+    assert "repo: no file grows too big" not in rest and "repo: no new repeated code" in rest
+    assert _gate(copy, "fast", "--check", "no such check").returncode != 0

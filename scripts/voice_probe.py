@@ -99,7 +99,7 @@ async def main() -> int:
     from google.genai import types
 
     from app.api.voice_ws._config import live_model_candidates
-    from app.api.voice_ws.session import _compression
+    from app.api.voice_ws.live_dial import _compression
 
     key = os.getenv("GEMINI_API_KEY", "")
     if not key:
@@ -148,7 +148,7 @@ async def main() -> int:
         print("tools: none (--no-tools)")
     else:
         try:
-            from app.api.voice_ws.session import _build_live_tools
+            from app.api.voice_ws.tools import _build_live_tools
 
             live_tools = _build_live_tools(types)
             print(f"tools: {sum(len(t.function_declarations or []) for t in live_tools)}")

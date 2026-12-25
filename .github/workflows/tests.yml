@@ -21,6 +21,8 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # Main runs everything whatever changed; a branch runs what its change touches since main.
   GATE_ALL: ${{ github.ref == 'refs/heads/main' && '--all' || '' }}
+  # The one check of the app that needs a simulator, by its name in scripts/gate/checks.py.
+  SIMULATOR_CHECK: "app: build and tests (simulator)"
 
 jobs:
   test:
@@ -147,8 +149,48 @@ jobs:
           command: python3 ../../scripts/gate full --all --area robot --ci
 
   # ── iPhone app ──────────────────────────────────────────────────────────────
-  # macOS runners cost nothing for a public repository.
-  ios:
+  # macOS runners cost nothing for a public repository. Two Macs side by side, since the simulator
+  # and the compiler's own checks wait for nothing of each other; `ios` is the answer of both, the
+  # one name main's protection asks for.
+  ios-app:
+    runs-on: macos-15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0
+
+      - name: What the change touches
+        id: touched
+        run: echo "app=$(python3 scripts/gate touched app $GATE_ALL)" >> "$GITHUB_OUTPUT"
+
+      - name: The gate (the app on a simulator)
+        if: steps.touched.outputs.app == 'true'
+        env:
+          SANDY_SIM: iPhone 16 Pro
+        run: python3 scripts/gate full --area app --check "$SIMULATOR_CHECK" --ci $GATE_ALL
+
+      - name: Where the time went
+        if: always() && steps.touched.outputs.app == 'true'
+        run: |
+          log=ios/test-results/latest/log.txt
+          [ -f "$log" ] || exit 0
+          xcodebuild -version
+          xcrun simctl list devices | grep Booted || true
+          grep -E "^Test Suite '(All tests|Selected tests|SandyAppTests.xctest)'" "$log" || true
+          echo "the slowest tests, in seconds:"
+          sed -nE "s/^Test Case '-\[([^]]+)\]' (passed|failed) \(([0-9.]+) seconds\).*/\3 \1/p" "$log" | sort -rn | sed -n 1,25p
+
+      - name: Keep the app's test results when they fail
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: ios-test-results
+          path: ios/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  ios-code:
     runs-on: macos-15
     steps:
       - name: Checkout code
@@ -164,17 +206,21 @@ jobs:
         if: steps.touched.outputs.app == 'true'
         run: python3 scripts/gate tools
 
-      - name: The gate (the app)
+      - name: The gate (every other check of the app)
         if: steps.touched.outputs.app == 'true'
-        env:
-          SANDY_SIM: iPhone 16 Pro
-        run: python3 scripts/gate full --area app --ci $GATE_ALL
+        run: python3 scripts/gate full --area app --not-check "$SIMULATOR_CHECK" --ci $GATE_ALL
 
-      - name: Keep the app's test results when they fail
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        with:
-          name: ios-test-results
-          path: ios/test-results
-          retention-days: 7
-          if-no-files-found: ignore
+  ios:
+    needs: [ios-app, ios-code]
+    # Always: a job that is skipped counts as passed for the protection, and this one must fail
+    # when either Mac failed or was cancelled.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both Macs passed
+        env:
+          APP: ${{ needs.ios-app.result }}
+          CODE: ${{ needs.ios-code.result }}
+        run: |
+          echo "the app on a simulator: $APP, its other checks: $CODE"
+          [ "$APP" = success ] && [ "$CODE" = success ]
