@@ -192,6 +192,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/robot-voice": ({"GET", "POST"}, APP),
     # robot
     "/api/robot/events": ({"GET"}, APP),
+    "/api/robot/news/seen": ({"POST"}, APP),
     # rules
     "/api/rules": ({"GET", "POST"}, APP),
     "/api/rules/<rule_id>": ({"DELETE", "PATCH"}, APP),

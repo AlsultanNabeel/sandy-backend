@@ -7,6 +7,7 @@
   PATCH/DELETE /api/nodes/<node_id> · POST /api/nodes/<node_id>/wifi {ssid,password}
   POST /api/nodes/<node_id>/ir/learn · GET /api/nodes/<node_id>/ir/last
   POST /api/nodes/<node_id>/ota {force?}  his robot checks for a firmware update now
+  POST /api/robot/news/seen {version}  he read what is new after his robot's update
   GET /api/diagnose
 """
 
@@ -202,6 +203,17 @@ def register_devices_api(app):
         with active_user_profile_context(build_user_profile(claims)):
             events = robot_events.recent(days=days, kind=request.args.get("kind") or "")
         return jsonify({"events": events, "keep_days": robot_events.KEEP_DAYS}), 200
+
+    @app.route("/api/robot/news/seen", methods=["POST"])
+    @require_tenant
+    def api_robot_news_seen(claims):
+        """He read what is new on his robot, `{version}` (`features/robot_news`): its card goes."""
+        from app.features import robot_news
+
+        body = request.get_json(silent=True) or {}
+        if not robot_news.seen(str(body.get("version") or "")):
+            return _bad("not_found", code=404)
+        return jsonify({"ok": True}), 200
 
     @app.route("/api/diagnose", methods=["GET"])
     @require_tenant

@@ -10,6 +10,10 @@ that one check (0.13.12, `sandy_ota.c::ota_check_once`); an older board reads it
 check. It has its own minute, so a check that found the signal too weak can be followed at
 once by «update now».
 
+An update he asks for goes in now, whatever the hour: `let_through` marks the robot before the
+ask leaves, for `LET_THROUGH_S`, and `ota_night`, which otherwise holds updates for the night,
+offers it one meanwhile.
+
 Three guarantees:
 
 - Only the caller's own robot is asked. `node_store.get_node` reads the caller's tenant
@@ -46,6 +50,9 @@ ADDRESS = "{node_id}/ota"
 FORCE = "force"
 # One ask of each kind per robot in this many seconds.
 ASK_EVERY_S = 60
+# An update he asked for is offered at any hour for this long: its download may fail on a weak
+# signal, and the board tries again by itself in minutes, doubling.
+LET_THROUGH_S = 3600
 
 # Without Mongo (a test, a broken connection) the minute is kept per process, which is
 # weaker across dynos but never lets a held-down button through in one.
@@ -78,16 +85,16 @@ def _slot(node_id: str, force: bool) -> str:
     return f"{node_id}:force" if force else node_id
 
 
-def _take_slot(node_id: str) -> bool:
-    """The robot's minute, taken atomically: True when this press may ask."""
+def take_slot(node_id: str, every_s: int = ASK_EVERY_S) -> bool:
+    """The robot's minute (or ``every_s``), taken atomically: True when this ask may go."""
     coll = _coll()
     if coll is not None:
         now = _now()
-        fields = {"at": now, "expire_at": now + timedelta(seconds=ASK_EVERY_S)}
+        fields = {"at": now, "expire_at": now + timedelta(seconds=every_s)}
         try:
             # A minute that has run out is taken over; a fresh one is not matched.
             hit = coll.update_one(
-                {"_id": node_id, "at": {"$lte": now - timedelta(seconds=ASK_EVERY_S)}},
+                {"_id": node_id, "at": {"$lte": now - timedelta(seconds=every_s)}},
                 {"$set": fields})
             if hit.modified_count:
                 return True
@@ -100,7 +107,7 @@ def _take_slot(node_id: str) -> bool:
     with _memory_lock:
         last = _memory.get(node_id)
         now_s = time.monotonic()
-        if last is not None and now_s - last < ASK_EVERY_S:
+        if last is not None and now_s - last < every_s:
             return False
         _memory[node_id] = now_s
         return True
@@ -119,6 +126,39 @@ def _give_back(node_id: str) -> None:
         logger.warning("[ota] the minute for %s was not given back: %s", node_id, exc)
 
 
+def _let_slot(node_id: str) -> str:
+    return f"{node_id}:let"
+
+
+def let_through(node_id: str) -> None:
+    """Its update may go in now, not only at night (`ota_night.may_offer`). Before the ask
+    leaves: the board fetches the manifest the moment it takes it."""
+    slot = _let_slot(node_id)
+    with _memory_lock:
+        _memory[slot] = time.monotonic()
+    coll = _coll()
+    if coll is None:
+        return
+    now = _now()
+    try:
+        coll.update_one({"_id": slot}, {"$set": {
+            "at": now, "expire_at": now + timedelta(seconds=LET_THROUGH_S)}}, upsert=True)
+    except PyMongoError as exc:   # this process still remembers it
+        logger.warning("[ota] the let-through for %s is kept in memory: %s", node_id, exc)
+
+
+def let_through_now(node_id: str) -> bool:
+    slot = _let_slot(node_id)
+    with _memory_lock:
+        last = _memory.get(slot)
+    if last is not None and time.monotonic() - last < LET_THROUGH_S:
+        return True
+    coll = _coll()
+    # Its own time and not only the TTL's, which Mongo runs once a minute.
+    return coll is not None and coll.find_one(
+        {"_id": slot, "expire_at": {"$gt": _now()}}, {"_id": 1}) is not None
+
+
 def _ask(node_id: str, force: bool) -> Dict[str, Any]:
     # Imported here: the device stack pulls in the robot's link (C9).
     from app.features.node_store import get_node
@@ -133,12 +173,14 @@ def _ask(node_id: str, force: bool) -> Dict[str, Any]:
         return {"ok": False, "error": "offline",
                 "firmware_version": str(node.get("firmware_version") or "")}
     slot = _slot(node_id, force)
-    if not _take_slot(slot):
+    if not take_slot(slot):
         return {"ok": False, "error": "already_asked"}
     payload = FORCE if force else ""
+    let_through(node_id)
     asked = get_robot_link().send_service(ADDRESS.format(node_id=node_id), payload)
     if not asked:
         _give_back(slot)
+        _give_back(_let_slot(node_id))
         return {"ok": False, "error": "offline" if asked.why == "offline" else "not_sent"}
     logger.info("[ota] asked %s to %s", node_id,
                 "update now" if force else "check for an update")

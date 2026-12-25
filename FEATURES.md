@@ -389,6 +389,10 @@ The robot's screen is her face, with 25 moods.
 - **Updates by talking** (`robot_update`): «شو نسخة الروبوت؟», «في تحديث؟», «حدّثي الروبوت».
   She tells the version it runs and whether a newer one waits, and asks the robot to update,
   the same as the app's «Check for updates» and «Update now». It restarts after installing.
+- **Updates at night**: left alone, the robot updates itself between 3 and 6 in the morning on your
+  clock, never during a call, Focus or the radio, and not when a reminder is about to ring. An
+  update you ask for goes in at once. In the morning a «شو الجديد» card on Today says what changed,
+  in your language, until you open it; «شو الجديد فيك؟» tells the same.
 - **Her moves between tasks** (`idle_life`): with nothing running she moves nearly all the time
   by herself: a beat every minute and her own moves a few seconds apart in between (24 of her
   own, more unlocking over her first two weeks), half of them her bored ones. She peeks at the
@@ -582,7 +586,7 @@ voiceprints) are sealed with a key. «Reset my data» and account deletion erase
 
 Every newer feature ships behind a switch in the `SANDY_FLAGS` setting on the server: a JSON
 object, one key per switch, `"all"` for everyone or a list of account ids. A switch that's
-missing is off (`idle_life` alone is on). With it off, the feature's tools, rules and screens aren't there at all.
+missing is off (`idle_life` and `night_update` are on). With it off, the feature's tools, rules and screens aren't there at all.
 
 | Switch | Turns on |
 |---|---|
@@ -603,6 +607,7 @@ missing is off (`idle_life` alone is on). With it off, the feature's tools, rule
 | `face_events` | the face reacting to what happens |
 | `ota_button` | «Check for updates» and «Update now» for the robot, in the app and by talking |
 | `idle_life` | her moves between tasks, and their page in the app (on unless set) |
+| `night_update` | the robot updating itself at night only (on unless set) |
 | `scenes` | scenes |
 | `live_status` | the "what she's doing" line while she works |
 | `chat_parts` | comparison cards and the other pieces under a chat reply |

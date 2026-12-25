@@ -1584,6 +1584,8 @@ PHRASES.update({
     "hub_fill_needs": {"ar": "نموذج على {site} ناقصه معلومات", "en": "A form on {site} needs a few details"},
     "hub_fill_handed": {"ar": "نموذج على {site} بين إيديك", "en": "A form on {site} is in your hands"},
     "hub_question": {"ar": "سؤال ناطر جوابك", "en": "A question waiting for your answer"},
+    "hub_robot_news": {"ar": "شو الجديد: روبوتك صار على نسخة {version}",
+                       "en": "What's new: your robot is on version {version}"},
     "hub_suggestion": {"ar": "اقتراح", "en": "A suggestion"},
     # His answer from the hub, kept in the conversation as his line.
     "hub_said_yes": {"ar": "اه", "en": "Yes"},

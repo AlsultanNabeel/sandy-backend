@@ -249,6 +249,7 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/nodes/pair": a("pairing types the code the robot shows, before the robot is his"),
     "POST /api/nodes/pair/confirm": a("pairing types the code the robot shows, before the robot is his"),
     "GET /api/robot/events": t("robot_events"),
+    "POST /api/robot/news/seen": a("the Done on the card of what is new; her status tells the same"),
     "GET /api/life/scenes": t("scene_apply"),
     "POST /api/life/scenes": t("scene_save"),
     "POST /api/life/scenes/actions": t("scene_save"),
