@@ -131,7 +131,7 @@ def test_what_only_it_reads_never_reaches_chat_completions(monkeypatch):
 def test_the_switch_picks_the_path_by_account(brain_db, monkeypatch, user, path):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", '{"responses_api": ["userA"]}')
     # The light step before it (`brain/router.py`) is tested on its own.
-    monkeypatch.setattr("app.brain.router._light", lambda uid: None)
+    monkeypatch.setattr("app.brain.router._light", lambda uid, message="": None)
     asked = []
     monkeypatch.setattr(responses, "complete",
                         lambda m, t, on_text=None: asked.append("responses") or model.Reply(text="ok"))
