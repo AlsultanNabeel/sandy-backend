@@ -30,6 +30,19 @@ def test_the_chats_own_model_unless_the_settings_name_one(monkeypatch, asked):
     assert [k["model_hint"] for k in asked] == [None, "gpt-4.1", None]
 
 
+def test_a_receipt_is_read_by_the_big_model_unless_the_settings_name_another(monkeypatch, asked):
+    monkeypatch.delenv("SANDY_BACKGROUND_MODELS", raising=False)
+    monkeypatch.setattr("app.config.SANDY_RESPONSES_DEPLOYMENT", "big-one")
+    background.call("receipt", [], priority=background.DIRECT)
+    background.call("title", [], priority=background.BACKGROUND)
+    monkeypatch.setenv("SANDY_BACKGROUND_MODELS", '{"receipt": "reader"}')
+    background.call("receipt", [], priority=background.DIRECT)
+    monkeypatch.delenv("SANDY_BACKGROUND_MODELS")
+    monkeypatch.setattr("app.config.SANDY_RESPONSES_DEPLOYMENT", "")
+    background.call("receipt", [], priority=background.DIRECT)
+    assert [k["model_hint"] for k in asked] == ["big-one", None, "reader", None]
+
+
 def test_settings_that_are_not_json_are_the_chats_model(monkeypatch, asked):
     monkeypatch.setenv("SANDY_BACKGROUND_MODELS", "gpt-4.1")
     background.call("task", [], priority=background.SCHEDULED)
