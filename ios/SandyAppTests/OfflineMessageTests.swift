@@ -94,6 +94,20 @@ final class OfflineMessageTests: XCTestCase {
         XCTAssertEqual(reply, "تمام", "his yes sends it")
     }
 
+    func testAWaitingLineHeDeletesIsNeverSent() async throws {
+        let api = signedIn()
+        let store = ChatStore()
+        let line = try await written(offline: store, api)
+
+        store.dropWaiting(api, line)
+        XCTAssertTrue(store.messages.isEmpty)
+        XCTAssertTrue(ChatStore.unsent(api).isEmpty)
+
+        online = true
+        await store.lineIsBack(api: api)
+        XCTAssertTrue(reached.isEmpty, "a deleted line was sent")
+    }
+
     func testItOutlivesClosingTheAppAndGoesOnce() async throws {
         let api = signedIn()
         let first = ChatStore()

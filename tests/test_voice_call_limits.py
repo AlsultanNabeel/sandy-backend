@@ -289,13 +289,16 @@ def test_reading_a_reply_aloud_spends_the_same_minutes(monkeypatch):
         w.setsampwidth(2)
         w.setframerate(24000)
         w.writeframes(b"\x00\x00" * 24000 * 3)           # three seconds
+    said = []
     monkeypatch.setattr(gemini_tts, "synthesize_voice_with_gemini",
-                        lambda text, mood="neutral": buf.getvalue())
+                        lambda text, mood="neutral": said.append(text) or buf.getvalue())
     c = create_app(mongo_db=mongomock.MongoClient().db).test_client()
     h = {"Authorization": f"Bearer {make_token('user', user_id='u1')}"}
 
     before = metering.voice_seconds_left("u1")
-    assert c.post("/api/voice/tts", json={"text": "أهلين"}, headers=h).status_code == 200
+    assert c.post("/api/voice/tts", json={"text": "**أهلين** [هون](https://a.b)"},
+                  headers=h).status_code == 200
+    assert said == ["أهلين هون"]
     assert metering.voice_seconds_left("u1") == pytest.approx(before - 3, abs=0.01)
 
     usage_store.add_voice_seconds("u1", before)

@@ -102,6 +102,18 @@ extension ChatStore {
         Self.forgetUnsent(api, Set(ids.compactMap { $0 }))
     }
 
+    /// He no longer wants a waiting line: it goes from the chat and from what is kept, never sent.
+    func dropWaiting(_ api: APIClient, _ message: ChatMessage) {
+        guard !replying, !stopping, let idx = messages.firstIndex(where: { $0.id == message.id }),
+              messages[idx].offlineSince != nil else { return }
+        let line = messages.remove(at: idx)
+        forgetUnsent(api, line.clientMsgId, line.failedSend)
+        // The line being edited is gone: what he typed goes as a new one.
+        editingLast = false
+        errorMessage = ""
+        if let cid = currentID { saveLines(api, id: cid) }
+    }
+
     /// The conversation just opened: its waiting lines are shown as waiting, the server's copy
     /// not having them (or not their reply).
     func showUnsent(_ api: APIClient, cid: String) {

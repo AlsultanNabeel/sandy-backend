@@ -20,7 +20,7 @@ final class SpeechManagerTests: XCTestCase {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.ambient, mode: .default)
         let speech = SpeechManager(callActive: { false })
-        speech.readReply("رد قديم", localeID: "ar-SA") {
+        speech.readReply("رد قديم", localeID: "ar-SA") { _ in
             try? await Task.sleep(nanoseconds: 200_000_000)
             return nil
         }

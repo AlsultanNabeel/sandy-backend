@@ -241,21 +241,25 @@ enum ChatMarkdown {
 
     /// The reply as plain words, for copy, share and VoiceOver.
     static func plain(_ text: String) -> String {
-        func words(_ s: String) -> String { String(inline(s).characters) }
-        return blocks(text).map { block -> String in
-            switch block {
-            case .paragraph(let s), .quote(let s): return words(s)
-            case .heading(_, let s): return words(s)
-            case .list(let ordered, let items, let start):
-                return items.enumerated()
-                    .map { (ordered ? "\($0.offset + start). " : "• ") + words($0.element) }
-                    .joined(separator: "\n")
-            case .code(_, let body): return body
-            case .table(let header, let rows):
-                return ([header] + rows).map { $0.map(words).joined(separator: " | ") }.joined(separator: "\n")
-            case .rule: return "—"
-            }
-        }.joined(separator: "\n\n")
+        blocks(text).map { plain($0) }.joined(separator: "\n\n")
+    }
+
+    /// The words of one line, its marks read.
+    static func words(_ s: String) -> String { String(inline(s).characters) }
+
+    static func plain(_ block: MarkdownBlock) -> String {
+        switch block {
+        case .paragraph(let s), .quote(let s): return words(s)
+        case .heading(_, let s): return words(s)
+        case .list(let ordered, let items, let start):
+            return items.enumerated()
+                .map { (ordered ? "\($0.offset + start). " : "• ") + words($0.element) }
+                .joined(separator: "\n")
+        case .code(_, let body): return body
+        case .table(let header, let rows):
+            return ([header] + rows).map { $0.map(words).joined(separator: " | ") }.joined(separator: "\n")
+        case .rule: return "—"
+        }
     }
 }
 

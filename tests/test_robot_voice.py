@@ -133,6 +133,7 @@ def test_a_robot_on_its_own_call_is_busy(client, home, monkeypatch):
 
 def test_what_is_read_aloud_has_no_markdown_or_links():
     assert V.speakable("**هلا** [هون](https://x.y/z) شوف `كود` https://a.b") == "هلا هون شوف كود"
+    assert V.speakable("هاي الطريقة:\n```python\nx = 1\n```\nوخلص") == "هاي الطريقة:\n\nوخلص"
 
 
 # ── a long reply, a few sentences at a time ──

@@ -115,6 +115,11 @@ extension ChatView {
                 Label(lang.s("chat.editMessage"), systemImage: "pencil")
             }
         }
+        if !store.replying, !store.stopping, m.offlineSince != nil {
+            Button(role: .destructive) { store.dropWaiting(state.api, m) } label: {
+                Label(lang.s("chat.offline.delete"), systemImage: "trash")
+            }
+        }
     }
 
     /// A message as it reads: Sandy's without its Markdown marks, his as he typed it.
@@ -178,7 +183,8 @@ extension ChatView {
     }
 
     /// Under a line that did not go through: written offline, it waits for the internet and goes
-    /// by itself, and past its window asks; a tap sends it now in every case.
+    /// by itself, and past its window asks; a tap sends it now in every case, and the bin beside it
+    /// drops it unsent.
     private func retryButton(_ m: ChatMessage) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let (words, icon) = m.offlineSince == nil ? ("chat.retry", "arrow.clockwise")
@@ -194,6 +200,18 @@ extension ChatView {
                 }
                 .buttonStyle(.plain)
                 .disabled(store.replying || store.stopping)
+                if m.offlineSince != nil {
+                    Button { store.dropWaiting(state.api, m) } label: {
+                        Image(systemName: "trash")
+                            .font(Theme.Typography.caption)
+                            .foregroundColor(Theme.Colors.secondaryText)
+                            .padding(.horizontal, Theme.Spacing.sm)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.replying || store.stopping)
+                    .accessibilityLabel(lang.s("chat.offline.delete"))
+                }
             }
         }
     }
@@ -209,8 +227,8 @@ extension ChatView {
             let reply = await run()
             // Said by the robot already: the phone does not say it a second time.
             if voiceReplies, onScreen, let reply, !RobotVoice.shared.spokeLast {
-                speech.readReply(reply, localeID: voiceLocaleID) {
-                    try? await state.api.synthesizeVoice(text: reply)
+                speech.readReply(reply, localeID: voiceLocaleID) { piece in
+                    try? await state.api.synthesizeVoice(text: piece)
                 }
             }
         }

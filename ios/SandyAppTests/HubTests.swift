@@ -216,6 +216,13 @@ final class HubTests: XCTestCase {
                           JobCard.text(nil, lang: LanguageManager.shared))
     }
 
+    func testAJobIsStoppedByItsButton() async throws {
+        StubNetwork.install(json: #"{"job": {"id": "j1", "title": "المقارنة", "status": "stopped", "told": true}}"#)
+        let job = try await TestClient.make().stopBackgroundJob(id: "j1")
+        XCTAssertEqual(paths(), ["POST /api/jobs/j1/stop"])
+        XCTAssertTrue(job.settled)
+    }
+
     func testTheStreamCarriesTheLineAndTheJob() async throws {
         StubNetwork.install { _ in
             (200, Data("""
