@@ -122,6 +122,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/bootstrap.py` | `init_runtime()` (Mongo on `app.db`, the stores' indexes), then `bootstrap()`: `validate_config` (fatal → `RuntimeError`: no database, no chat model, or in prod no valid `SANDY_LTM_KEY`, `ltm_crypto.encryption_ready`, since without it sensitive fields are written as plain text; dev and tests run without it; in prod also a `JWT_SECRET` empty or under 32 bytes), Sentry, `ensure_indexes`, and, on the elected worker, the nudge scheduler and the blocks' indexes + the schedule runner. Idempotent. |
 | `app/db.py` | The single Mongo handle. Every store reads through `get_db()`. |
 | `app/errors.py` | Typed error taxonomy: `SandyError`, `ValidationError`, `ConfigError`. |
+| `app/api/intake.py` | What every request meets around its route: a JSON body that is no object (or nested past reading) is no body; a chat line past `MAX_MESSAGE_CHARS` (6000) is 413 `message_too_long` with a sentence, never cut; a failure is JSON, and with the database gone 503 `database_unreachable` with a sentence in the phone's language. |
 | `app/brain/` | The agent: the loop, its tools, short-term memory, held confirmations, persona, the fast path (§2.3 to §2.5). |
 | `app/blocks/` | The data layer: log / lists / schedules + the kinds table (§2.12). |
 | `app/api/` | HTTP routes, the `/voice` WebSocket (§2.9) and the robot's control link `/robot` (`control_ws`, §4.5). |
@@ -2093,7 +2094,8 @@ running per worker (an older app's Siri and share sheet retry without a `client_
 refused 429 `busy` before it is metered. `/api/agent/stream` sends `done` before the writes the
 next turn reads, and both chat routes start a turn by waiting for those writes of the turn
 before it (§2.3, item 6). Mongo gives up on an unreachable
-cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times. One call to it,
+cluster in 5 s, shared by all the waits of a request from when the last server went
+(`mongodb_store._Watch`: the driver ignores `serverSelectionTimeoutMS` beside `timeoutMS`), and the boot ping tries three times. One call to it,
 its wait for a free connection and its retries included, ends in 20 s (`mongodb_store.CALL_MS`,
 the driver's `timeoutMS`), a transaction in 25 s (`_base.TRANSACTION_S`), a boot index in 120 s.
 
@@ -2326,7 +2328,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `fast_path.py` | the model-free device command (C8b) |
 | `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
 | `lang_connections.py` | what is said of his outside services, merged into `lang.PHRASES` |
-| `lang.py`, `lang_hub.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`); how long her replies are |
+| `lang.py`, `lang_*.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`, what is outside her in `lang_world.py`); how long her replies are |
 | `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |

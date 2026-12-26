@@ -1,0 +1,61 @@
+"""What every request meets before and after its route: the JSON body it may read, a chat line's
+length, and what a failure answers when no route answered itself."""
+
+import logging
+
+from flask import Request, jsonify, request
+from pymongo.errors import ConnectionFailure
+
+from app.brain import lang
+from app.errors import SandyError
+
+logger = logging.getLogger(__name__)
+
+# سقف طول الرسالة النصية قبل أي استدعاء نموذج (كلفة/توكنات).
+MAX_MESSAGE_CHARS = 6000
+
+
+class JsonRequest(Request):
+    """A JSON body that is not an object (a list, a number, brackets nested past reading) reads
+    as no body, so every route refuses it as it refuses an empty one."""
+
+    def get_json(self, *args, **kwargs):
+        try:
+            body = super().get_json(*args, **kwargs)
+        except RecursionError:
+            return None
+        return body if isinstance(body, dict) else None
+
+
+def line_refused(message: str):
+    """The answer to a chat line past what she reads, None for one she takes: cut without a
+    word, its end was lost and he never knew."""
+    if len(message) <= MAX_MESSAGE_CHARS:
+        return None
+    return jsonify({"error": "message_too_long",
+                    "message": lang.say("message_too_long", n=MAX_MESSAGE_CHARS)}), 413
+
+
+def install_failures(app) -> None:
+    """The JSON a failure answers, never a web page."""
+
+    # Typed errors (app.errors.SandyError) become {"error": <code>} with their status.
+    @app.errorhandler(SandyError)
+    def _typed(err: SandyError):
+        if err.http_status >= 500:
+            logger.error("[api] %s: %s", err.code, err)
+        return jsonify({"error": err.code}), err.http_status
+
+    @app.errorhandler(ConnectionFailure)
+    def _no_database(err: ConnectionFailure):
+        # Type only: a driver's words name the host. The language is the phone's: his account,
+        # which keeps it, is in the database that did not answer.
+        logger.error("[api] the database did not answer: %s", type(err).__name__)
+        with lang.using(str(request.headers.get("X-Lang") or "").strip().lower()[:2]):
+            return jsonify({"error": "database_unreachable",
+                            "message": lang.say("database_unreachable")}), 503
+
+    @app.errorhandler(500)
+    def _crashed(_err):
+        # Flask has logged it; the app reads JSON, never a web page.
+        return jsonify({"error": "server_error"}), 500

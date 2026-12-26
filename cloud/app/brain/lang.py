@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
-from app.brain import lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self
+from app.brain import lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_world
 from app.brain.lang_account import ACCOUNT
 
 AR, EN = "ar", "en"
@@ -1746,4 +1746,4 @@ PHRASES.update({
     "part_budget_over": {"ar": "تعدّيت ميزانية الشهر: صرفت {spent} من {limit}.",
                          "en": "You're past this month's budget: {spent} of {limit}."},
     "part_yes": {"ar": "اه", "en": "Yes"}, "part_no": {"ar": "لا", "en": "No"}, "part_undo": {"ar": "تراجع", "en": "Undo"},
-    **lang_allowance.PHRASES})
+    **lang_allowance.PHRASES, **lang_world.PHRASES})
