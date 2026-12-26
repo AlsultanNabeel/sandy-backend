@@ -68,12 +68,11 @@ def test_an_item_gets_its_priority_details_and_a_new_list(tenant):
     assert items.get(idea)["list"] == "plans"
 
 
-def test_cancel_a_reminder_reaches_reminders_only_and_a_sealed_message_stays_sealed(tenant):
+def test_a_sealed_message_stays_sealed_and_a_scene_s_own_timer_is_not_his(tenant):
     later = datetime.now(timezone.utc) + timedelta(days=3)
     schedules.add("message_to_future_self", "سر بيني وبينك", later)
     schedules.add("scene", "light → off", later)
-    out = _run("schedule_cancel", match_text="سر بيني وبينك")
-    assert out["ok"] is False
+    assert _run("schedule_cancel", match_text="light → off")["ok"] is False
     rows = _run("recall", query="")["rows"]
     texts = [r["text"] for r in rows]
     assert "سر بيني وبينك" not in texts and "light → off" not in texts

@@ -40,6 +40,7 @@ from app.brain.lang import say
 from app.config import ROUTE_BUDGET_S
 from app.brain.categorize import categorize_later
 from app.brain import when as W
+from app.brain.repeats import recurrence_rule
 from app.features import money, trace_store, users_store
 from app.utils.user_profiles import current_user_id
 
@@ -485,7 +486,7 @@ def register_blocks_api(app):
     def _rule(value: Any) -> Optional[str]:
         if value is None:
             return None
-        rule = W.recurrence_rule(value if isinstance(value, str) else "?")
+        rule = recurrence_rule(value if isinstance(value, str) else "?")
         if rule is None:
             raise _Invalid("invalid_recurrence")
         return rule

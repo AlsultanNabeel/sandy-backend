@@ -118,7 +118,7 @@ def next_occurrence(recurrence: str, first: datetime, after: datetime,
     `schedules.series_anchor`) strictly after ``after``; None when it ended."""
     # Anchored in local time so "every day at 8" survives DST changes.
     start = first.astimezone(zone)
-    rule = rrulestr(recurrence.removeprefix("RRULE:"), dtstart=start)
+    rule = rrulestr(schedules.month_end_rule(recurrence, start).removeprefix("RRULE:"), dtstart=start)
     nxt = rule.after(after.astimezone(zone), inc=False)
     return nxt.astimezone(timezone.utc) if nxt else None
 

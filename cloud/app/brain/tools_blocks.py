@@ -834,5 +834,5 @@ def schedule_cancel(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
     everything = bool(args.get("everything"))
     picked = _held_rows(ctx, getter) or (
-        {"rows": pool} if everything else _named(args, pool, getter))
+        {"rows": pool} if everything else tools_schedules.picked_of(args, pool, getter))
     return _remove(picked, ctx, "held_cancel", "cancelled_rows", cancel, everything)
