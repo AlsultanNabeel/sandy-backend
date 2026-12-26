@@ -229,7 +229,9 @@ struct LogView: View {
     /// The amount; with its currency's name when that is not his own, or its value is not known yet.
     private func money(_ entry: LogEntry) -> String? {
         if let amount = entry.amount {
-            guard let code = entry.currency, !entry.isIn(lifeStats.stats.currency) else { return AppLocale.number(amount) }
+            guard let code = entry.currency, !entry.isIn(lifeStats.stats.currency) else {
+                return AppLocale.number(amount)
+            }
             return CurrencyRow.said(amount, code)
         }
         return entry.paid.map { CurrencyRow.said($0.amount, $0.currency) }

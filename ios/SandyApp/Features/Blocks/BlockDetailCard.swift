@@ -180,25 +180,13 @@ struct BlockDetailCard: View {
                     .keyboardType(.decimalPad)
                     .scaledFont(22, weight: .semibold, design: .rounded)
                     .monospacedDigit()
-                if isNew { currencyMenu }
+                if isNew { CurrencyMenu(picked: $draft.currency) }
             }
             .padding(Theme.Spacing.sm)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Colors.surface))
             if let line = currencyLine { footnote(line, symbol: "banknote") }
             CategoryPicker(selection: $draft.category)
         }
-    }
-
-    private var currencyMenu: some View {
-        let mine = life.stats.currency ?? ""
-        let chosen = draft.currency ?? mine
-        return Picker(lang.s("blocks.currency"), selection: Binding(
-            get: { chosen }, set: { draft.currency = $0.isEmpty ? nil : $0 })) {
-            if chosen.isEmpty { Text(lang.s("blocks.currency")).tag("") }
-            ForEach(CurrencyRow.choices(with: chosen), id: \.self) { Text(CurrencyRow.name($0)).tag($0) }
-        }
-        .labelsHidden()
-        .tint(Theme.Colors.accent)
     }
 
     /// Under the amount: what he paid in another currency, or what the one he picks will do.

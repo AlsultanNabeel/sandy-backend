@@ -87,7 +87,8 @@ final class BlockDetailTests: XCTestCase {
 
     func testAReceiptsExpenseShowsWhatWasBought() throws {
         let json = #"""
-        {"id":"1","kind":"expense","text":"Zahran Market","data":{"amount":293.99,"currency":"EGP","discount":5,"lines_rest":12.5,
+        {"id":"1","kind":"expense","text":"Zahran Market","data":{
+         "amount":293.99,"currency":"EGP","discount":5,"lines_rest":12.5,
          "lines":[{"name":"Tuna","qty":3,"price":59.25},{"name":"Vinegar","qty":1,"price":4.25},{"name":"Bag"},
                   {"name":"Cheese","qty":390,"unit":"g","price":16.36},{"name":"","price":2},{"qty":2}]}}
         """#

@@ -60,3 +60,21 @@ struct CurrencyRow: View {
         .task { await life.load(api: state.api) }
     }
 }
+
+/// What a new expense is paid in; nil is his own currency.
+struct CurrencyMenu: View {
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var life = LifeStatsStore.shared
+    @Binding var picked: String?
+
+    var body: some View {
+        let chosen = picked ?? life.stats.currency ?? ""
+        Picker(lang.s("blocks.currency"), selection: Binding(
+            get: { chosen }, set: { picked = $0.isEmpty ? nil : $0 })) {
+            if chosen.isEmpty { Text(lang.s("blocks.currency")).tag("") }
+            ForEach(CurrencyRow.choices(with: chosen), id: \.self) { Text(CurrencyRow.name($0)).tag($0) }
+        }
+        .labelsHidden()
+        .tint(Theme.Colors.accent)
+    }
+}
