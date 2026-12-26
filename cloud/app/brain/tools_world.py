@@ -300,7 +300,7 @@ def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return _no(lang.say("weather_no_city"))
     data = get_weather(city)
     if not data:
-        return _no(lang.say("weather_failed", city=city))
+        return {**_no(lang.say("weather_failed", city=city)), "passing": True}
     reply = format_weather_for_prompt(data, day)
     return {"ok": True, "reply": reply} if reply else _no(lang.say("weather_too_far"))
 

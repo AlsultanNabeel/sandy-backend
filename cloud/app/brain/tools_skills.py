@@ -452,7 +452,8 @@ def task_skill(spec: Dict[str, Any], user_id: str) -> Optional[Dict[str, Any]]:
     key = str(spec.get("skill_key") or "")
     if not key or not offered(user_id):
         return None
-    row = S.by_key(key)
+    # By its row, so a renamed one is still it; by its name for a task kept before that was.
+    row = S.get(str(spec.get("skill_id") or "")) or S.by_key(key)
     words = S.version(row["_id"]) if row and row.get("status") == S.ACTIVE else None
     if words is None:
         trace_store.note_skill(row["_id"] if row else "", int((row or {}).get("current") or 0),
@@ -466,6 +467,14 @@ def task_skill(spec: Dict[str, Any], user_id: str) -> Optional[Dict[str, Any]]:
             "pitfalls": words.get("pitfalls") or [],
             "steps": [s for i, s in enumerate(words.get("steps") or []) if i not in stop]}
     return {"row": row, "words": kept, "version": words.get("version"), "blocked": stop}
+
+
+def lost(spec: Dict[str, Any], user_id: str) -> bool:
+    """Whether the skill a task works by is gone, a draft or paused: it ran without it."""
+    if not spec.get("skill_key") or not offered(user_id):
+        return False
+    row = S.get(str(spec.get("skill_id") or "")) or S.by_key(str(spec["skill_key"]))
+    return row is None or row.get("status") != S.ACTIVE
 
 
 def method(spec: Dict[str, Any], user_id: str) -> str:

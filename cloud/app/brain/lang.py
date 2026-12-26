@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
-from app.brain import lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self
+from app.brain import lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_tasks
 from app.brain.lang_account import ACCOUNT
 
 AR, EN = "ar", "en"
@@ -172,6 +172,7 @@ def clock(hour: int, minute: int) -> str:
 PHRASES = {
     **ACCOUNT,
     **lang_receipts.PHRASES,
+    **lang_tasks.PHRASES,
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.", "en": "Something went wrong, please try again."},
     "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.", "en": "I already have your answer on that, and I'm on it."},
     "gave_up": {"ar": "ما قدرت أكمّل هالطلب، جرّب تحكيه بطريقة تانية.", "en": "I couldn't finish that. Try saying it another way."},

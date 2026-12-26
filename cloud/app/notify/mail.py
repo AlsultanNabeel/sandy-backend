@@ -510,9 +510,14 @@ def _last_slot(at: str, now: datetime) -> datetime:
 
 def _due(coll, task_id: str, now: datetime) -> bool:
     """Whether this task's held results may go now, the way he said."""
-    way = tasks.how(tasks.get(task_id) or {})
+    row = tasks.get(task_id) or {}
+    way = tasks.how(row)
+    if tasks.quiet(task_id):
+        return False
     if way["mode"] == tasks.INSTANT:
         return True
+    if way["mode"] == tasks.DAILY and tasks.hour_of(row) == way["at"]:
+        return True                 # it runs at his hour: what it found is of now
     if way["mode"] == tasks.DAILY:
         # Its summary goes at his hour with what was held before it; what came after waits.
         first = list(coll.find({"task_id": task_id, "email": HELD}).sort("held_at", 1).limit(1))
@@ -583,12 +588,13 @@ def flush() -> None:
     just ended and the minute runner both come here, and each would email what the other is still
     sending; what the second one held goes with the next minute's."""
     from app import notify
+    from app.features import stop_all
     from app.utils.user_profiles import current_user_id
 
     uid, coll = current_user_id() or "", _base.coll(notify.RESULTS)
     address = _address(uid) if coll is not None and ready() else ""
-    if not address:
-        return
+    if not address or stop_all.stopped(uid):
+        return                      # stopped with everything: held until he brings it back
     with _flushing_lock:
         if uid in _flushing:
             return

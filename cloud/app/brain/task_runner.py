@@ -66,6 +66,13 @@ _THINK = (
     "it is worth telling him, answer exactly NOTHING. Otherwise answer the message to send him: "
     "short, in {language}, names and his words kept as they are. Never say how or when he "
     "is told; the way it reaches him is set apart. Only what changed.\n{now}")
+_REPORT = (
+    "You are Sandy, doing on your own a regular report the user set up; there is no conversation. "
+    "The task, in his own words: {instructions}\n"
+    "Below is what its check read just now. Answer the message to send him: what his words ask "
+    "for, from that data, whether or not it changed; never invent what is not in it. Use your "
+    "tools only if you need more. Short, in {language}, names and his words kept as they are. "
+    "Never say how or when he is told.\n{now}")
 _REVIEW = (
     "You check a message before it is sent to the user. The task, in his own words: "
     "{instructions}\nWorth telling him: {notify_when}\nRead the message against the task and "
@@ -242,6 +249,8 @@ def _probe(spec: Dict[str, Any], ctx: TurnCtx) -> Any:
             page = web_page.read(str(args.get("url") or ""), user_id=ctx.user_id)
         except web_page.PageError as exc:
             why = f"the page could not be read: {exc.code}"
+            if exc.code in _NO_PAGE:
+                raise Unreadable(why, lang.say(f"page_{exc.code}", site=exc.site)) from None
             raise (Passing if exc.code in _PASSING_CODES else RuntimeError)(why) from None
         # Its model reads on from this page only as a turn does after one (`tools_browser`).
         tools_browser.task_read(ctx, page, str(spec.get("instructions") or ""))
@@ -249,9 +258,13 @@ def _probe(spec: Dict[str, Any], ctx: TurnCtx) -> Any:
     result = tools.execute(tool, args, ctx)
     if result.get("broke"):
         raise RuntimeError(f"the check's tool {tool} broke")
-    if tool == "table_query" and not result.get("ok"):
-        # A table gone, a field dropped, the switch off: the check failed, it read nothing.
-        raise RuntimeError(f"the check could not read the table: {result.get('error')}")
+    if not result.get("ok", True):
+        # A source down, a table or a device gone: the check failed, it read nothing, and what
+        # the tool says of that is no news.
+        why = str(result.get("error") or result.get("reply") or "")
+        if result.get("passing"):
+            raise Passing(f"{tool} could not read now: {why}")
+        raise Unreadable(f"{tool} could read nothing: {why}", str(result.get("reply") or ""))
     return result
 
 
@@ -267,9 +280,14 @@ def _text(resp: Any) -> str:
 def _think(doc: Dict[str, Any], spec: Dict[str, Any], diff: Dict[str, Any], before: Dict[str, Any],
            ctx: TurnCtx, uid: str) -> str:
     """The model's message on what changed, or NOTHING."""
+    return _asked(doc, spec, _think_messages(spec, diff, before), ctx, uid)
+
+
+def _asked(doc: Dict[str, Any], spec: Dict[str, Any], messages: List[Dict[str, Any]], ctx: TurnCtx,
+           uid: str) -> str:
+    """The model's answer, with the task's own tools, at most `MAX_STEPS` steps."""
     allowed = tasks.step_tools(spec)
     specs = [s for s in tools.openai_tools(uid) if s["function"]["name"] in allowed]
-    messages = _think_messages(spec, diff, before)
     for _ in range(MAX_STEPS):
         reply = _from_message(background.call(
             "task", messages, priority=background.SCHEDULED, user_id=uid, tools=specs or None,
@@ -289,23 +307,27 @@ def _think(doc: Dict[str, Any], spec: Dict[str, Any], diff: Dict[str, Any], befo
     return NOTHING
 
 
-def _think_messages(spec: Dict[str, Any], diff: Dict[str, Any], before: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _his_way(uid: str, spec: Dict[str, Any]) -> str:
+    """What the task's model adds to its words: the skill it works by, its active version, read now
+    (`tools_skills.method`), and his rules, which shape the message he gets as they shape a reply
+    (the review judges, it keeps none)."""
     from app.brain import tools_skills
+    from app.features.rules_store import rules_block
+    way, mine = tools_skills.method(spec, uid), rules_block(uid)
+    return ("\n" + way if way else "") + (f"\n\n{mine}" if mine else "")
+
+
+def _think_messages(spec: Dict[str, Any], diff: Dict[str, Any], before: Dict[str, Any]) -> List[Dict[str, Any]]:
     from app.brain.persona import spoken_arabic
     from app.brain.tools_tasks import without_way
-    from app.features.rules_store import rules_block
     from app.utils.user_profiles import current_user_id
     language = "English" if spec.get("lang") == lang.EN else spoken_arabic(current_user_id())
-    # The skill it works by, its active version, read now (`tools_skills.method`).
-    way = tools_skills.method(spec, current_user_id() or "")
-    # His rules shape the message he gets, as they shape a reply (the review judges, it keeps none).
-    mine = rules_block(current_user_id() or "")
     return [
         {"role": "system", "content": _THINK.format(
             instructions=without_way(spec.get("instructions", "")),
             notify_when=without_way(spec.get("notify_when", "")),
             last=before.get("last_result") or "nothing yet", language=language, now=_clock())
-         + ("\n" + way if way else "") + (f"\n\n{mine}" if mine else "")},
+         + _his_way(current_user_id() or "", spec)},
         {"role": "user", "content": json.dumps({"changed": task_diff.shown(diff)},
                                                ensure_ascii=False, default=str)}]
 
@@ -324,11 +346,27 @@ def _review(spec: Dict[str, Any], diff: Dict[str, Any], message: str, uid: str) 
         priority=background.SCHEDULED, user_id=uid, max_tokens=500, temperature=0)) or NOTHING
 
 
+# What a report's model is handed at most of what the check read.
+MAX_READ = 12000
+
+
+def _report(doc: Dict[str, Any], spec: Dict[str, Any], found: Any, ctx: TurnCtx, uid: str) -> str:
+    """A regular report's message, on what the check read now, changed or not; how things are, in
+    a line of the code's, when the model says nothing."""
+    from app.brain.persona import spoken_arabic
+    language = "English" if spec.get("lang") == lang.EN else spoken_arabic(uid)
+    said = _asked(doc, spec, [
+        {"role": "system", "content": _REPORT.format(instructions=spec.get("instructions", ""),
+                                                     language=language, now=_clock()) + _his_way(uid, spec)},
+        {"role": "user", "content": json.dumps(found, ensure_ascii=False, default=str)[:MAX_READ]}], ctx, uid)
+    return task_diff.describe(found) if said.strip() in ("", NOTHING) else said
+
+
 def _submitted(doc: Dict[str, Any], spec: Dict[str, Any], diff: Dict[str, Any],
                before: Dict[str, Any]) -> Optional[str]:
-    """The batch job its model step went as; None when it goes at once (urgent, batches off,
-    or the submit failed)."""
-    if spec.get("urgent") or not background.batching(background.SCHEDULED):
+    """The batch job its model step went as; None when it goes at once (urgent, told at its hour,
+    batches off, or the submit failed)."""
+    if spec.get("urgent") or tasks.hour_of(doc) or not background.batching(background.SCHEDULED):
         return None
     try:
         return background.call("task", _think_messages(spec, diff, before),
@@ -343,6 +381,16 @@ class Passing(RuntimeError):
     """A check that failed for now: the site did not answer."""
 
 
+class Unreadable(RuntimeError):
+    """A check that reads nothing now or later: what it names is not there (``reply`` says so)."""
+
+    def __init__(self, why: str, reply: str = ""):
+        super().__init__(why)
+        self.reply = reply
+
+
+# A page's reasons that are of its address: it will never open.
+_NO_PAGE = ("bad_url", "blocked", "private", "missing")
 # A page's reasons that pass on their own (`web_page.PageError`).
 _PASSING_CODES = ("unreachable", "daily_cap")
 _PASSING = (Passing, APIConnectionError, RateLimitError, InternalServerError, CircuitOpenError,
@@ -360,29 +408,47 @@ def _failed(doc: Dict[str, Any], before: Dict[str, Any], exc: Exception) -> None
     logger.warning("[tasks] task %s failed (%d in a row): %s", _id(doc), failures, error)
     if failures >= FAILURES_TO_STOP and (not isinstance(exc, _PASSING) or _now() - since >= PASSES_IN):
         tasks.pause(_id(doc))
+        tasks.save_state(_id(doc), {"gave_up": True})
         notify.deliver(_id(doc), str(doc.get("text") or ""),
                        lang.say("task_stopped", title=str(doc.get("text") or "")), lang.current())
 
 
-def start(task_id: str, uid: str) -> Any:
-    """On his yes: one read now, kept as where the task starts (nothing told, no email), and
-    for a check on the log where the log is, taken before the read, so whatever he adds after
-    is the next run's news; what it read, or None when the check could not read (its first
-    run at its time keeps the read, and reads the log from here)."""
+def first_read(tool: str, args: Dict[str, Any], uid: str) -> tuple:
+    """(where the log is, taken before the read; what the check reads now, None when it could not
+    be read this time). `Unreadable` when there is nothing there to read."""
+    spec = {"probe": {"tool": tool, "args": args}}
+    at = events.last_seq()
+    try:
+        return at, _kept(_probe(spec, TurnCtx(user_id=uid, source="app", whole=True)))
+    except Unreadable:
+        raise
+    except (ValueError, RuntimeError, OSError, KeyError, PyMongoError) as exc:
+        logger.warning("[tasks] a new check could not read now: %s", exc)
+        return at, None
+
+
+def start(task_id: str, uid: str, read: Optional[tuple] = None) -> Any:
+    """As it is made: one read (``read``, `first_read`, when it was taken already; a check on the
+    log reads again, past the task's own making), kept as where the task starts (nothing told, no
+    email), with where the log was before it, so whatever he adds after is the next run's news;
+    what it read, or None when the check could not read (its first run at its time keeps the
+    read, and reads the log from here)."""
     row = tasks.get(task_id)
     spec = dict((row or {}).get("payload") or {})
-    tool = str((spec.get("probe") or {}).get("tool") or "")
-    if _scope(spec) is not None:
-        at = events.last_seq()
-        tasks.save_state(task_id, {"cursor": at, "audit_at": _now(), "audit_cursor": at})
+    probe = spec.get("probe") or {}
+    tool, logged = str(probe.get("tool") or ""), _scope(spec) is not None
     try:
-        found = _kept(_probe(spec, TurnCtx(user_id=uid, source="app", whole=True)))
-    except (ValueError, RuntimeError, OSError, KeyError, PyMongoError) as exc:  # the task stands
+        at, found = (None if logged else read) or first_read(tool, dict(probe.get("args") or {}), uid)
+    except Unreadable as exc:
         logger.warning("[tasks] task %s: could not read at its start: %s", task_id, exc)
+        at, found = events.last_seq(), None
+    if logged:
+        tasks.save_state(task_id, {"cursor": at, "audit_at": _now(), "audit_cursor": at})
+    if found is None:
         return None
     tasks.save_state(task_id, {"fingerprint": fingerprint(found, tool), "last_seen": found,
                                "failures": 0, **_seen(row or {}, found, None),
-                               **({"audit_seen": found} if _scope(spec) is not None else {})})
+                               **({"audit_seen": found} if logged else {})})
     return found
 
 
@@ -398,12 +464,21 @@ def _seen(doc: Dict[str, Any], found: Any, before: Optional[Dict[str, Any]]) -> 
     return {"seen_keys": task_diff.remember(found, (before or {}).get("seen_keys"), _now())}
 
 
+def _still_his(doc: Dict[str, Any], uid: str) -> bool:
+    """Whether the task may still tell: not stopped with everything, paused or deleted since its
+    run began (a run asks a model and the web, and takes a while)."""
+    from app.features import stop_all
+    row = tasks.get(_id(doc))
+    return row is not None and row.get("status") != "paused" and not stop_all.stopped(uid)
+
+
 def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
     """One run of a due task, in the current tenant: the id of what it delivered, or None."""
     from app.utils import flags
 
     if not flags.on(SWITCH, uid):
         return None
+    from app.brain import tools_skills
     from app.features import stop_all
     if stop_all.stopped(uid):
         # The emergency stop: nothing runs, and that is no failure.
@@ -411,6 +486,9 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
     if allowance.over(uid):
         # It waits for the new month, and goes on from where it was: no failure either.
         logger.info("[tasks] task %s waits: the month's allowance is used", _id(doc))
+        return None
+    if tasks.to_his_hour(doc):
+        # Made before a daily summary was checked at its own hour: it runs then, from now on.
         return None
     spec = dict(doc.get("payload") or {})
     before = tasks.state(_id(doc))
@@ -422,8 +500,14 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
         try:
             message, found, seen, diff, direct, listed = None, None, None, None, False, None
             coded = None        # the message when the code wrote it
+            report = tasks.changes_of(doc) == tasks.REPORT
             cursor = before.get("cursor")
-            if before.get("batch_id"):
+            if report:
+                cursor = events.last_seq() if _scope(spec) is not None else cursor
+                found = _kept(_probe(spec, ctx))
+                seen = fingerprint(found, tool)
+                message = coded = _report(doc, spec, found, ctx, uid)
+            elif before.get("batch_id"):
                 # A batch this task submitted: its answer, once Azure has it.
                 try:
                     message = background.collect("task", before["batch_id"], user_id=uid)
@@ -497,11 +581,16 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
                     message = _think(doc, spec, diff, before, ctx, uid)
                     if (message or NOTHING).strip() != NOTHING:
                         message = _review(spec, diff, message, uid)
-            elif (message or NOTHING).strip() != NOTHING:
+            elif not report and (message or NOTHING).strip() != NOTHING:
                 message = _review(spec, diff, message, uid)
             message = message or NOTHING
         except Exception as exc:  # noqa: BLE001 — a task's run is a background edge: it counts
-            _failed(doc, before, exc)
+            if _still_his(doc, uid):
+                _failed(doc, before, exc)
+            return None
+        if not _still_his(doc, uid):
+            # He stopped, paused or deleted it as it ran: nothing is told, and what it found is
+            # the next run's, when there is one.
             return None
         if message not in (coded, NOTHING) and not task_diff.faithful(
                 message, diff, before.get("last_seen"), found):
@@ -516,6 +605,8 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
             tasks.save_state(_id(doc), state)
             return None
         notes: List[str] = []
+        if tools_skills.lost(spec, uid):
+            notes.append(lang.say("task_skill_gone"))
         site = _site(found) if tool == "page_read" else ""
         if site:
             # Where it came from, and a page that tries to give orders: told with the result.
@@ -524,8 +615,8 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
             if found.get("warning"):
                 notes.append(lang.say("page_warning", site=site))
         delivered = notify.deliver(_id(doc), str(doc.get("text") or ""), "\n\n".join([message, *notes]),
-                                   lang.current(), state=task_diff.describe(found), items=listed,
-                                   notes=notes, site=site)
+                                   lang.current(), state="" if report else task_diff.describe(found),
+                                   items=listed, notes=notes, site=site)
         # Kept and told first, then where the next run starts: a result that could not be kept is
         # the next run's to tell (told twice at worst, never lost).
         tasks.save_state(_id(doc), {**state, "last_result": message})
