@@ -125,7 +125,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                             "tools": used}
                 return {"text": lang.say("error"), "pending": None, "tools": used, "error": True}
             if not reply.tool_calls:
-                if held is None and not nudged and honesty.promises(reply.text):
+                if held is None and not nudged and honesty.promises(reply.text, ctx.worked):
                     nudged = True
                     messages += [{"role": "assistant", "content": reply.text},
                                  {"role": "system", "content": PROMISE_NOTE}]

@@ -14,7 +14,8 @@ from app.utils.user_profiles import active_user_profile_context
 
 PROMISES = ["خليني أشوف 👀", "لحظة، بشوفلك الطقس برام الله", "هلأ بدوّرلك على الموضوع",
             "ثانية وحدة يا عيوني", "رح أتأكد من مواعيدك", "عم بفحص قائمتك",
-            "هلأ بضيفها إلك", "خليني أطفيلك الضو", "Let me check your list", "One moment…",
+            "هلأ بضيفها إلك", "خليني أطفيلك الضو", "رح أذكّرك الساعة سبعة.", "رح أرسل لك رسالة بكرا",
+            "تمام، رح أصحيك الساعة ٥", "Let me check your list", "One moment…",
             "I'll look that up for you", "I'm checking the weather now", "Hold on a sec",
             "Sure! Let me just pull that up."]
 ANSWERS = ["أهلين! كيفك؟", "بدك أشوفلك الطقس؟", "بشوف إنه الفكرة حلوة", "الاجتماع بعد دقيقة",
@@ -31,6 +32,11 @@ def test_a_promise_to_look_or_do_is_seen(text):
 @pytest.mark.parametrize("text", ANSWERS)
 def test_an_answer_or_an_offer_is_no_promise(text):
     assert not honesty.promises(text)
+
+
+def test_a_reminder_promised_after_the_tool_set_it_is_kept():
+    assert not honesty.promises("رح أذكّرك الساعة سبعة.", ["schedule"])
+    assert honesty.promises("خليني أشوف", ["recall"])
 
 
 @pytest.mark.parametrize("message, promise, answer", [

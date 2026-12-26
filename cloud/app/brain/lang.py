@@ -375,6 +375,7 @@ PHRASES = {
     "said_cancel": {"ar": "لغيتي", "en": "cancelled it"},
     "said_edit": {"ar": "عدّلتي", "en": "changed it"},
     "said_add": {"ar": "ضفتي", "en": "added it"},
+    "said_undo": {"ar": "رجعتي عنه", "en": "took it back"},
     "said_done": {"ar": "خلّصتي", "en": "did it"},
     "said_switch": {"ar": "شغّلتي أو طفّيتي", "en": "switched it"},
     # A route's own words (`api/`), and a row's: in the user's language (`require_auth`).

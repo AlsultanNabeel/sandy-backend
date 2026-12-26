@@ -393,11 +393,11 @@ def test_an_english_reply_is_told_to_carry_no_arabic_endearment():
 # ── a reply in the wrong language is put into the message's ─────────────────
 
 def test_an_arabic_reply_to_an_english_message_is_rewritten_in_english(brain_db):  # noqa: F811
-    model = ScriptedModel(text_reply("تمام، رح أذكّرك بكرا ⏰"), text_reply("OK, I'll remind you tomorrow ⏰"))
+    model = ScriptedModel(text_reply("تمام، تذكيرك بكرا ⏰"), text_reply("OK, your reminder is tomorrow ⏰"))
     state = _turn(model, "remind me tomorrow please")
-    assert state["final_response"] == "OK, I'll remind you tomorrow ⏰"
+    assert state["final_response"] == "OK, your reminder is tomorrow ⏰"
     assert "English" in model.seen[1][0]["content"]
-    assert model.seen[1][-1]["content"].endswith("تمام، رح أذكّرك بكرا ⏰")
+    assert model.seen[1][-1]["content"].endswith("تمام، تذكيرك بكرا ⏰")
 
 
 def test_an_english_reply_to_an_arabic_message_is_rewritten_in_arabic(brain_db):  # noqa: F811
