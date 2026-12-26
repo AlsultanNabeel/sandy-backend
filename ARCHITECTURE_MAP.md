@@ -302,21 +302,22 @@ other account on chat completions. Unset `SANDY_RESPONSES_DEPLOYMENT` or the swi
 (`model.set_stream_hooks`), cumulative, which `/api/agent/stream` sets on the
 thread that runs the turn.
 
-**The light step** (`router.py`, owner's decision of 20 Dec 2026): a turn's first step goes to a
+**The light step** (`router.py`, owner's decision of 20 Dec 2026): the first step of a turn that is small talk goes to a
 light chat completions deployment (`model.primary`, no fallback chain), `SANDY_LIGHT_DEPLOYMENT`
 or, unset, the chat deployment itself while the Responses path is on (off it, the big step
 already is that deployment, so there is no light step). Each user picks whether it is asked:
 `persona.reply_model` on his row, `auto` or `big` (every step the big model's), from the app's
 Persona screen (`/api/persona`) or `settings` from talk; it is the chat's only.
-A message whose words already ask for what only a tool does (`tool_groups.asks`: «ضيفي»,
-«ذكّريني», the weather, a price; not one with an attachment, nor one over 300 characters) skips
-the light step and goes to the big model at once: the light answer would be dropped, and waiting for it
-cost 1.9 s of a 9.2 s turn (24 Dec 2026). The words pick who is asked first and nothing else: no
-tool is named or run from them (C8), the big model still chooses the tool or none. A word that
-is missed costs the light step as before; one inside a story costs a big model's answer to plain talk.
-An Arabic message goes to the big model at once too when her dialect is Maghrebi or Gulf
-(`router.BIG_DIALECTS`, since 25 Dec 2026): the light model answered those in other dialects' words.
-Otherwise the light answer goes out
+Since 26 Dec 2026 it is asked only for a message that is small talk and nothing more
+(`small_talk.only`): a greeting, how are you, thanks, a laugh, praise, a goodbye, a bare emoji,
+Arabic or English, short, with no digit and no attachment. After a question or an offer of hers only
+a hello or a goodbye is («تمام» or «شكرا» there may be the answer). Every other message goes to the big
+model at once, so nothing about his data and nothing he asks for is answered from the light model's
+head. A greeting goes to the big model too when the user has instructions or active rules of his
+own, when it brings the day's brief or a result he has not seen (`router.with_news`), and, in Arabic,
+when her dialect is Maghrebi or Gulf (`router.BIG_DIALECTS`): the light model answered those in other
+dialects' words. The words pick who is asked first and nothing else: no tool is named or run from them (C8).
+The light answer goes out
 only when it is plain text that claims no write (`honesty.claims`) and promises none and no
 lookup (`honesty.promises`: on 21 Dec 2026 its «خليني أشوف», with no tool called, was the whole
 answer). A tool call, a failure, an empty answer, such a claim or such a promise drops it, and the same step is asked of the big model (the
@@ -2342,7 +2343,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `summary.py` | `/api/summary`: the `summarize` rows written up in one call |
 | `ctx.py` | `TurnCtx`: what a tool knows about its turn |
 | `responses.py` | the chat on Azure's Responses API, behind `responses_api`; chat completions when it fails |
-| `router.py` | which model takes each chat step: the light deployment first, the big model once a tool is needed, or at once when his words ask for one |
+| `router.py` | which model takes each chat step: the light deployment for small talk (`small_talk.py`), the big model for everything else |
 | `essentials.py` | the chat's step and a call's tools once the month's allowance is used: the light model, the few tools that matter, and the note that says so |
 | `refusals.py` | a turn a content filter lets no model read: asked again without the conversation before it, else answered in words of ours |
 | `task_diff.py` | what changed between two reads of a task's check, computed by code, the same for any source: rows by id (else link, device, name, title; a search result's snippet is no change), paragraphs, numbers before and after (a row count is the rows' own news); `template` tells a simple list's change with no model («انضاف «رمان» لـ«قائمة التسوق»», ««بطيخ» صار تم»), the list by the name he sees in his language (`list_name`: the kinds' label, a project by its own name, never «shopping»); `faithful` holds back a message the model wrote that names a row that did not change (one the code wrote tells only the difference, and a list or a site may be called as one of its rows is). Since 30 Oct: the model once named what only entered a thirty-row window («انضاف ليمون» when «رمان» was added) |

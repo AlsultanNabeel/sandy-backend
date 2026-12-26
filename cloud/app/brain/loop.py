@@ -804,6 +804,7 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
                 messages = [{"role": "system", "content": steady}, *past,
                             {"role": "system", "content": changing},
                             {"role": "user", "content": _user_content(message, list(attachments))}]
+            complete = router.with_news(complete) if told or brief else complete
             watch = stops.Watch(user_id, thread_id, began)
             try:
                 with model.turn_budget(TURN_S):

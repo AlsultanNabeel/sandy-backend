@@ -1,23 +1,22 @@
-"""Which model takes each step of a chat turn: a light chat deployment first, the big model
-the moment a tool is needed (owner's decision of 20 Dec 2026).
+"""Which model takes each step of a chat turn: the light deployment for small talk, the big model
+for everything else (owner's decision of 20 Dec 2026, turned round on 26 Dec).
 
-Why: once the database sat next to the server, a «مرحبا» spent nearly all of its time in the
-model, and the big model (a reasoning model on the Responses API) thinks even when there is
-nothing to do. So the turn's first step goes to the light deployment with the same prompt and
-tools, and its answer stands when it is plain text. When it calls a tool, fails, says nothing,
-claims a write no tool made (`honesty.claims`) or only promises to look or do
-(`honesty.promises`), its answer is dropped and the same step is
-asked of the big model, which keeps the rest of the turn: which tool runs, with what, and the
-words after it are always the big model's. The light model's tool calls are never run, so
-its stream is closed at the first tool-call delta: reading the arguments to the end cost
-0.7 to 1.5 s of every tool turn (Dec 2026 audit).
+Why a light step at all: once the database sat next to the server, a «مرحبا» spent nearly all of its
+time in the model, and the big model (a reasoning model on the Responses API) thinks even when there
+is nothing to do. Why only small talk: asked first on every message, the light model said it moved,
+finished or saved what no tool had touched, and answered questions about his data from its head. No
+list of verbs catches every such line, so a message is the light model's only when it is a greeting,
+thanks, a laugh or the like and nothing more (`small_talk.only`): short, no attachment, no digit, and
+nothing she asked in the turn before that it could be answering («تمام» after a question).
 
-A message whose words already ask for what only a tool does (`tool_groups.asks`: «ضيفي»,
-«ذكّريني», the weather, a price) skips the light step: its answer would be dropped, and waiting
-for it cost 1.9 s of a 9.2 s web search (24 Dec 2026). So does a question about herself
-(`self_answer.about`): the light model answered it from its head. So does an Arabic message of a
-user whose dialect the light model does not speak (`BIG_DIALECTS`). This picks only who is asked
-first; the tool, or none, is still the big model's choice.
+Even then the big model answers when the prompt holds more than the hello needs: the user's own rules
+or instructions, the day's brief or a result he has not seen (`with_news`), a dialect the light model
+does not speak (`BIG_DIALECTS`).
+
+The light answer stands when it is plain text. When it calls a tool, fails, says nothing, claims a
+write no tool made (`honesty.claims`) or only promises to look or do (`honesty.promises`), it is
+dropped and the same step is asked of the big model, which keeps the rest of the turn. The light
+model's tool calls are never run, so its stream is closed at the first tool-call delta.
 
 The light deployment is `SANDY_LIGHT_DEPLOYMENT` on chat completions; unset, it is the chat
 deployment itself (`AZURE_OPENAI_CHAT_DEPLOYMENT`), and only while the big model is the
@@ -45,10 +44,10 @@ from openai import OpenAIError
 from pymongo.errors import PyMongoError
 
 from app import config
-from app.brain import essentials, honesty, lang, model, responses, self_answer, tool_groups
+from app.brain import essentials, honesty, lang, model, responses, self_answer, small_talk
 from app.brain.model import Reply
 from app.errors import ConfigError
-from app.features import allowance
+from app.features import allowance, rules_store
 from app.utils import turn_timing
 
 logger = logging.getLogger(__name__)
@@ -77,7 +76,7 @@ def _light(user_id: str, message: str = "") -> Optional[Dict[str, Any]]:
 
     try:
         persona = users_store.get_persona(user_id)
-        if persona["reply_model"] == "big":
+        if persona["reply_model"] == "big" or persona["custom_instructions"]:
             return None
         if persona["dialect"] in BIG_DIALECTS and lang.of(message) == lang.AR:
             return None
@@ -90,14 +89,24 @@ def _light(user_id: str, message: str = "") -> Optional[Dict[str, Any]]:
 
 
 def for_user(user_id: str, message: str = "") -> Step:
-    """The model step for this account's turn, read at the turn. ``message`` is his own words, when
-    they alone may say that a tool is needed (none with an attachment: a document's are not his)."""
+    """The model step for this account's turn, read at the turn. ``message`` is his own words;
+    empty with an attachment, which is never small talk."""
     if allowance.over(user_id):
         return essentials.Step(config.SANDY_LIGHT_DEPLOYMENT or None)
     big = _big(user_id)
-    needs_big = tool_groups.asks(message) or self_answer.about(message)
-    light = None if needs_big else _light(user_id, message)
-    return big if light is None else _Turn(big, light["model_hint"])
+    light = _light(user_id, message) if small_talk.only(message) and not self_answer.about(message) else None
+    return big if light is None else _Turn(big, light["model_hint"], message)
+
+
+def with_news(step: Step) -> Step:
+    """``step`` for a turn whose prompt has something of his to tell (his day's brief, a result he
+    has not seen): the big model's from the first word."""
+    return step.big if isinstance(step, _Turn) else step
+
+
+def _hers_before(messages: List[Dict[str, Any]]) -> str:
+    """What she said last in the conversation the prompt holds."""
+    return next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "assistant"), "")
 
 
 def _stands(reply: Optional[Reply]) -> bool:
@@ -108,21 +117,25 @@ def _stands(reply: Optional[Reply]) -> bool:
 
 
 class _Turn:
-    """One turn's steps: the first on the light deployment, every one after it on the big model."""
+    """A small-talk turn's steps: the first on the light deployment, every one after it on the big
+    model; the first too when his words may answer what she asked, or a rule of his is in the prompt."""
 
-    def __init__(self, big: Step, model_hint: Optional[str]) -> None:
-        self._big = big
+    def __init__(self, big: Step, model_hint: Optional[str], message: str) -> None:
+        self.big = big
         self._model_hint = model_hint
+        self._message = message
         self._first = True
 
     def __call__(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]],
                  on_text: Optional[Callable[[str], None]] = None) -> Optional[Reply]:
         if self._first:
             self._first = False
-            reply = self._ask_light(messages, tools, on_text)
-            if _stands(reply):
-                return reply
-        return self._big(messages, tools, on_text)
+            ruled = any(rules_store.RULES_HEAD in str(m.get("content")) for m in messages if m.get("role") == "system")
+            if not ruled and small_talk.only(self._message, _hers_before(messages)):
+                reply = self._ask_light(messages, tools, on_text)
+                if _stands(reply):
+                    return reply
+        return self.big(messages, tools, on_text)
 
     def _ask_light(self, messages, tools, on_text) -> Optional[Reply]:
         with turn_timing.step("model.light"):

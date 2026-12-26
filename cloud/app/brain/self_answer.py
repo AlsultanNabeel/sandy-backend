@@ -19,17 +19,18 @@ import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-from app.brain import lang, tool_groups
+from app.brain import lang
 from app.brain.ctx import TurnCtx
 from app.features import self_state as S
 
-# Past this a message is mostly pasted text or a story (`tool_groups.asks`).
+# Past this a message is mostly pasted text or a story, and a word in it says little.
 _CHARS = 300
+_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": ""})
 _MARKS = re.compile("[\u064b-\u0652\u0670]")
 
 
 def _plain(text: str) -> str:
-    out = _MARKS.sub("", str(text or "").lower().replace("’", "'")).translate(tool_groups._FOLD)
+    out = _MARKS.sub("", str(text or "").lower().replace("’", "'")).translate(_FOLD)
     return re.sub(r"(.)\1{2,}", r"\1", out)
 
 
