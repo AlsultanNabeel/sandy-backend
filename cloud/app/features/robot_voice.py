@@ -191,8 +191,8 @@ def coming(node_id: str, seconds: float) -> None:
 
 def _ask_to_open(node_id: str) -> None:
     """In the background: the ask waits for the robot's answer, and a call's loop never does."""
-    from app.utils.thread_pool import submit_background
-    submit_background(_open, node_id, _label="robot_voice_open")
+    from app.utils.thread_pool import submit_soon
+    submit_soon(_open, node_id, _label="robot_voice_open")
 
 
 def _open(node_id: str) -> None:
@@ -427,7 +427,7 @@ def reply(user_id: str, text: str) -> Optional[Dict[str, Any]]:
     ``{"spoken": True}`` (the speech is made in the background, so the reply is not held up)
     or ``{"spoken": False, "why": …}`` and the reply stays in the chat alone."""
     from app.api.metering import voice_seconds_left
-    from app.utils.thread_pool import submit_background
+    from app.utils.thread_pool import submit_soon
     if not text or not wanted(user_id):
         return None
     node_id, why = robot(user_id)
@@ -440,7 +440,7 @@ def reply(user_id: str, text: str) -> Optional[Dict[str, Any]]:
     with _lock:
         _reply_no[node_id] = number = _reply_no.get(node_id, 0) + 1
     cut(node_id)        # what is left of the reply before it gives way to this one
-    submit_background(say, user_id, node_id, text, number, _label="robot_voice")
+    submit_soon(say, user_id, node_id, text, number, _label="robot_voice")
     return {"spoken": True}
 
 

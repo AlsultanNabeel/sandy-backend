@@ -2246,6 +2246,10 @@ A recurring row that fails stays armed for its next time with `last_error`.
 
 His tasks run in a job of their own (`schedule_runner.run_due_tasks`, `TASK_ONLY`), one tick at a
 time: a task may take minutes, and the reminders, focus rings and scenes do not wait for it.
+Within a tick the accounts go side by side (`services/crew.py`: six workers for the reminders, four for
+the minute, two for the tasks), and it goes on after a few seconds while a slow account finishes, so
+one whose push, robot or task is slow keeps no other's waiting. An account has one round of a crew at
+a time. A row's claim counts from the moment it is taken.
 
 The daily nudge push itself still runs on its own scheduler
 (`services/nudge_scheduler.py`: every quarter hour, to each user whose own clock is in the
@@ -4541,6 +4545,8 @@ From `CONVENTIONS.md` and the owner's standing instructions:
 - All fire-and-forget work goes through `utils/thread_pool.submit_background`. Work asked for later
   (a burst of writes to settle first) goes through `submit_later`, one waiting thread for all of
   it: no worker of the pool (ten) ever sleeps on a wait (`tests/test_background_never_sleeps.py`).
+  What someone is waiting for (a sign-in code, her voice on the robot) goes through `submit_soon`, a
+  small pool no burst of the shared one stands before.
   Raw `threading.Thread` is not allowed for it (exempt: long-lived singletons such as the
   speaker-model warm-up, and work the request waits on).
 - Docs and commit messages in English. Conversation with the owner in Arabic.

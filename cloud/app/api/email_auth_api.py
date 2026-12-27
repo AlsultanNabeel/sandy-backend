@@ -34,7 +34,7 @@ from app.api.auth_handlers import (
 )
 from app.brain import lang
 from app.features import email_codes, sign_ins, users_store
-from app.utils.thread_pool import submit_background
+from app.utils.thread_pool import submit_background, submit_soon
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +122,7 @@ def register_email_auth_api(app):
             logger.warning("[auth] a code was not asked for: the database did not answer")
             return auth_refused("code_unavailable", 503, "code_unavailable")
         language = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
-        submit_background(_mail_code, email, why, language, _label="email_code")
+        submit_soon(_mail_code, email, why, language, _label="email_code")
         return jsonify({"ok": True}), 200
 
     @app.route("/api/auth/email/confirm", methods=["POST"])

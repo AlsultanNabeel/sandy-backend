@@ -110,3 +110,25 @@ def test_the_callers_say_their_priority(monkeypatch):
                 kw = {k.arg: k.value for k in node.keywords}
                 found[node.args[0].value] = getattr(kw.get("priority"), "attr", None)
     assert found == want
+
+
+def test_what_someone_waits_for_does_not_stand_behind_the_background_pool():
+    import threading
+
+    from app.utils.thread_pool import sandy_executor, submit_background, submit_soon
+    release = threading.Event()
+    for _ in range(sandy_executor._max_workers * 2):
+        submit_background(release.wait, 5)
+    try:
+        assert submit_soon(lambda: "code").result(timeout=1) == "code"
+    finally:
+        release.set()
+
+
+def test_a_sign_in_code_and_her_voice_on_the_robot_are_what_someone_waits_for():
+    import inspect
+
+    from app.api import email_auth_api
+    from app.features import robot_voice
+    assert "submit_soon(_mail_code" in inspect.getsource(email_auth_api)
+    assert "submit_soon(say" in inspect.getsource(robot_voice)
