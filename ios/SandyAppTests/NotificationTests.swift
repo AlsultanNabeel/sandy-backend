@@ -195,6 +195,17 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(notes.first?.repeats, .daily)
     }
 
+    func testAnArchivedHabitIsQuietAndOffToday() {
+        let habit = ListItem(id: "h1", list: "habits", text: "قراءة", done: false,
+                             data: ["time": .string("07:30"), "archived": .bool(true)])
+        XCTAssertTrue(ItemsStore.habitNotes([habit]).isEmpty)
+        XCTAssertFalse(habit.isScheduled(on: Date()))
+        let store = ItemsStore(list: "habits")
+        store.items = [habit]
+        XCTAssertTrue(store.today.isEmpty)
+        XCTAssertEqual(store.archived.map(\.id), ["h1"])
+    }
+
     /// F29: «every day from next Monday» had a daily trigger, which rang from tomorrow. The
     /// first time is one ring, told to the server as that ring only, so it pushes the rest.
     func testARepeatStartingLaterRingsFirstOnItsDayAndIsArmedForThatRingOnly() async throws {

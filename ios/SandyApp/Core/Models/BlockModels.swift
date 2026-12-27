@@ -196,8 +196,12 @@ struct ListItem: Codable, Identifiable, Hashable {
         return nil
     }
 
+    /// Habits: put away, with its days kept in the log, until he brings it back.
+    var isArchived: Bool { data?["archived"] == .bool(true) }
+
     func isScheduled(on date: Date) -> Bool {
-        habitDays.isEmpty || habitDays.contains(Calendar.current.component(.weekday, from: date))
+        guard !isArchived else { return false }
+        return habitDays.isEmpty || habitDays.contains(Calendar.current.component(.weekday, from: date))
     }
 
     /// Tasks: the notes on it (a shared link is kept here), or nil when there are none.

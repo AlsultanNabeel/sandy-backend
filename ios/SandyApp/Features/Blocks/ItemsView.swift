@@ -57,7 +57,16 @@ struct ItemsView: View {
                         Button(role: .destructive) { open.delete(api: state.api, item) } label: {
                             Label(lang.s("blocks.delete"), systemImage: "trash")
                         }
+                        if isHabits {
+                            Button { open.setArchived(api: state.api, item, true) } label: {
+                                Label(lang.s("blocks.archive"), systemImage: "archivebox")
+                            }
+                        }
                     }
+            }
+            if !open.archived.isEmpty {
+                archivedFold.blockRow()
+                if showDone { ForEach(open.archived) { archivedRow($0).blockRow() } }
             }
             if !isHabits && !closed.items.isEmpty {
                 doneFold.blockRow()
@@ -118,28 +127,54 @@ struct ItemsView: View {
         _ = await (rows, done)
     }
 
+    /// The line that folds the done ones, or the habits he put away, with how many.
+    private func foldButton(_ key: String, _ count: Int) -> some View {
+        Button {
+            Haptics.play(.selection)
+            withAnimation(Animation.spring(response: 0.35).reduced) { showDone.toggle() }
+        } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "chevron.forward")
+                    .scaledFont(13, weight: .semibold)
+                    .rotationEffect(.degrees(showDone ? 90 : 0))
+                    .accessibilityHidden(true)
+                Text(String(format: lang.s(key), AppLocale.number(count)))
+                    .font(Theme.Typography.subheadline.weight(.semibold))
+                    .contentTransition(.numericText(value: Double(count)))
+            }
+            .foregroundColor(Theme.Colors.secondaryText)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityAddTraits(showDone ? [.isSelected] : [])
+    }
+
+    private var archivedFold: some View {
+        foldButton("blocks.archivedFolded", open.archived.count)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, Theme.Spacing.sm)
+    }
+
+    private func archivedRow(_ item: ListItem) -> some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Text(item.text)
+                .font(Theme.Typography.body)
+                .foregroundColor(Theme.Colors.secondaryText)
+            Spacer(minLength: 0)
+            Button(lang.s("blocks.unarchive")) { open.setArchived(api: state.api, item, false) }
+                .font(Theme.Typography.subheadline)
+                .foregroundColor(Theme.Colors.accent)
+                .frame(minHeight: 44)
+                .buttonStyle(PressScale())
+        }
+        .blockCard()
+    }
+
     /// «خلصوا ٣»: tap to unfold; «فضّي» clears them off the list (kept with their dates).
     private var doneFold: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            Button {
-                Haptics.play(.selection)
-                withAnimation(Animation.spring(response: 0.35).reduced) { showDone.toggle() }
-            } label: {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Image(systemName: "chevron.forward")
-                        .scaledFont(13, weight: .semibold)
-                        .rotationEffect(.degrees(showDone ? 90 : 0))
-                        .accessibilityHidden(true)
-                    Text(String(format: lang.s("blocks.doneFolded"), AppLocale.number(closed.items.count)))
-                        .font(Theme.Typography.subheadline.weight(.semibold))
-                        .contentTransition(.numericText(value: Double(closed.items.count)))
-                }
-                .foregroundColor(Theme.Colors.secondaryText)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressScale())
-            .accessibilityAddTraits(showDone ? [.isSelected] : [])
+            foldButton("blocks.doneFolded", closed.items.count)
             Spacer(minLength: 0)
             Button(lang.s("blocks.clearDone")) {
                 Haptics.play(.selection)
@@ -209,11 +244,19 @@ struct ItemsView: View {
                           value: lang.s(store.isHabits ? (checked ? "a11y.keptToday" : "a11y.notKeptToday")
                                                        : (checked ? "a11y.done" : "a11y.notDone")),
                           hint: lang.s("a11y.rowHint"), open: { editing = item },
-                          actions: [
-                              (lang.s(checked ? "a11y.markOpen" : "a11y.markDone"),
-                               { store.toggle(api: state.api, item) }),
-                              (lang.s("a11y.delete"), { store.delete(api: state.api, item) }),
-                          ])
+                          actions: actions(item, in: store, checked: checked))
+    }
+
+    private func actions(_ item: ListItem, in store: ItemsStore,
+                         checked: Bool) -> [(name: String, run: () -> Void)] {
+        var all: [(name: String, run: () -> Void)] = [
+            (lang.s(checked ? "a11y.markOpen" : "a11y.markDone"), { store.toggle(api: state.api, item) }),
+            (lang.s("a11y.delete"), { store.delete(api: state.api, item) }),
+        ]
+        if store.isHabits {
+            all.append((lang.s("blocks.archive"), { store.setArchived(api: state.api, item, true) }))
+        }
+        return all
     }
 
     /// The line to add, on top: typed and sent, the row shows at once with «تراجع».

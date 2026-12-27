@@ -54,8 +54,12 @@ final class ItemsStore: LoadableStore {
     /// Habits: what is left today first, what is kept today sinks to the end.
     var ordered: [ListItem] {
         guard isHabits else { return items }
-        return items.filter { checkedToday[$0.id] == nil } + items.filter { checkedToday[$0.id] != nil }
+        let kept = items.filter { !$0.isArchived }
+        return kept.filter { checkedToday[$0.id] == nil } + kept.filter { checkedToday[$0.id] != nil }
     }
+
+    /// Habits he put away.
+    var archived: [ListItem] { isHabits ? items.filter(\.isArchived) : [] }
 
     private static func key(_ list: String, _ done: Bool) -> String {
         "items.\(list).\(done ? "done" : "open")"
@@ -107,7 +111,7 @@ final class ItemsStore: LoadableStore {
     static func habitNotes(_ habits: [ListItem]) -> [NotificationItem] {
         let title = AppLocale.isArabic ? "عادة" : "Habit"
         var notes: [NotificationItem] = []
-        for habit in habits {
+        for habit in habits where !habit.isArchived {
             guard let at = EditTimes.clock(habit.habitTime) else { continue }
             let days = Set(habit.habitDays)
             if days.isEmpty || days.isSuperset(of: 1...7) {
@@ -390,13 +394,30 @@ final class ItemsStore: LoadableStore {
             change.due = .some(draft.due)
             new.due = draft.due.map { isoOut.string(from: $0) }
         }
+        put(api: api, new, over: old, change)
+    }
+
+    /// A habit put away, or brought back: off today's list and quiet, its days kept.
+    func setArchived(api: APIClient, _ item: ListItem, _ archived: Bool) {
+        guard let old = items.first(where: { $0.id == item.id }) else { return }
+        var new = old
+        var data = old.data ?? [:]
+        data["archived"] = archived ? .bool(true) : nil
+        new.data = data
+        var change = APIClient.ItemChange()
+        change.data = data
+        put(api: api, new, over: old, change)
+    }
+
+    /// The changed row in every copy at once; the old one is back if the server refuses.
+    private func put(api: APIClient, _ new: ListItem, over old: ListItem, _ change: APIClient.ItemChange) {
         let put: (ListItem) -> (inout [ListItem]) -> Void = { row in
             { rows in if let i = rows.firstIndex(where: { $0.id == row.id }) { rows[i] = row } }
         }
         optimistic("blocks.errorSave",
                    apply: { put(new)(&self.items); self.editTwins(put(new)) },
                    rollback: { put(old)(&self.items); self.editTwins(put(old)) },
-                   call: { try await api.updateItem(id: item.id, change) })
+                   call: { try await api.updateItem(id: old.id, change) })
     }
 
     func delete(api: APIClient, _ item: ListItem) {
