@@ -2,7 +2,7 @@ import Combine
 import Foundation
 
 enum DeepLink: Equatable {
-    case call, chat, quickAdd, scheduledTasks, suggestions, hub, connections
+    case call, chat, quickAdd, reminders, scheduledTasks, suggestions, hub, connections
     /// A page to sign in to by hand (`sandy://browser/login?url=…`); `outside` when another app
     /// or a web page opened it: only for a site already on his list.
     case browserLogin(URL, outside: Bool)
@@ -14,7 +14,7 @@ enum DeepLink: Equatable {
     case board(String)
 }
 
-/// Routes sandy://call, call/end, chat, quickadd, focus/stop, tasks (a task's email:
+/// Routes sandy://call, call/end, chat, quickadd, reminders (from the widget), focus/stop, tasks (a task's email:
 /// «افتح المهمة» opens the Tasks screen), suggestions (the Suggestions screen), hub («بانتظارك» on Today), connections (the Services screen),
 /// browser/login?url=, browser/live?job= and
 /// browser/site?site= (links in Sandy's replies) and boards/<id> (a page she made).
@@ -77,7 +77,8 @@ final class DeepLinkRouter: ObservableObject {
 
     /// The links that only open a screen, by their host.
     private static let screens: [String: DeepLink] = [
-        "chat": .chat, "quickadd": .quickAdd, "tasks": .scheduledTasks, "suggestions": .suggestions, "hub": .hub,
+        "chat": .chat, "quickadd": .quickAdd, "reminders": .reminders,
+        "tasks": .scheduledTasks, "suggestions": .suggestions, "hub": .hub,
         "connections": .connections,
     ]
 
