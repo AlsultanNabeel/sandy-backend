@@ -222,6 +222,26 @@ def test_an_open_socket_is_not_asked_for_again(home):
     assert home.opened == []
 
 
+def test_a_socket_that_closed_under_her_words_is_asked_for_only_while_they_wait(home, monkeypatch):
+    """The ask comes a little after the close: it reached the robot for words cut by then, and in the
+    tests, one minutes later in another file."""
+    late = []
+    monkeypatch.setattr(V.threading, "Timer", lambda s, f, args: type("T", (), {
+        "daemon": False, "start": lambda self: late.append(lambda: f(*args))})())
+    with V.attached("n1"):
+        V.push("n1", WORDS)
+    late[0]()
+    assert home.opened == ["n1"]            # they wait still
+    V.cut("n1")
+    late[0]()
+    with V.attached("n1"):
+        V.push("n1", WORDS)
+        late[0]()                           # it opened by itself
+    V._reset_for_tests()
+    late[1]()
+    assert home.opened == ["n1"]
+
+
 # ── the socket ──
 
 class Board:

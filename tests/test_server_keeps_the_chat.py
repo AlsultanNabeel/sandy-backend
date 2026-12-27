@@ -20,7 +20,7 @@ from app.features import attachments
 def chat(brain_db, monkeypatch):  # noqa: F811
     monkeypatch.setenv("JWT_SECRET", "s" * 40)
     monkeypatch.setattr("app.features.usage_store.check_and_record", lambda *a, **k: None)
-    monkeypatch.setattr(C, "_generate_title_async", lambda *a: None)
+    monkeypatch.setattr(C.conversation_titles, "title_later", lambda *a: None)
     said = {}
 
     def turn(message, **kw):

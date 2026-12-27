@@ -88,6 +88,7 @@ def test_no_model_at_all_says_why(me):
 def test_a_conversations_name_is_his(monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "x" * 40)
     from app.api import conversations_api as api
+    from app.features import conversation_titles
     from app.api.auth_handlers import make_token
     from app.api.server import create_app
     db = mongomock.MongoClient().db
@@ -103,7 +104,7 @@ def test_a_conversations_name_is_his(monkeypatch):
     class Title:
         choices = [type("C", (), {"message": type("M", (), {"content": "تعلم السباحة"})})]
     monkeypatch.setattr("app.brain.background.call", lambda *a, **k: Title)
-    api._generate_title(db.conversations, cid, "u1", "بدي أتعلم أسبح", "يلا")       # came late: his name stays
+    conversation_titles.make_title(db.conversations, cid, "u1", "بدي أتعلم أسبح", "يلا")       # came late: his name stays
     assert db.conversations.find_one({"_id": cid})["title"] == "اسمي أنا"
 
 

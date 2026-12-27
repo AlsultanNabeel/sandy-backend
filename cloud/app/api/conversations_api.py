@@ -39,7 +39,7 @@ from flask import jsonify, request
 from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError
 
 from app.api.auth_handlers import require_auth
-from app.features import chat_lines, threads
+from app.features import chat_lines, conversation_titles, threads
 from app.utils.tenant_db import ScopedCollection, scoped_for
 from app.utils.thread_pool import at_once, at_once_inner
 from app.utils.user_profiles import active_user_profile_context
@@ -392,44 +392,6 @@ def _since(ts: Any) -> float:
         return float("inf")
 
 
-def _title_from(text: str) -> str:
-    """Fallback title from the first user message, until the LLM title lands."""
-    t = " ".join((text or "").split())
-    return t[:40] if t else lang.say("new_chat")
-
-
-# What of the first exchange the title model reads: the topic is in the opening words.
-_TITLE_INPUT_CHARS = 500
-
-
-def _generate_title(coll, cid: str, uid: str, user_msg: str, reply: str) -> None:
-    """Small LLM title from the first exchange; runs in the background."""
-    from app.brain import background
-
-    try:
-        resp = background.call("title", [
-            {"role": "system", "content": (
-                "اكتب عنوانًا قصيرًا جدًا (كلمتين لأربع كلمات) يلخّص موضوع المحادثة. "
-                "بنفس لغة المستخدم، بدون علامات اقتباس وبدون نقطة في الآخر."
-            )},
-            {"role": "user", "content": f"المستخدم: {user_msg[:_TITLE_INPUT_CHARS]}\n"
-                                        f"ساندي: {reply[:_TITLE_INPUT_CHARS]}"},
-        ], priority=background.BACKGROUND, user_id=uid, max_tokens=20)
-        title = (resp.choices[0].message.content or "").strip().strip('"').strip("«»").strip()
-        if title:
-            coll.update_one({"_id": cid, "user_id": uid, "title_generated": {"$ne": True}},
-                            {"$set": {"title": title[:60], "title_generated": True}})
-    except Exception:  # noqa: BLE001 — العنوان تحسين، فشله يترك عنوان أول رسالة
-        logger.debug("[conversations] title generation failed", exc_info=True)
-
-
-def _generate_title_async(coll, cid: str, uid: str, user_msg: str, reply: str) -> None:
-    from app.utils.thread_pool import submit_background
-
-    submit_background(_generate_title, coll, cid, uid, user_msg, reply,
-                      _label="conversation-title")
-
-
 def _semantic_hits(uid: str, query: str, limit: int = 30):
     """[(conversation_id, summary)] from the caller's own conversation summaries, by meaning.
 
@@ -500,7 +462,7 @@ def keep_line(mongo_db, uid: str, cid: str, role: str, text: str, *, cmid: str =
     if cmid:
         message[named] = cmid
     # First user message is the fallback title.
-    fields = {"title": _title_from(text)} if role == "user" and not (d.get("title") or "").strip() else {}
+    fields = {"title": conversation_titles.first_title(text)} if role == "user" and not (d.get("title") or "").strip() else {}
     try:
         if chat_lines.add(mongo_db, uid, cid, message, **fields) is None:
             return True     # deleted while this line was on its way
@@ -512,7 +474,7 @@ def keep_line(mongo_db, uid: str, cid: str, role: str, text: str, *, cmid: str =
     if role == "sandy" and not d.get("title_generated") and coll.update_one(
             {"_id": cid, "title_requested": {"$ne": True}},
             {"$set": {"title_requested": True}}).modified_count:
-        _generate_title_async(coll, cid, uid, last.get("text", "") if last.get("role") == "user" else "",
+        conversation_titles.title_later(coll, cid, uid, last.get("text", "") if last.get("role") == "user" else "",
                               text)
     return True
 

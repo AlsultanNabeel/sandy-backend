@@ -37,8 +37,8 @@ def test_the_stm_summary(brain_db, calls):  # noqa: F811
 def test_a_chats_title(calls):
     import mongomock
 
-    from app.api import conversations_api
-    conversations_api._generate_title(mongomock.MongoClient().db.c, "c1", "userA", "hi", "hello")
+    from app.features import conversation_titles
+    conversation_titles.make_title(mongomock.MongoClient().db.c, "c1", "userA", "hi", "hello")
     assert [(c["what"], c["user_id"], c["max_tokens"]) for c in calls] == [("title", "userA", 20)]
 
 
