@@ -2406,7 +2406,8 @@ row an alert in `sandy_monitor` (`_id` `alert:<check>`, or `alert:robot:<node_id
 "alert", what, to, open, since, told, solved_at}`, and `user_id` on a robot's, so deleting the
 account erases it), opened by a compare-and-set (`_open`: an upsert on `open != True`, a
 duplicate key is "already open") and closed the same way (`_close`), so a problem is one row
-until it is solved. `told` is set once a phone took the push; an open row no phone took yet (the
+until it is solved, which for voice, the browser and the model takes one that worked since the
+server started. `told` is set once a phone took the push; an open row no phone took yet (the
 switch off, no APNs, no token) is tried again every tick, and «solved» goes only to a row that
 was told. A robot unpaired or paired to another account while it was gone is closed with
 nothing said. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
@@ -2735,7 +2736,8 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   (`doc_id` `listen-<id>`, sealed text: title, when, summary, points, suggested tasks; no
   embedding), the summary one `background.call("listen_summary")` with the words as data.
 - **After.** Chat and call share `listen_save` (`summary` false: the words alone), `listen_discard`
-  (words emptied, the row gone at once) and `listen_tasks_add` (`which`: numbers from one; waits for
+  (words emptied, the row gone at once; a saved one with its note, on his yes, and deleting the
+  note takes the words too) and `listen_tasks_add` (`which`: numbers from one; waits for
   his yes through `confirm`, added once each), and since 20 Dec 2026 `listen_sessions` (his ended
   and saved sessions as the app's page lists them, or one with its kept summary, points and
   tasks; never the words heard). In the chat, `context.LISTEN_RULE` says listening works in a call

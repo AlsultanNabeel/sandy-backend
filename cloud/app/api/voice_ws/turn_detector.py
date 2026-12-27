@@ -499,6 +499,10 @@ async def _device_to_live(reader: "_DeviceReader", session, recent: "_RecentAudi
                     await _close_turn("quiet frames")
             # Idle silence before any speech: don't forward it, saves bandwidth.
     finally:
+        lis = state.get("listen")
+        if heard_only and utter_pcm and lis is not None and lis.listening:
+            # The line went while someone was still talking: what was heard of it is kept.
+            lis.utterance(bytes(utter_pcm), speech_ms, time.monotonic())
         if frame_task is not None:
             frame_task.cancel()
 

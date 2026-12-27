@@ -144,6 +144,13 @@ def number(n: object) -> str:
     return text.translate(_AR_DIGITS) if _current.get() == AR else text
 
 
+def span(n: int, unit: str) -> str:
+    """«دقيقة»، «ساعتين»، «٣ ساعات»، «١٢ مهمة»; «one minute», «2 hours»."""
+    size = "one" if n == 1 else "two" if n == 2 else "few" if n <= 10 else "many"
+    text = say(f"span_{size}_{unit}", n=number(n))
+    return f"one {text}" if n == 1 and _current.get() == EN else text
+
+
 # The months as they are said where Sandy speaks Arabic, and their English short names.
 MONTHS = {AR: ("كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب",
                "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"),
@@ -607,7 +614,7 @@ PHRASES = {
     "tool_said_table_query": {"ar": "البحث بجداولك", "en": "looking things up in your tables"},
     "tool_said_table_export": {"ar": "تصدير جداولك", "en": "exporting your tables"},
     "tool_said_table_restore": {"ar": "إرجاع نسخة جدول", "en": "going back to a table's version"},
-    # A span said as people say it (`tools_tasks._span`): one, two, three to ten, eleven on.
+    # A count said as people say it (`span`, `tools_tasks._span`): one, two, three to ten, eleven on.
     "span_one_minute": {"ar": "دقيقة", "en": "minute"},
     "span_two_minute": {"ar": "دقيقتين", "en": "2 minutes"},
     "span_few_minute": {"ar": "{n} دقايق", "en": "{n} minutes"},
@@ -620,6 +627,10 @@ PHRASES = {
     "span_two_day": {"ar": "يومين", "en": "2 days"},
     "span_few_day": {"ar": "{n} أيام", "en": "{n} days"},
     "span_many_day": {"ar": "{n} يوم", "en": "{n} days"},
+    "span_one_task": {"ar": "مهمة وحدة", "en": "task"},
+    "span_two_task": {"ar": "مهمتين", "en": "2 tasks"},
+    "span_few_task": {"ar": "{n} مهام", "en": "{n} tasks"},
+    "span_many_task": {"ar": "{n} مهمة", "en": "{n} tasks"},
     "every_span": {"ar": "كل {span}", "en": "every {span}"},
     # A list's change, told with no model (`task_diff.template`).
     "list_hid_done": {"ar": "فضّيت اللي تمّ من «{list}» ({n})، وبيضلّوا محفوظين بتاريخهم ✅",
@@ -1257,20 +1268,27 @@ PHRASES.update({
     "listen_saved": {"ar": "حفظت الملاحظة «{title}» ✅", "en": "Saved the note «{title}» ✅"},
     "listen_saved_before": {"ar": "هاي الجلسة محفوظة من قبل، بتلاقيها بالملاحظات.",
                             "en": "That session is already saved; you'll find it in your notes."},
-    "listen_saved_tasks": {"ar": "فيها {n} مهام مقترحة، ما ضفتهم. بدك أضيفهم؟",
-                           "en": "It has {n} suggested tasks, not added. Want me to add them?"},
+    "listen_saved_tasks": {"ar": "وطلع منها {tasks} للاقتراح، ما ضفت إشي. بدك أضيف؟",
+                           "en": "It suggests {tasks}, not added. Shall I add?"},
     "listen_summary_failed": {"ar": "ما قدرت أعمل الملخص هلّق، بس النص محفوظ شهر. بجرّب كمان شوي؟",
                               "en": "I couldn't make the summary just now, but the words are kept for a month. Try again in a bit?"},
     "listen_discarded": {"ar": "تمام، ما حفظتها ومسحت النص.", "en": "OK, I didn't keep it and the words are gone."},
-    "listen_tasks_confirm": {"ar": "ضيف {n} مهام لقائمة المهام: {tasks}", "en": "add {n} tasks to your task list: {tasks}"},
-    "listen_tasks_added": {"ar": "ضفت {n} مهام لقائمة المهام ✅", "en": "Added {n} tasks to your task list ✅"},
+    "listen_tasks_confirm": {"ar": "تضيف {n} لقائمة المهام: {tasks}", "en": "add {n} to your task list: {tasks}"},
+    "listen_tasks_added": {"ar": "ضفت {n} لقائمة المهام ✅", "en": "Added {n} to your task list ✅"},
     "listen_tasks_not_added": {"ar": "ما زبط أضيف المهام هلّق، ولا وحدة انضافت. جرّب كمان شوي.",
                                "en": "I couldn't add the tasks just now, none of them went in. Try again in a bit."},
     "listen_tasks_none": {"ar": "ما في مهام مقترحة لسا ما انضافت من هالجلسة.",
                           "en": "There are no suggested tasks from that session left to add."},
     "listen_task_from": {"ar": "من ملاحظة «{title}»", "en": "From the note «{title}»"},
+    "listen_task_when": {"ar": "الموعد زي ما انحكى: {due}", "en": "When, as it was said: {due}"},
+    "listen_no_such_task": {"ar": "ما في مهمة رقم {n} بهالجلسة، فيها {tasks}.",
+                            "en": "There is no task {n} in that session; it has {tasks}."},
+    "held_listen_discard": {"ar": "تمسح جلسة «{title}» مع ملاحظتها وكل الكلام اللي انسمع فيها",
+                            "en": "delete the session «{title}» with its note and every word heard in it"},
+    "listen_erased": {"ar": "مسحت الجلسة وملاحظتها وكل اللي انسمع فيها.",
+                      "en": "Deleted the session, its note and everything heard in it."},
     "listen_note_title": {"ar": "جلسة استماع", "en": "Listening session"},
-    "listen_note_when": {"ar": "{when}، {minutes} دقيقة", "en": "{when}, {minutes} min"},
+    "listen_note_when": {"ar": "{when}، {span}", "en": "{when}, {span}"},
     "listen_note_points": {"ar": "النقاط:", "en": "Points:"},
     "listen_note_tasks": {"ar": "المهام المقترحة (ما انضافت):", "en": "Suggested tasks (not added):"},
 })

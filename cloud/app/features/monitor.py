@@ -71,8 +71,8 @@ SAY = {
               "en": ("Your robot is offline", "Your robot has been offline for ten minutes. Check its power and Wi-Fi.")},
     "database": {"ar": ("قاعدة البيانات وقفت", "قاعدة البيانات وقفت."),
                  "en": ("The database was down", "The database was down.")},
-    "back": {"ar": ("انحلّت: {title}", "رجع كل شي تمام بعد {minutes} دقيقة."),
-             "en": ("Solved: {title}", "All good again after {minutes} min.")},
+    "back": {"ar": ("انحلّت: {title}", "رجع كل شي تمام بعد {span}."),
+             "en": ("Solved: {title}", "All good again after {span}.")},
 }
 
 _lock = threading.Lock()
@@ -114,6 +114,16 @@ def tried(what: str) -> bool:
     nothing about it."""
     with _lock:
         return what in _in_row
+
+
+def _works(what: str) -> bool:
+    """Whether what is no longer counted as failing did work since this process started: a restart
+    forgets the count, and that is not the end of the outage."""
+    from app.utils import circuit_breaker
+
+    if what == "model":
+        return circuit_breaker.answered(MODEL_BREAKER)
+    return what not in ("voice", "browser") or tried(what) and not fails_in_row(what)
 
 
 def _backup_at(db) -> Optional[datetime]:
@@ -202,7 +212,7 @@ def _words(what: str, minutes: Optional[int]) -> tuple:
     if minutes is None:
         return title, body
     back_title, back_body = SAY["back"][language]
-    return back_title.format(title=title), back_body.format(minutes=lang.number(minutes))
+    return back_title.format(title=title), back_body.format(span=lang.span(minutes, "minute"))
 
 
 def _tell(users: List[str], what: str, minutes: Optional[int] = None,
@@ -316,7 +326,7 @@ def tick(db=None, now: Optional[datetime] = None) -> None:
             key = f"alert:{what}"
             if bad and _open(db, key, what, owners, now):
                 logger.warning("[monitor] %s is failing", what)
-            elif not bad and (row := _close(db, key, now)):
+            elif not bad and _works(what) and (row := _close(db, key, now)):
                 _solved(row, now)
                 logger.info("[monitor] %s is solved", what)
         gone = {f"alert:robot:{r['node_id']}": r for r in robots_gone(db, now)}

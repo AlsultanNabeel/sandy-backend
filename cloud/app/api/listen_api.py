@@ -78,7 +78,7 @@ def register_listen_api(app):
     @app.route("/api/listen/<listen_id>/discard", methods=["POST"])
     @_switched
     def api_listen_discard(claims, listen_id):
-        return _run("listen_discard", claims, {"listen_id": listen_id})
+        return _run("listen_discard", claims, {"listen_id": listen_id}, confirmed=True)   # the page asked him
 
     @app.route("/api/listen/<listen_id>/tasks", methods=["POST"])
     @_switched

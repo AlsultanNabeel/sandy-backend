@@ -3,12 +3,17 @@ no task added; its tasks are added only on his yes; none of it without the `list
 In both languages."""
 from __future__ import annotations
 
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
-from app.brain import lang, loop, tools, tools_listen
+from app.brain import lang, loop, tools, tools_listen, when
 from app.brain.ctx import TurnCtx
 from app.features import listen_store as LS
+from app.utils.time import USER_TZ
 from app.utils.user_profiles import active_user_profile_context
 
 DIGEST = {
@@ -133,7 +138,7 @@ def test_tasks_wait_for_a_yes_and_are_added_on_it(brain_db, on, language):  # no
     _turn(ScriptedModel(text_reply("ok")), "اه" if language == "ar" else "yes", state["pending_state"])
     rows = list(brain_db["sandy_items"].find({"list": "tasks"}))
     assert [r["text"] for r in rows] == [t["text"] for t in DIGEST[language]["tasks"]]
-    assert rows[0]["data"]["due_date"] == DIGEST[language]["tasks"][0]["due"]
+    assert rows[0]["due"].astimezone(USER_TZ).weekday() == 3 and rows[1]["due"] is None     # Thursday
 
 
 def test_only_the_ones_he_names_and_never_twice(brain_db, on):  # noqa: F811
@@ -203,3 +208,55 @@ def test_a_task_that_was_not_saved_is_not_said_nor_marked_added(brain_db, on, mo
     out = _run("listen_tasks_add", confirmed=True)
     assert not out["ok"] and out["reply"] == lang.PHRASES["listen_tasks_not_added"]["ar"]
     assert not brain_db[LS.COLLECTION].find_one({"_id": sid}).get("tasks_added")
+
+
+def test_a_day_said_in_an_older_session_is_counted_from_it_and_unread_words_stay(brain_db, on, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(tools_listen, "_summarised", lambda *_: {
+        "title": "ت", "summary": "م", "points": [],
+        "tasks": [{"text": "احجز القاعة", "due": "بكرا"}, {"text": "كلّم أحمد", "due": "لما يرجع من السفر"}]})
+    sid = _session()
+    said = datetime.now(timezone.utc) - timedelta(days=3)
+    brain_db[LS.COLLECTION].update_one({"_id": sid}, {"$set": {"started_at": said}})
+    assert _run("listen_tasks_add", confirmed=True)["ok"]
+    hall, call_him = brain_db["sandy_items"].find()
+    assert when.aware_utc(hall["due"]).astimezone(USER_TZ).date() == (
+        said.astimezone(USER_TZ) + timedelta(days=1)).date()
+    assert call_him["due"] is None and "لما يرجع من السفر" in call_him["data"]["notes"]
+
+
+def test_a_number_that_is_not_there_is_said(brain_db, on):  # noqa: F811
+    _session()
+    out = _run("listen_tasks_add", which=[9])
+    assert not out["ok"] and not out.get("needs_confirmation") and "٩" in out["reply"] and "٣ مهام" in out["reply"]
+
+
+@pytest.mark.parametrize("count, said", [(1, "مهمة وحدة"), (2, "مهمتين"), (3, "٣ مهام")])
+def test_tasks_are_counted_as_people_count(brain_db, on, count, said):  # noqa: F811
+    _session()
+    assert said in _run("listen_tasks_add", confirmed=True, which=list(range(1, count + 1)))["reply"]
+
+
+def test_two_yeses_at_once_add_each_task_once(brain_db, on, monkeypatch):  # noqa: F811
+    _session()
+    marked = LS.mark_tasks_added
+    monkeypatch.setattr(LS, "mark_tasks_added", lambda *a: (time.sleep(0.03), marked(*a)))
+    both = [threading.Thread(target=_run, args=("listen_tasks_add",), kwargs={"confirmed": True}) for _ in range(2)]
+    [t.start() for t in both]
+    [t.join() for t in both]
+    assert brain_db["sandy_items"].count_documents({}) == 3
+
+
+@pytest.mark.parametrize("by", ["the note", "the session"])
+def test_a_saved_session_deleted_takes_every_word_with_it(brain_db, on, by):  # noqa: F811
+    from app.blocks import entries
+    sid = _session()
+    note = _run("listen_save")["note_id"]
+    if by == "the note":
+        with active_user_profile_context(A):
+            assert entries.delete(note)
+    else:
+        asked = _run("listen_discard")
+        assert asked["needs_confirmation"] and "اجتماع المشروع" in asked["summary"] and len(_notes(brain_db)) == 1
+        assert _run("listen_discard", confirmed=True)["ok"]
+    with active_user_profile_context(A):
+        assert LS.recent() == [] and LS.lines(LS.get(sid)) == [] and _notes(brain_db) == []
