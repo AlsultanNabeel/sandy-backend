@@ -343,13 +343,16 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 # What the tools did stands until she answers, past a tool's own turn.
                 if not in_tool_turn:
                     tools.turn_worked.clear()
+                    carried.untold.clear()
                     tools.switched.clear()
                 tools.tool_turn["said"].clear()
             if fix and not _is_listening(live_state):
                 # She has said it already; she is told at once to put it right.
                 await turn.tell(fix, True, "honesty correction")
 
-            if live_state.get("end_after_reply"):
+            # The tool's own turn may end with nothing said: her goodbye is the next one
+            # (`session` ends the call itself if none comes).
+            if live_state.get("end_after_reply") and (goodbye_from or not in_tool_turn):
                 # Hang up once the goodbye has played: a clean close ends the board's call.
                 left = goodbye_s - (time.monotonic() - goodbye_from) if goodbye_from else 0.0
                 await asyncio.sleep(min(max(left, 0.0) + 0.5, _GOODBYE_MAX_S))

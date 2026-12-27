@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterable, List
 
 # Letters written more than one way, and the marks he may leave out.
 _SPELLINGS = ("اأإآٱ", "وؤ", "يىئ", "هة")
-_MARKS = "[ً-ْـ]*"
+_MARKS = "[\u064b-\u0652\u0640]*"
 # «بالبحر»، «للسيارة»، «سيارات»: what is written onto a word, before it and after it.
 _BEFORE = re.compile(r"^(?:[وبلفك]?ال|لل)(?=\w{2})")
 _AFTER = re.compile(r"(?<=\w{2})(?:ات|[ةه])$")

@@ -15,11 +15,15 @@ scenes stay.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 
+from pymongo.errors import DuplicateKeyError
+
 from app.blocks import _base, schedules
+from app.brain import lang
 from app.db import configure, get_db
 from app.utils import flags
 from app.utils.tenant_db import scoped
@@ -165,13 +169,16 @@ def add_scene(name: str, label: str = "", icon: str = "🎛️",
         return {"ok": False, "error": "empty_name"}
     if coll.find_one({"name": name}):
         return {"ok": False, "error": "exists"}
-    coll.insert_one({
-        "name": name,
-        "label": (label or name).strip(),
-        "icon": (icon or "🎛️").strip(),
-        "actions": _clean_actions(actions or []),
-        "updated_at": _now(),
-    })
+    try:
+        coll.insert_one({
+            "name": name,
+            "label": (label or name).strip(),
+            "icon": (icon or "🎛️").strip(),
+            "actions": _clean_actions(actions or []),
+            "updated_at": _now(),
+        })
+    except DuplicateKeyError:       # the same tap, twice at once
+        return {"ok": False, "error": "exists"}
     return {"ok": True, "name": name}
 
 
@@ -183,6 +190,17 @@ def unknown_devices(actions: List[Dict[str, Any]]) -> List[str]:
     names = [str(a.get("device", "")).strip().lower() for a in _clean_actions(actions)]
     known = get_devices(names)
     return [n for n in dict.fromkeys(names) if n not in known and n not in _LEGACY]
+
+
+def not_taken(actions: List[Dict[str, Any]]) -> Optional[tuple]:
+    """(the device's label, what it does take) for the first value its device cannot do; None when
+    each can, so a scene is not saved that would fail when he runs it."""
+    from app.features.device_store import command_payload
+
+    for device, value in _resolve(_clean_actions(actions))[0]:
+        if _payload(device, value) is None:
+            return device.get("label") or device["name"], command_payload(device, "set", value).get("allowed") or []
+    return None
 
 
 def delete_scene(name: str) -> Dict[str, Any]:
@@ -237,21 +255,28 @@ def apply_scene(name: str) -> Dict[str, Any]:
     }
 
 
+def _labels(names: List[str]) -> List[str]:
+    from app.features.device_store import get_devices
+    return [d.get("label") or n for n, d in get_devices(names).items()]
+
+
 def restore_room() -> Dict[str, Any]:
     """Puts the devices the last scene changed back as they were, and drops its timers. One that
     did not take it keeps what it was, so asking again finishes the rest."""
     from app.features.device_store import before_scene, forget_before_scene
 
-    actions = before_scene()
+    kept = before_scene()
+    actions = [a for a in kept if a["value"]]
+    not_known = _labels([a["device"] for a in kept if not a["value"]])
     if not actions:
-        return {"ok": False, "error": "nothing_kept"}
+        return {"ok": False, "error": "nothing_kept", **({"not_known": not_known} if not_known else {})}
     pending = _base.coll(_base.SCHEDULES)
     if pending is not None:
         pending.update_many(_SCENE_TIMERS,
                             {"$set": {"status": "cancelled"}})
     r = _actuate(actions)
     forget_before_scene(r["took"])
-    return {"ok": True, **r}
+    return {"ok": True, **r, "not_known": not_known}
 
 
 def _legacy_targets() -> Dict[str, Dict[str, Any]]:
@@ -296,10 +321,10 @@ def _resolve(actions: List[Dict[str, Any]]) -> tuple:
             if name in _LEGACY:
                 skipped.append(_LEGACY[name][1])
             else:
-                unknown.append(name)
+                unknown.append(name if re.search("[ء-ي]", name) else lang.say("scene_gone_device"))
             continue
         resolved.append([device, _value_for(device, str(a.get("value") or ""))])
-    return resolved, list(dict.fromkeys(skipped)), unknown
+    return resolved, list(dict.fromkeys(skipped)), list(dict.fromkeys(unknown))
 
 
 def _actuate(actions: List[Dict[str, Any]]) -> Dict[str, Any]:

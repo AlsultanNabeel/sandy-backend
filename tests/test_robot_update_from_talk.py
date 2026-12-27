@@ -109,3 +109,22 @@ def test_no_robot_is_said(robot):
     robot["sandy_nodes"].delete_many({"user_id": "userA"})
     r = _run(action="status")
     assert not r["ok"] and r["error"] == "no_robot" and r["reply"]
+
+
+def test_a_version_the_robot_gave_up_on_is_neither_promised_nor_asked_for(robot):
+    _release(robot)
+    robot["sandy_robot_events"].insert_one({"user_id": "userA", "node_id": "8421", "kind": "update",
+                                            "why": "buried", "detail": "0.13.14"})
+    status = _run(action="status")
+    assert status["update_waiting"] == "" and status["gave_up_on"] == "0.13.14"
+    assert "installs_by_itself" not in status
+    r = _run(action="update", weak_signal=True)
+    assert not r["ok"] and "0.13.14" in r["reply"] and robot.sent == []
+
+
+def test_a_weak_signal_is_said_and_his_word_sends_it_anyway(robot):
+    _release(robot)
+    robot["sandy_nodes"].update_one({"node_id": "8421"}, {"$set": {"telemetry": {"rssi": -88}}})
+    r = _run(action="update")
+    assert not r["ok"] and "ضعيف" in r["reply"] and robot.sent == []
+    assert _run(action="update", weak_signal=True)["ok"] and robot.sent

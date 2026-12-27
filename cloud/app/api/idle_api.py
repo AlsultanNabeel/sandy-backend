@@ -61,13 +61,15 @@ def register_idle_api(app):
     @_switched
     def api_idle_set(claims):
         body = request.get_json(silent=True) or {}
-        on = body.get("on")
+        for switch in ("on", "talk", "unmute"):
+            if body.get(switch) is not None and not isinstance(body[switch], bool):
+                return jsonify({"ok": False, "error": "bad_value"}), 400     # «false» in quotes is no yes
         try:
-            idle_life.configure(on=bool(on) if on is not None else None,
-                                pace=body.get("pace") if body.get("pace") is not None else None,
+            idle_life.configure(on=body.get("on"),
+                                pace=body.get("pace"),
                                 mute_minutes=body.get("mute_minutes"),
                                 unmute=bool(body.get("unmute")),
-                                talk=bool(body["talk"]) if body.get("talk") is not None else None)
+                                talk=body.get("talk"))
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "bad_value"}), 400
         return jsonify(_page(str(claims.get("user_id") or ""))), 200

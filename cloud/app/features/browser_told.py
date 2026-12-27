@@ -95,15 +95,8 @@ def _tell(row: Dict[str, Any]) -> None:
 
 
 def _push(uid: str, body: str) -> None:
-    from app.brain import lang
-    from app.features import push_tokens_store
-    from app.services import apns
-    if not apns.is_configured():
-        return
-    for token in push_tokens_store.tokens_for_user(uid):
-        ok, status = apns.send(token, lang.say("push_title"), body[:180], data={"kind": "browser"})
-        if not ok and status == "gone":
-            push_tokens_store.unregister_token(token)
+    from app.features import jobs
+    jobs.push(uid, body, "browser")
 
 
 # Why a fill stopped, by the gate or at his yes, as told to him.

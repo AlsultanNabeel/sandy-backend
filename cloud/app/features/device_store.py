@@ -390,15 +390,16 @@ def keep_before_scene(planned: Dict[str, str]) -> None:
             continue
         if "before_scene" in d and d.get("state") == planned[name]:
             kept.append(name)
-        elif d.get("state"):
-            coll.update_one({"name": name}, {"$set": {"before_scene": d["state"]}})
+        else:
+            # "" for one whose state is not known: the restore says so.
+            coll.update_one({"name": name}, {"$set": {"before_scene": d.get("state") or ""}})
             kept.append(name)
     coll.update_many({"before_scene": {"$exists": True}, "name": {"$nin": kept}},
                      {"$unset": {"before_scene": ""}})
 
 
 def before_scene() -> List[Dict[str, str]]:
-    """The kept states as scene actions ({device, value})."""
+    """The kept states as scene actions ({device, value}), value "" where it was not known."""
     coll = _coll()
     if coll is None:
         return []

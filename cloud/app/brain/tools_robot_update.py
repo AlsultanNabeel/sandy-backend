@@ -65,6 +65,9 @@ def robot_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if action == "status":
         out = {"ok": True, "version": version, "online": bool(node.get("online")),
                "update_waiting": waiting}
+        if waiting and ota_night.turned_down(ctx.user_id, node["node_id"], waiting, for_good=True):
+            return {**out, "update_waiting": "", "gave_up_on": waiting,
+                    "note": "it tried that version, went back to its own, and will not install it: it waits for a newer one"}
         if waiting and flags.on(ota_night.SWITCH, ctx.user_id):
             out["installs_by_itself"] = (f"{ota_night.FROM_HOUR}:00-{ota_night.TO_HOUR}:00 "
                                          "his time, when he is not using it")
@@ -77,8 +80,8 @@ def robot_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     r = ota_check.check_now(node["node_id"], ctx.user_id, force=args.get("weak_signal") is True)
     if not r.get("ok"):
         why = r.get("error") or "not_sent"
-        if why in ("offline", "already_asked", "not_sent"):
-            return refused(why, reply=lang.say(f"robot_update_{why}"))
+        if why in ("offline", "already_asked", "not_sent", "turned_down", "weak_signal"):
+            return refused(why, reply=lang.say(f"robot_update_{why}", version=waiting))
         return refused(why)
     return {"ok": True, "sent": True, "version": version, "to": waiting, "restarts": True}
 

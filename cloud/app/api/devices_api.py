@@ -33,7 +33,7 @@ PAIR_NEEDS_PRESENCE = True
 
 # What a «check for updates» that did not go out answers (`features/ota_check.check_now`).
 _OTA_CODES = {"off": 404, "not_found": 404, "offline": 409, "already_asked": 429,
-              "not_sent": 503}
+              "not_sent": 503, "turned_down": 409, "weak_signal": 409}
 
 
 def _bad(error: str, extra: dict | None = None, code: int = 400):

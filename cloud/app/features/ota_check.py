@@ -40,6 +40,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from app.db import get_db
 from app.features import trace_store
 from app.utils import flags
+from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,8 @@ COLLECTION = "sandy_ota_asks"
 ADDRESS = "{node_id}/ota"
 # The one value besides an empty one (`sandy_commands.c`).
 FORCE = "force"
+# On a signal weaker than this (dBm) the board puts the download off (`sandy_ota.c`, `OTA_MIN_RSSI`).
+MIN_SIGNAL = -80
 # One ask of each kind per robot in this many seconds.
 ASK_EVERY_S = 60
 # An update he asked for is offered at any hour for this long: its download may fail on a weak
@@ -159,6 +162,20 @@ def let_through_now(node_id: str) -> bool:
         {"_id": slot, "expire_at": {"$gt": _now()}}, {"_id": 1}) is not None
 
 
+def _held_back(node: Dict[str, Any], force: bool) -> str:
+    """Why the robot would take the ask and install nothing: it gave this version up after its
+    trials (``turned_down``), or its Wi-Fi is too weak and he did not say to go on (``weak_signal``)."""
+    from app.features import firmware_store, ota_night
+    running = str(node.get("firmware_version") or "")
+    waiting = (firmware_store.manifest_for(node["node_id"], running) or {}).get("version")
+    if not waiting:
+        return ""
+    if ota_night.turned_down(current_user_id() or "", node["node_id"], waiting, for_good=True):
+        return "turned_down"
+    signal = (node.get("telemetry") or {}).get("rssi")
+    return "weak_signal" if not force and isinstance(signal, int) and signal < MIN_SIGNAL else ""
+
+
 def _ask(node_id: str, force: bool) -> Dict[str, Any]:
     # Imported here: the device stack pulls in the robot's link (C9).
     from app.features.node_store import get_node
@@ -172,6 +189,9 @@ def _ask(node_id: str, force: bool) -> Dict[str, Any]:
     if not node.get("last_seen") or not node.get("online"):
         return {"ok": False, "error": "offline",
                 "firmware_version": str(node.get("firmware_version") or "")}
+    held = _held_back(node, force)
+    if held:
+        return {"ok": False, "error": held, "firmware_version": str(node.get("firmware_version") or "")}
     slot = _slot(node_id, force)
     if not take_slot(slot):
         return {"ok": False, "error": "already_asked"}
@@ -192,7 +212,7 @@ def check_now(node_id: str, user_id: str, force: bool = False) -> Dict[str, Any]
     """Ask the caller's robot ``node_id`` to check for an update now, with ``force`` to install
     it even on a weak signal. Runs in the caller's
     tenant context. ``error``: ``off`` (switch), ``not_found`` (not his), ``offline``,
-    ``already_asked`` (within the minute, nothing sent), ``not_sent`` (the robot never said it took it)."""
+    ``already_asked`` (within the minute, nothing sent), ``turned_down`` or ``weak_signal`` (`_held_back`), ``not_sent`` (the robot never said it took it)."""
     node_id = (node_id or "").strip()
     if not flags.on(FLAG, user_id):
         return {"ok": False, "error": "off"}

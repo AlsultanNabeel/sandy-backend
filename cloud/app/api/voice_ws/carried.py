@@ -5,11 +5,31 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as TookTooLong
 from typing import Any, Dict, List, Optional
 
-from app.api.voice_ws.memory import get_voice_identity
+from app.api.voice_ws._config import TOOL_TIMEOUT_S
+from app.api.voice_ws.memory import _save_voice_turn, get_voice_channel, get_voice_identity
+from app.brain import lang
 from app.features import trace_store
+from app.utils.thread_pool import submit_background
+
+
+def _remember(asked: str, ran: "List[Future[Dict[str, Any]]]", user_id: str, channel: str) -> None:
+    """The call ended before she told him what his last request came to: what was done is kept in
+    what she remembers of the talk, so the next call or chat knows it and does it once."""
+    did = []
+    for tool in ran:
+        try:
+            result = tool.result(timeout=TOOL_TIMEOUT_S)
+        except (CancelledError, TookTooLong, RuntimeError, ValueError, OSError):
+            continue
+        if result.get("ok") and result.get("reply"):
+            did.append(str(result["reply"]))
+    if did:
+        with lang.using(lang.of(asked)):
+            _save_voice_turn(asked, lang.say("voice_done_untold", what=" ".join(did)), user_id, channel)
 
 
 class _Carried:
@@ -36,6 +56,8 @@ class _Carried:
         # tells her (`_ToolRounds.tell_undelivered`).
         self.undelivered: List["tuple[str, str]"] = []
         self.on_undelivered: Optional[Any] = None
+        # The tools of the request she has not answered yet, running or done (`_remember`).
+        self.untold: "List[Future[Dict[str, Any]]]" = []
         self.new_turn()
 
     def new_turn(self) -> None:
@@ -56,6 +78,9 @@ class _Carried:
     def close(self) -> None:
         # A turn she never answered (the call ended after its tool) is still kept.
         self.finish_trace(" ".join(self.heard), "")
+        if self.untold and self.heard:
+            submit_background(_remember, " ".join(self.heard), list(self.untold), get_voice_identity(),
+                              get_voice_channel(), _label="voice-untold")
         for task in list(self.rounds):
             task.cancel()
         self.tx.shutdown(wait=False)

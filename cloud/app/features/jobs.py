@@ -375,20 +375,20 @@ def _on_call(uid: str, job_id: str, body: str) -> bool:
     return inbox.put(uid, job_id, body)
 
 
-def push(uid: str, body: str) -> bool:
+def push(uid: str, body: str, kind: str = "job") -> bool:
     """On his phone, quiet in his quiet hours; False with no push keys or no phone."""
     from app.brain import lang
     from app.features import notify_prefs, push_tokens_store
     from app.services import apns
     if not apns.is_configured():
         return False
-    wanted, silent = notify_prefs.push_rule(uid, "job")
+    wanted, silent = notify_prefs.push_rule(uid, kind)
     if not wanted:
         return False
     sent = False
     for token in push_tokens_store.tokens_for_user(uid):
         ok, status = apns.send(token, lang.say("push_title"), body[:180],
-                               data={"kind": "job", "sync": "chat"}, silent=silent)
+                               data={"kind": kind, "sync": "chat"}, silent=silent)
         sent = sent or ok
         if not ok and status == "gone":
             push_tokens_store.unregister_token(token)

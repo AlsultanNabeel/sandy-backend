@@ -15,13 +15,13 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401 (fixture)
 from test_idle_life import MINE, NOON, STATION, beats, run, sent  # noqa: F401 (fixture)
 
+from app.brain import tools
+from app.brain.ctx import TurnCtx
 from app.features import idle_life, radio_store
 from app.utils.user_profiles import active_user_profile_context
 
 
 def tool(**args):
-    from app.brain import tools
-    from app.brain.ctx import TurnCtx
     with active_user_profile_context(A):
         return tools.execute("idle_moves", args, TurnCtx(user_id="userA"))
 
@@ -119,7 +119,6 @@ def test_the_chat_and_the_call_reach_the_same_settings(sent, brain_db):  # noqa:
 
 
 def test_the_tool_needs_the_switch(sent, brain_db, monkeypatch):  # noqa: F811
-    from app.brain import tools
     assert "idle_moves" in {t["function"]["name"] for t in tools.openai_tools("userA")}
     monkeypatch.setenv("SANDY_FLAGS", '{"idle_life": []}')   # on by default: off only when set
     assert "idle_moves" not in {t["function"]["name"] for t in tools.openai_tools("userA")}
@@ -159,3 +158,14 @@ def test_the_chat_and_the_call_try_a_moment(sent, brain_db):  # noqa: F811
     got = tool(action="try", moment="bored")
     assert got["ok"] and beats(sent)[-1]["move"] == "bounce"
     assert tool(action="try", moment="backflip")["ok"] is False
+
+
+def test_moves_on_ends_a_quiet_he_asked_for(sent, brain_db):  # noqa: F811
+    assert tool(action="mute", minutes=60)["ok"] and tool(action="on")["ok"]
+    assert mine(idle_life.settings, "userA")["muted_until"] is None
+
+
+def test_a_no_sent_as_a_word_clears_no_birthday(sent, brain_db):  # noqa: F811
+    with active_user_profile_context(A):
+        out = tools.execute("birthday_set", {"clear": "false", "month": 6, "day": 6}, TurnCtx(user_id="userA"))
+    assert out["ok"] and mine(idle_life.settings, "userA")["birthday"] == {"month": 6, "day": 6}
