@@ -75,10 +75,11 @@ REMINDER_ONLY = ("reminder",)
 TASK_ONLY = ("task",)
 QUICK = tuple(k for k in RUNNABLE if k not in TASK_ONLY)
 FOCUS = ("focus",)          # not rows: the phases that are over (`_move_focus`)
+UPKEEP = ("upkeep",)        # nor these: the steps of `run_upkeep`, each by its name
 # Who does each tick's work, accounts side by side (`crew`): no account waits on another's slow
 # push, robot or task. The reminders' tick goes on soonest, being the one he hears the clock by.
 CREWS = {REMINDER_ONLY: Crew("reminders", 6, 3), QUICK: Crew("schedules", 4, 20), TASK_ONLY: Crew("tasks", 2, 20),
-         FOCUS: Crew("focus", 2, 20)}
+         FOCUS: Crew("focus", 2, 20), UPKEEP: Crew("upkeep", 2, 50)}
 # How long a reminder stays on her face. A `text:` line has no expiry on the board, so the
 # server takes it down; only if it is still the last thing put on that screen.
 FACE_HOLD_S = 30
@@ -518,12 +519,10 @@ def run_upkeep(mongo_db) -> None:
     """The minute's work no one waits for, a job of its own, so a slow mail service or model holds
     no scene or bell: what the channels hold for a task's results goes, for each account it may
     (`notify.flush`), the night's scan, what a restart cut off, her idle moves, the night's updates.
-    A step that fails keeps none of the others."""
-    for step in (_flush_held, _scan_routines, _finish_listening, _sweep_jobs, _idle_life, _night_updates):
-        try:
-            step(mongo_db)
-        except Exception:  # noqa: BLE001 — logged; the steps after it go on
-            logger.exception("[schedules] a step of the minute's upkeep failed")
+    One that is slow or fails keeps none of the others."""
+    steps = {"mail": _flush_held, "routines": _scan_routines, "listening": _finish_listening,
+             "jobs": _sweep_jobs, "idle": _idle_life, "updates": _night_updates}
+    CREWS[UPKEEP].round(steps, lambda name: steps[name](mongo_db) or 0)
 
 
 def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> int:

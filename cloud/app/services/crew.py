@@ -31,7 +31,7 @@ class Crew:
             try:
                 return work(uid)
             except Exception as exc:  # noqa: BLE001 — one account never stops the others
-                logger.warning("[schedules] user %s failed: %s", uid, exc)
+                logger.warning("[schedules] %s: %s failed: %s", self.name, uid, exc)
                 return 0
 
         def over(uid: str, future: Future) -> None:
