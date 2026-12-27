@@ -23,11 +23,15 @@ logger = logging.getLogger(__name__)
 
 
 def _in_words(error: str) -> str:
-    """A fault as he can read it: a page that never answered, a browser that dropped; any other as
-    it was kept (`browser_job._fault`)."""
+    """A fault as he can read it: a page that never answered, a browser that did not start or that
+    dropped; any other as it was kept (`browser_job._fault`)."""
     from app.brain import lang
     kind = str(error).split(":")[0]
-    return lang.say("fault_timeout") if kind.endswith("TimeoutError") else lang.say("fault_browser") if kind == "DriverError" else error
+    if kind.endswith("TimeoutError"):
+        return lang.say("fault_timeout")
+    if kind != "DriverError":
+        return error
+    return lang.say("fault_browser" if any(w in error for w in ("went away", "machine failed", "too much")) else "fault_no_browser")
 
 
 def _forget_question(row: Optional[Dict[str, Any]]) -> None:

@@ -933,8 +933,8 @@ PHRASES = {
     "fill_orders": {"ar": "⚠️ وقّفت التعبئة على {site}: الصفحة فيها كلام بيحاول يعطيني أوامر. ما نفّذت منه شي.",
                     "en": "⚠️ I stopped filling the form on {site}: the page has words that try to give me orders. "
                           "I did none of it."},
-    "fill_busy": {"ar": "في تعبئة إلك لسا مفتوحة. خلّصها أو وقّفها، وبعدين بعبّي هاي.",
-                  "en": "You already have a form fill open. Finish or stop it, then I'll fill this one."},
+    "fill_busy": {"ar": "في تعبئة إلك لسا مفتوحة. خلّصها أو وقّفها، وبعدين ببلّش بهاي.",
+                  "en": "You already have a form fill open. Finish or stop it, then I'll start this one."},
     "fill_busy_server": {"ar": "المتصفح مشغول هلّق، جرّب كمان شوي.",
                          "en": "The browser is busy right now; try again in a bit."},
     "fill_cost": {"ar": "وقّفت التعبئة على {site}: وصلت حدّ الكلفة ({usd})، وما انبعت شي.",

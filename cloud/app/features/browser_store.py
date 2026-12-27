@@ -153,7 +153,7 @@ def open_jobs() -> List[Dict[str, Any]]:
     except PyMongoError:
         logger.warning("[browser] could not list fills", exc_info=True)
         return []
-    return [{"id": r["_id"], "site": r.get("site", ""), "status": r.get("status"), "thread": r.get("thread_id") or "",
+    return [{"id": r["_id"], "site": r.get("site", ""), "status": r.get("status"), "mode": r.get("mode") or FILL, "thread": r.get("thread_id") or "",
              "created_at": r["created_at"].replace(tzinfo=r["created_at"].tzinfo or timezone.utc).isoformat()}
             for r in rows]
 
