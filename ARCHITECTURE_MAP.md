@@ -1509,9 +1509,11 @@ scan to the pending rows however many there are.
 Three request-path collections are keyed by hand, each on the caller's id on every
 call: `sandy_stm` (`<thread>:<user>` plus a `user_id` field), `sandy_pending_state`
 (`_id` `<chat_id>:<thread>` and a `chat_id` filter) and `conversations`
-(`user_id`). The infrastructure stores that key on something other than a tenant
-(users, nodes, voiceprints, push tokens, usage, photos' GridFS) are listed with a
-reason in `tests/test_tenant_scoping_guard.py`.
+(`user_id`). A caller that names the account itself (a route's claims, a background job after its
+turn, the album on its `chat_id`) uses `scoped_for(db, user, name)`, the same scope. Every
+function that opens a person's collection raw (the robot's own link by its id, sweeps over every
+account, counters whose `_id` is the account) is named with its reason in
+`tests/test_tenant_scoping_guard.py`, which reads the whole of `cloud/app`.
 
 One read across users that is no store (`CROSS_USER_READS` in the same test): the night's routine
 scan, `routines.accounts_to_scan`, which reads only ids (`sandy_event_seq`'s `_id`s and
@@ -4376,7 +4378,9 @@ most by `user_id` or `chat_id`, `sandy_voice_enroll` by `_id`, `turn_stops` by i
 Every collection the code opens is either erased there or named in
 `account_delete.NOT_ERASED` with its reason (hardware keys, TTL'd nonces, firmware);
 `tests/test_every_collection_is_erased_or_excused.py` reads the code (`db[...]`, `scoped(db, …)`,
-the blocks' `_base.coll(…)`, GridFS) and fails on a collection that is neither; a task's
+the blocks' `_base.coll(…)`, GridFS; `tests/collections_in_code.py`) and fails on a collection that
+is neither, or whose name it cannot read; a store that writes outside the scope has its own write
+tried against the erase (`tests/test_review_account_delete.py`); a task's
 `sandy_task_state` and `sandy_task_results` go with the account and with a reset. A partial erase answers 500 `partial` with a
 `message`, keeps the account row, and keeps the photo rows when their GridFS bytes
 could not go (the rows are the way back to them), so asking again carries on from

@@ -74,6 +74,7 @@ from app.features.browser_store import (
 )
 from app.features.browser_view import _last_look, _logged, _note
 from app.utils import timed
+from app.utils.tenant_db import scoped_for
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +141,7 @@ def _admitted(job_id: str, user_id: str, began: datetime) -> None:
             **_base.written_before(job_id, began)}
     db = get_db()
     try:
-        if db[COLLECTION].count_documents({**held, "user_id": str(user_id)}) >= config.SANDY_BROWSER_FILLS_EACH:
+        if scoped_for(db, user_id, COLLECTION).count_documents(held) >= config.SANDY_BROWSER_FILLS_EACH:
             raise Busy("busy")
         # Across every account and every process of the server.
         if db[COLLECTION].count_documents(held) >= config.SANDY_BROWSER_FILLS:

@@ -57,7 +57,7 @@ def test_the_album_tools_are_offered_with_the_album(album):
 
 def test_a_photo_added_in_the_app_is_found_by_her(album):
     saved = album.save_photo("u1", b"jpeg", name="مع سامي", albums=["المؤتمر"])
-    album.set_ai_metadata(saved["_id"], "شابين بقاعة مؤتمرات", ["مؤتمر", "قاعة"])
+    album.set_ai_metadata(saved["chat_id"], saved["_id"], "شابين بقاعة مؤتمرات", ["مؤتمر", "قاعة"])
     out = _run("photos_find", query="قاعة")
     assert out["ok"] and [p["name"] for p in out["photos"]] == ["مع سامي"]
     by_album = _run("photos_find", album="المؤتمر")
@@ -101,7 +101,7 @@ def test_the_dead_photo_log_kind_is_gone():
     "الموقف", "صورة الموقف", "بصوره الموقف", "موقف السيارة", "صور الموقف", "صورة الموقف تبعت السيارات", "سيارات"])
 def test_his_words_find_a_photo_however_he_spells_them(album, asked):
     saved = album.save_photo("u1", b"jpeg", name="p1")
-    album.set_ai_metadata(saved["_id"], "معلومات عن موقف سيارات", [])
+    album.set_ai_metadata(saved["chat_id"], saved["_id"], "معلومات عن موقف سيارات", [])
     album.save_photo("u1", b"other", name="بحر أزرق وقارب")
     assert [p["name"] for p in _run("photos_find", query=asked)["photos"]] == ["p1"]
     assert [p["name"] for p in _run("photos_find", query="صورة البحر")["photos"]] == ["بحر أزرق وقارب"]

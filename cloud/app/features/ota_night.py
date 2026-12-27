@@ -79,13 +79,12 @@ def turned_down(owner: str, node_id: str, offered: str, *, for_good: bool = Fals
     would promise an update that never installs. ``for_good``: only one it gave up on (`buried`)."""
     from app.db import get_db
     from app.features import robot_events
-    db = get_db()
-    if db is None:
-        return False
+    from app.utils.tenant_db import scoped_for
     # By its owner first: the collection's `user_id+at` index serves it.
-    return db[robot_events.COLL].find_one({"user_id": owner, "node_id": node_id, "kind": "update",
-                                           "detail": offered,
-                                           "why": {"$in": ["buried"] if for_good else ["rolled_back", "buried"]}}) is not None
+    his = scoped_for(get_db(), owner, robot_events.COLL)
+    return his is not None and his.find_one({
+        "node_id": node_id, "kind": "update", "detail": offered,
+        "why": {"$in": ["buried"] if for_good else ["rolled_back", "buried"]}}) is not None
 
 
 def _tell(owner: str, node_id: str, version: str, now: datetime) -> bool:

@@ -229,3 +229,13 @@ def scoped(mongo_db: Any, name: str, field: str = "user_id",
     if not tenant:
         return None
     return ScopedCollection(mongo_db[name], tenant, field=field, bump=bump)
+
+
+def scoped_for(mongo_db: Any, user_id: Any, name: str,
+               field: str = "user_id") -> Optional[ScopedCollection]:
+    """``scoped()`` for the account a caller names itself (a route's claims, a background job
+    after its turn); None with no db or no account. Its writes feed no cached persona (no bump)."""
+    tenant = str(user_id or "")
+    if mongo_db is None or not tenant:
+        return None
+    return ScopedCollection(mongo_db[name], tenant, field=field, bump=False)

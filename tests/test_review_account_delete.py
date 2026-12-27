@@ -1,10 +1,21 @@
 """A partial erase is reported as partial and keeps the account row; the chat
 threads are erased with everything else."""
+from datetime import datetime, timezone
+
 import mongomock
+import pytest
+from collections_in_code import opened
+from cryptography.fernet import Fernet
 from pymongo.errors import PyMongoError
 
 from app import db as appdb
-from app.features import account_delete
+from app.api.voice_ws import inbox
+from app.api.voice_ws import tools as voice_tools
+from app.brain import stm, stops
+from app.features import (
+    account_delete, allowance, monitor, push_tokens_store, speaker_id, usage_store,
+)
+from app.services import nudge_scheduler
 
 
 def _db():
@@ -254,3 +265,45 @@ def test_his_rules_and_suggestions_go_with_the_account_and_with_a_reset():
             assert d[name].find_one({"_id": "r1"}) is None
             assert d[name].find_one({"_id": "r2"}) is not None
         appdb.reset()
+
+
+# The collections nothing opens through the account's scope, which would write his id on each row
+# by itself: each with a store's own write into it, so the test below sees the row as it is kept.
+NOW = datetime.now(timezone.utc)
+WRITERS = {
+    "sandy_call_inbox": lambda db: inbox.put("u1", "job-1", "خلص"),
+    "sandy_monitor": lambda db: monitor._open(db, "robot:gone:8421", "robot", ["u1"], NOW, owner="u1"),
+    "sandy_nudge_locks": lambda db: nudge_scheduler._claim_daily_lock(db, "u1", "2026-12-27"),
+    "sandy_prompt_cache": lambda db: voice_tools._shared_put("u1", 1, False, "نص"),
+    "sandy_push_tokens": lambda db: push_tokens_store.register_token("u1", "tok-1"),
+    "sandy_stm": lambda db: stm.save("t1", "u1", "مرحبا", "أهلين"),
+    "sandy_usage_daily": lambda db: usage_store.check_and_record("u1", daily_limit=9, per_min_limit=9),
+    "sandy_usage_monthly": lambda db: allowance.add("u1", {"chat": 0.01}),
+    "sandy_usage_rl": lambda db: usage_store.within_minute_limit("u1", "search", 9),
+    "sandy_voice_enroll": lambda db: speaker_id.start_enrollment("u1"),
+    "sandy_voiceprints": lambda db: speaker_id._save_profile("u1", b"x" * 8, 3),
+    "turn_stops": lambda db: stops.request("u1", "t1", "كان"),
+}
+
+
+def _erased():
+    return {*account_delete._BY_USER, *account_delete._BY_ID, *account_delete._BY_ID_PREFIX,
+            account_delete._STM}
+
+
+def test_a_store_outside_the_scope_has_its_write_tried_here():
+    by_scope = {o.name for o in opened() if not o.raw}
+    assert _erased() - by_scope == set(WRITERS), (
+        "an erased collection written outside the account's scope needs its writer in WRITERS")
+
+
+@pytest.mark.parametrize("name", sorted(WRITERS))
+def test_the_erase_finds_what_the_store_wrote(monkeypatch, name):
+    """Named for deletion is not enough: the row must carry what the erase looks for."""
+    monkeypatch.setattr(speaker_id, "_get_fernet", lambda key=Fernet(Fernet.generate_key()): key)
+    d = _db()
+    WRITERS[name](d)
+    assert d[name].count_documents({}) > 0, "the writer kept nothing"
+    assert account_delete.delete_account("u1")["ok"]
+    assert list(d[name].find()) == []
+    appdb.reset()

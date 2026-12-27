@@ -1,73 +1,101 @@
-"""Guard: the tenant-scoped data tier must not silently regrow a raw second tier.
+"""Guard: a person's rows are reached through their account's scope, and nowhere else unnoticed.
 
-Per-tenant user data goes through ``app.utils.tenant_db.scoped`` (see
-``test_tenant_isolation.py``, which runs every such store through the isolation
-contract). A handful of feature stores legitimately touch a *raw* collection —
-they are infrastructure or keyed on something other than the tenant id — and
-each is listed below with the reason it is allowed.
+Per-tenant data goes through ``app.utils.tenant_db`` (``scoped``, or ``scoped_for`` when the
+caller names the account; ``test_tenant_isolation.py`` runs every such store through the isolation
+contract). A few functions open such a collection raw: they act on every account (a sweep, a
+robot's own link, the owner's page), or key on something that is the account already. Each is
+named below, by function, with the reason.
 
-This test fails when a NEW feature store starts using a raw ``get_db()[...]``
-collection. That is the moment to decide: either route the data through
-``scoped()`` (if it is per-tenant user data — the common case), or add the file
-here with a one-line justification (if it is genuinely infra). Either way the
-choice becomes explicit and reviewed, instead of a forgotten filter leaking one
-tenant's rows into another's — the class of bug this guard exists to prevent.
+The whole of ``cloud/app`` is read (``collections_in_code``), so a NEW raw access, in a new file or
+in one named here, fails until somebody decides: route it through the scope (the common case), or
+name it here with a line saying why. Collections with no person in them
+(``account_delete.NOT_ERASED``) and index creation are free.
 """
+from collections_in_code import opened
 
-import pathlib
-import re
+from app.features.account_delete import NOT_ERASED
 
-FEATURES_DIR = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app" / "features"
-
-# file -> why it is allowed to touch a raw (non-scoped) collection
+# file -> (the functions that may, why)
 ALLOWED_RAW = {
-    "push_tokens_store.py": "infra: cross-tenant scheduler fan-out, keyed by device token",
-    "usage_store.py": "rate-limit/metering, keyed by composite _id '<user_id>:<date>'",
-    "allowance.py": "metering, keyed by composite _id '<user_id>:<month>'; the owner's page reads all",
-    "users_store.py": "the identity/tenant table itself — it manages tenants",
-    "speaker_id.py": "owner voiceprint, keyed by _id=str(chat_id)",
-    "node_store.py": "the paired robots, keyed by node_id (device infra)",
-    "photo_album.py": "album meta keyed by chat_id/photo_id alongside GridFS",
-    "trace_store.py": "writes go through ScopedCollection; the owner-only trace and cost pages read across tenants",
+    # ── Keyed on the account itself, on every call ──
+    "features/users_store.py": ("collection", "the account table itself"),
+    "features/usage_store.py": ("_counted within_minute_limit _add_seconds take_browser_call refund "
+                                "_seconds_today check_and_record", "counters, _id '<user>:<date>'"),
+    "features/allowance.py": ("set_limit everyone add _row notice",
+                              "counters, _id '<user>:<month>'; the owner's page reads all"),
+    "features/speaker_id.py": ("start_enrollment enrollment_progress add_enrollment_clip _save_profile "
+                               "_verification_on _print_row get_profile_vector", "a voiceprint, _id = the user"),
+    "brain/pending.py": ("save claim load waiting", "_id '<user>:<thread>' and a chat_id filter"),
+    "brain/stm.py": ("_stm_collection", "key '<thread>:<user>', or a user_id filter"),
+    "brain/stops.py": ("request take _poll", "_id '<user>:<thread>'"),
+    "api/voice_ws/tools.py": ("_shared_get _shared_put _shared_latest tenant_uses_voice",
+                              "the cached instruction, _id and user_id the account's"),
+    "utils/tenant_version.py": ("_coll", "cache stamps, _id = the user"),
+    "features/push_tokens_store.py": ("_coll", "_id = the phone's token, which moves between accounts; "
+                                      "reads are by user_id"),
+    "api/voice_ws/inbox.py": ("_coll", "a line for his call: taken by user_id, and swept for everyone"),
+    "features/storage_cap.py": ("used", "file sizes, by the ids his own photo rows hold"),
+    "features/account_delete.py": ("_erase _erase_photo_blobs", "erases one account by its id"),
+    "services/nudge_scheduler.py": ("_claim_daily_lock", "_id 'send:<user>:<day>'"),
+    # ── The robot speaks for itself, before any account is known: keyed on its id ──
+    "features/node_store.py": ("pair_precheck pair_node get_node_any_tenant ingest_status set_last_ir "
+                               "_keep_erase", "a robot's row, by node_id"),
+    "features/device_keys.py": ("register_factory_key reopen_enrolment", "whose robot this is, by node_id"),
+    "features/ir_learn.py": ("captured", "a robot's captured code, by node_id, then as its owner"),
+    "features/robot_events.py": ("record", "a robot's event, written with its owner's id"),
+    # ── Work over every account: finds whose turn it is, then goes on in that account's scope ──
+    "features/idle_life.py": ("tick", "the robots that are on"),
+    "features/ota_night.py": ("tick", "the robots that are on"),
+    "features/monitor.py": ("_open _close _told_now _backup_at _robot_state robots_gone report tick",
+                            "the server's own alerts, and the robots gone quiet"),
+    "features/focus_store.py": ("users_with_phase_over ensure_one_active", "whose phase ended; doubles closed before the index"),
+    "features/radio_store.py": ("sweep", "radios left playing"),
+    "features/listen_store.py": ("finish_stale init_listen_store", "listening left open; the indexes"),
+    "features/jobs.py": ("sweep", "jobs whose worker is gone"),
+    "features/browser_job.py": ("_admitted", "how many fills run on the whole server"),
+    "features/browser_sessions.py": ("_release _cut close_orphans sweep", "sessions whose holder is gone, by job id"),
+    "features/routines.py": ("_claim accounts_to_scan", "whose routines to read tonight: ids only"),
+    "features/trace_store.py": ("_raw", "the owner's traces and cost pages"),
+    "notify/__init__.py": ("users_with_held", "who has a result waiting"),
+    "services/schedule_runner.py": ("users_with_due", "who has something due"),
+    # ── At boot, or for indexes ──
+    "api/conversations_api.py": ("_coll _turns", "makes the indexes, then the account's scope"),
+    "features/chat_lines.py": ("_lines", "makes the indexes, then the account's scope"),
+    "blocks/changes.py": ("init_changes_store", "makes the indexes"),
+    "blocks/vector_index.py": ("ensure", "makes the search index"),
+    "features/attachments.py": ("ensure_expiry", "dates the rows that have no expiry"),
+    "features/photo_album.py": ("init_photo_album", "opens the files' bucket"),
 }
 
-_RAW_ACCESS = re.compile(r"get_db\(\)\[")
+
+def _allowed():
+    return {(file, function) for file, (functions, _why) in ALLOWED_RAW.items()
+            for function in functions.split()}
 
 
-def _files_with_raw_access():
-    found = set()
-    for path in FEATURES_DIR.glob("*.py"):
-        if _RAW_ACCESS.search(path.read_text(encoding="utf-8")):
-            found.add(path.name)
-    return found
+def _raw():
+    return {(o.file, o.function): (o.name, o.line) for o in opened()
+            if o.raw and not o.index_only and o.name not in NOT_ERASED
+            and not o.file.startswith("utils/tenant_db")}
 
 
-def test_no_new_raw_tenant_data_store():
-    found = _files_with_raw_access()
-    unexpected = found - set(ALLOWED_RAW)
-    assert not unexpected, (
-        "New raw (non-scoped) collection access in feature store(s): "
-        f"{sorted(unexpected)}. Route per-tenant data through app.utils.tenant_db."
-        "scoped(); if this is genuinely infra, add it to ALLOWED_RAW with a reason."
-    )
+def test_no_new_raw_access_to_a_person_s_rows():
+    new = {f"{file}:{line} {function}": name for (file, function), (name, line) in _raw().items()
+           if (file, function) not in _allowed()}
+    assert not new, (
+        f"raw (non-scoped) access to collections that hold people's rows: {new}. Go through "
+        "app.utils.tenant_db (scoped, scoped_for), or name the function in ALLOWED_RAW with why.")
 
 
-def test_allowlist_has_no_stale_entries():
-    """Keeps the allowlist honest: an entry that no longer uses raw access should
-    be removed so the list keeps meaning something."""
-    found = _files_with_raw_access()
-    stale = set(ALLOWED_RAW) - found
-    assert not stale, f"ALLOWED_RAW lists files that no longer use raw access: {sorted(stale)}"
+def test_every_allowance_is_still_used():
+    stale = _allowed() - set(_raw())
+    assert not stale, f"ALLOWED_RAW names functions that no longer open anything raw: {sorted(stale)}"
 
 
-# Reads across users that are not a store: file -> the one function, and why only ids leave it.
-CROSS_USER_READS = {
-    "routines.py": ("accounts_to_scan", "the night's routine scan: the ids of accounts with a log "
-                    "or a turn yesterday, read raw from sandy_event_seq and sandy_traces; every read "
-                    "after it is in that account's tenant"),
-}
-
-
-def test_reads_across_users_are_named():
-    for name, (fn, _why) in CROSS_USER_READS.items():
-        assert f"def {fn}(" in (FEATURES_DIR / name).read_text(encoding="utf-8")
+def test_the_reader_tells_raw_from_scoped():
+    """Or the guard would pass by seeing nothing."""
+    ways = {}
+    for o in opened():
+        ways.setdefault(o.name, set()).add(o.raw)
+    assert ways["sandy_rules"] >= {False} and ways["sandy_photos"] >= {False, True}
+    assert ways["sandy_users"] == {True}

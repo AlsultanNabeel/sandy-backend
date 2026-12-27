@@ -50,7 +50,7 @@ from app.integrations import mcp_auth, mcp_client
 from app.integrations.mcp_auth import Door
 from app.integrations.mcp_client import McpError
 from app.utils import flags
-from app.utils.tenant_db import scoped
+from app.utils.tenant_db import scoped, scoped_for
 from app.utils.thread_pool import submit_background
 from app.utils.user_profiles import current_user_id
 
@@ -488,11 +488,11 @@ def remove(key: str) -> bool:
 
 def end_for(user_id: str) -> None:
     """Every sign-in of the account ended at its service, as its rows are about to be erased."""
-    db = get_db()
-    if db is None:
+    his = scoped_for(get_db(), user_id, COLLECTION)
+    if his is None:
         return
     # بلا سقف: a sign-in left out would stay open at its service.
-    for row in db[COLLECTION].find({"user_id": user_id, "auth": {"$nin": ["", None]}}):
+    for row in his.find({"auth": {"$nin": ["", None]}}):
         submit_background(_end, row, user_id, _label="connection-end")
 
 

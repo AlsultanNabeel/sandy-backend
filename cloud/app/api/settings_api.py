@@ -19,6 +19,7 @@ from app.api.auth_handlers import require_auth
 from app.db import get_db
 from app.features import notify_prefs, robot_voice
 from app.brain import lang
+from app.utils.tenant_db import scoped_for
 
 _MAX_FEEDBACK_CHARS = 4000
 _MAX_META_CHARS = 80
@@ -70,11 +71,10 @@ def register_settings_api(app):
             return jsonify({"error": "empty", "message": lang.say("note_empty")}), 400
         if len(text) > _MAX_FEEDBACK_CHARS:
             return jsonify({"error": "too_long", "message": lang.say("note_too_long", n=_MAX_FEEDBACK_CHARS)}), 400
-        db = get_db()
-        if db is None:
+        notes = scoped_for(get_db(), claims.get("user_id"), "sandy_feedback")
+        if notes is None:
             return jsonify({"error": "not_saved", "message": lang.say("not_saved")}), 503
-        db["sandy_feedback"].insert_one({
-            "user_id": claims.get("user_id") or "",
+        notes.insert_one({
             "text": text,
             "version": str(body.get("version") or "")[:_MAX_META_CHARS],
             "device": str(body.get("device") or "")[:_MAX_META_CHARS],
