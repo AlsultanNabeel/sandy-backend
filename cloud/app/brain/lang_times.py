@@ -21,6 +21,8 @@ PHRASES = {
     "edited_to": {"ar": "عدّلت {names} لـ{time} ✅", "en": "Moved {names} to {time} ✅"},
     "moved_once": {"ar": "نقلت {names} هالمرة بس لـ{time}، والباقي على وقته ✅",
                    "en": "Moved {names} to {time} this time only; the rest stay as they were ✅"},
+    "ring_let_go": {"ar": "{names}: ما في تذكير {day}، والباقي على وقته. الجاي {time} ✅",
+                    "en": "{names}: no reminder {day}; the rest stay as they were. Next: {time} ✅"},
     "time_gone": {"ar": "هالوقت راح. لأي وقت بدك ياه؟", "en": "That time has already passed. When would you like it?"},
     "message_to_self": {"ar": "رسالتك لنفسك", "en": "your message to yourself"},
     "timer_missed": {"ar": "حاولت أبعت الأمر «{text}» وما وصل للجهاز، فما صار. جرّب تتأكد إنه شغّال ومتصل.",

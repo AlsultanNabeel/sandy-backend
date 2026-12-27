@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from app.brain import lang
+from app.brain.matching import match_key
 from app.utils.arabic_days import (
     WEEKDAY_TO_AR_NAME, find_day_in_text, has_explicit_time, next_weekday_date, parse_date_from_text,
     resolve_day_name_to_iso,
@@ -148,6 +149,21 @@ _PART_OF_MONTH = re.compile(r"(?<!\w)(?:ب)?([اأآ]خر|[اأ]ول|نص|end of
                             r"(?:شهر|month)(\s+(?:الجاي|القادم|التاني))?(?!\w)")
 # An hour with no part of the day for a wake-up on another day, or every day, is the morning's.
 WAKING = re.compile(r"(?<!\w)(?:صح[يّ]+ني|فيق[يو]*ني|wake)(?!\w)")
+# «بكرا بعد ٦», «بعد الساعة ٦»: the hour itself, where «بعد ٦ ساعات» counts from now.
+_AFTER_HOUR = re.compile(r"(?<!\w)بعد\s+(?:(?:ال)?ساع[ةه]\s+)?(\d{1,2}(?:[:.]\d{2})?)(?![\d:.])"
+                         r"(?!\s*(?:دق|ساع|يوم|[اأ]?يام|[اأ]سبوع|[اأ]سابيع|شهر|شهور|[اأ]شهر|سن))")
+_AFTER_THE_HOUR = re.compile(r"(?<!\w)بعد\s+(?:ال)?ساع[ةه]\s+(?=\d)")
+# «ليلة السفر ٩ المسا», «قبل العيد الساعة ٥», "the day before the trip at 9": a day counted from
+# something of his.
+_BY_ANOTHER = re.compile(r"(?<!\w)[وب]?(?:قبل|بعد|ليل[ةه]|عشي[ةه]|يوم|نهار|before|after|(?:day|night|morning|evening)\s+of)\s+"
+                         r"(?:the\s+|my\s+|يوم\s+|ليل[ةه]\s+)?([^\W\d]+)")
+# What follows those words and is a part of any day, a count or a day of its own, not such a thing.
+_ANY_DAYS = re.compile(r"(?:ال)?(?:صبح|صباح|فجر|ض[هح]ر|ظهر|عصر|مغرب|مسا[ءً]*|عشا[ءً]*|ليل|غدا[ءً]*|فطور|فطار|ترويق[ةه]|سحور|دوام|شغل|نوم|"
+                       r"صلا[ةه]|جيم|قهو[ةه]|مدرس[ةه]|جامع[ةه]|دقيق[ةه]|دقايق|دقائق|ساع[ةه]|ساعات|ساعتين|نص|نصف|ربع|ثلث|تلت|شوي|شوي[ةه]|"
+                       r"يوم|يومين|[اأ]يام|[اأ]سبوع|[اأ]سبوعين|[اأ]سابيع|شهر|شهرين|شهور|[اأ]شهر|سن[ةه]|ما|كم|كل|هيك|هاد|هلق|هلا|"
+                       r"بكر[اةه]|غدا?ً?|اليوم|امبارح|مبارح|[اأ]مس)"
+                       r"|the|a|an|today|tomorrow|midnight|noon|work|school|lunch|dinner|breakfast|sleep|bed|half|quarter|"
+                       r"minutes?|hours?|days?|weeks?|months?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve")
 _TOMORROW = {"بكرا", "بكرة", "بكره", "غدا", "غداً", "tomorrow"}
 
 
@@ -212,6 +228,30 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     return _read_clock(text, now)[1]
 
 
+def by_another(text: str) -> bool:
+    """Whether the words count the day from something that is no date («ليلة السفر», «قبل العيد»)
+    and name no other day, or name a month without its day: an hour beside them is no hour of
+    today, which is what the clock would have made of it (27 Dec 2026)."""
+    t = in_digits(_spaced(text))
+    if calendar_date.month_alone(t):
+        return True
+    named = [m[1] for m in _BY_ANOTHER.finditer(t) if not _ANY_DAYS.fullmatch(m[1])
+             and find_day_in_text(m[1]) is None]
+    if not named or calendar_date.find(t) or _MONTH_DAY.search(t) or _PART_OF_MONTH.search(t):
+        return False
+    words = set(re.sub(r"[^\w\s]", " ", t).split())
+    return find_day_in_text(" ".join(words)) is None and not words & (_TOMORROW | _TODAY)
+
+
+def names_a_date(text: str) -> bool:
+    """Whether the words give one day of the calendar («٣ شباط», «يوم ١٥», «الأحد الجاي», «بكرا»),
+    not only a day of the week."""
+    t = in_digits(_spaced(text))
+    return bool(_is_iso(str(text or "").strip()) or calendar_date.find(t) or _MONTH_DAY.search(_HOW_OFTEN.sub(" ", t))
+                or _PART_OF_MONTH.search(t) or _COMING.search(t) or _AFTER_TOMORROW.search(t)
+                or set(re.sub(r"[^\w\s]", " ", t).split()) & (_TOMORROW | _TODAY))
+
+
 def _read_clock(text: str, now: Optional[datetime] = None, waking: bool = False,
                 every: bool = False) -> Tuple[bool, Optional[datetime]]:
     """(whether the words name an hour, the next such moment or None when it is over): «عالخمسة»،
@@ -233,6 +273,9 @@ def _read_clock(text: str, now: Optional[datetime] = None, waking: bool = False,
     if _behind(t, now or datetime.now(USER_TZ)):
         return False, None
     t, later = _AFTER_TOMORROW.subn(" ", t)
+    t = _AFTER_THE_HOUR.sub("الساعة ", t)
+    if later or said or month_day or month_part or find_day_in_text(t) is not None or set(t.split()) & (_TOMORROW | _TODAY):
+        t = _AFTER_HOUR.sub(r"الساعة \1", t)
     if _RELATIVE.search(t):
         return False, None
     part = _PART_FIRST.search(t)
@@ -324,8 +367,6 @@ NOW_DELAY = timedelta(minutes=1)
 
 
 def is_now(text: str) -> bool:
-    from app.brain.matching import match_key
-
     return match_key(str(text or "")) in _NOW
 
 
@@ -361,6 +402,8 @@ def parse_when(text: str, *, due: bool = False, waking: bool = False,
         # Written out but in the past or over a year away: refused, never handed to the
         # clock words, which read the month and day as an hour.
         return None
+    if by_another(text):
+        return None
     read, clock = _read_clock(text, waking=waking, every=every)
     if read:
         return clock if clock is not None and clock <= now_utc() + FAR else None
@@ -380,6 +423,8 @@ def parse_when(text: str, *, due: bool = False, waking: bool = False,
         return datetime(day.year, day.month, day.day, 9, tzinfo=USER_TZ).astimezone(timezone.utc)
     if _behind(_spaced(text), datetime.now(USER_TZ)):
         return None
+    if due and match_key(text) in _TODAY_KEYS:
+        return datetime.now(USER_TZ).replace(hour=9, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
     iso = _parse_with_model(text)
     if not iso and not has_explicit_time(text):
         # Day-only phrases still resolve without a model; a clock time never falls to 9am.
@@ -395,14 +440,13 @@ def parse_when(text: str, *, due: bool = False, waking: bool = False,
 # A day said by itself, in his calendar: its offset from today.
 _DAYS = {"today": 0, "اليوم": 0, "النهارده": 0, "tomorrow": 1, "بكرا": 1, "بكره": 1, "غدا": 1,
          "yesterday": -1, "امبارح": -1, "مبارح": -1, "امس": -1, "البارحه": -1}
+_TODAY_KEYS = {match_key(w) for w in ("اليوم", "لليوم", "النهارده", "today")}
 _IN_DAYS = re.compile(r"^(?:بعد|in)\s+(\d+|يومين|two)\s*(?:ايام|يوم|days?)?$")
 
 
 def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
     """A day on his calendar from ISO or words («بكرا», «امبارح», «الجمعة الجاية», «بعد يومين»,
     «next Friday»), past ones too, by the code alone: no model is called. None when unread."""
-    from app.brain.matching import match_key
-
     raw = str(text or "").strip()
     if not raw:
         return None
@@ -419,6 +463,8 @@ def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
     if found:
         n = 2 if found[1] in ("يومين", "two") else int(found[1])
         return today + timedelta(days=n)
+    if by_another(raw):
+        return None
     spaced = _spaced(raw)
     behind = _behind(spaced, now)
     if behind is not None:

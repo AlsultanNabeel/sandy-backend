@@ -460,6 +460,8 @@ def _each(writes: List[Callable[[], None]]) -> None:
 def _content(message: str, attachments, history, ctx: TurnCtx) -> Any:
     """His message for the model, with what he sent now, else the earlier picture he asks about."""
     before = [] if attachments else said_with.earlier(message, history)
+    if before:
+        ctx.artifacts["outside"] = True   # as when it came: words that are not his
     return said_with.user_content(message, before or list(attachments), bool(before),
                                   ctx.artifacts.setdefault("notices", []))
 

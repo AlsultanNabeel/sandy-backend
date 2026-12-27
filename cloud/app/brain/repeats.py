@@ -145,3 +145,23 @@ def starts(rule: str, at: datetime) -> Optional[datetime]:
     from app.services.schedule_runner import next_occurrence
 
     return next_occurrence(rule, at, at - timedelta(seconds=1)) if rule else at
+
+
+_WEEK = re.compile(r"FREQ=WEEKLY;BYDAY=([A-Z,]+)(?:;BYHOUR=\d+)?(?:;BYMINUTE=\d+)?")
+
+
+def from_now(rule: str, at: datetime, words: str = "") -> datetime:
+    """Where a repeat set now is counted from. «كل أحد وأربعا الساعة ١٠» said on a Sunday evening is
+    read as an hour on Sunday, the next one a week away, and Wednesday's meeting went by unsaid
+    (27 Dec 2026): when the day in ``words`` is only one of the repeat's own, or there is none, it
+    is counted from today at that hour. A date he gave («من ٣ شباط», «الجاي») stays the start."""
+    week = _WEEK.fullmatch(rule)
+    if not (week or (rule == NAMED["daily"] and not words)) or when.names_a_date(words):
+        return at
+    day = when.find_day_in_text(when.in_digits(words))
+    if words and (day is None or _BYDAY[day] not in week[1].split(",")):
+        return at
+    here = at.astimezone(USER_TZ)
+    now = datetime.now(USER_TZ)
+    today = here.replace(year=now.year, month=now.month, day=now.day)
+    return min(at, (today if today > now else today + timedelta(days=1)).astimezone(timezone.utc))

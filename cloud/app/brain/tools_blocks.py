@@ -14,7 +14,7 @@ from app.brain import when as W
 from app.brain.categorize import CATEGORIES, categorize_later
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.matching import match_key, match_rows
-from app.brain.tools_recall import MAX_ROWS, entry_row, list_name_of
+from app.brain.tools_recall import MAX_ROWS, _without_lines, entry_row, list_name_of
 from app.features import money, people_store
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.time import USER_TZ
@@ -179,15 +179,54 @@ def _with_purchase(picked: List[Dict[str, Any]], recent: List[Dict[str, Any]]) -
                      and c.get("turn") in turns and c["row"] in linked]
 
 
+def _redo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """«لا رجّعيهم»، «لا كان صح» after an undo: what it took back is made again (`changes.redo`),
+    the last undo's, or the last ``count`` rows, or the one ``match_text`` names."""
+    gone = changes.undone()
+    if not gone:
+        return refused("no undo to take back", reply=lang.say("undo_nothing"))
+    said, count = str(args.get("match_text") or "").strip(), _minutes(args.get("count"))
+    if said:
+        rows = [{"id": c["_id"], "text": decrypt_field(c.get("label") or "")} for c in gone]
+        m = match_rows(said, rows)
+        if m["status"] not in ("matched", "ambiguous") or m.get("tier") == "fuzzy":
+            return refused("nothing by that name was undone", reply=lang.say("undo_not_found", said=said))
+        picked = [next(c for c in gone if c["_id"] == m["matches"][0]["id"])]
+    elif count and count > 0:
+        rows_back = list(dict.fromkeys(c["row"] for c in gone))[:count]
+        picked = [c for c in gone if c["row"] in rows_back]
+    else:
+        picked = [c for c in gone if c["undone_in"] == gone[0]["undone_in"]]
+    picked.sort(key=lambda c: (c["at"], c.get("seq") or 0))
+    try:
+        # The items that undo opened again with an expense it took away are ticked again first.
+        bought = {i for c in picked for i in ((c.get("after") or {}).get("data") or {}).get("item_ids") or []}
+        for turn in dict.fromkeys(c["undone_in"] for c in picked):
+            changes.undo([c for c in changes.of_turn(turn) if c["coll"] == _base.ITEMS
+                          and c["op"] == "updated" and c["row"] in bought], for_good=True)
+        done = changes.redo(picked)
+    except TableError as exc:
+        return refused(exc.code, refused=exc.kind, reply=exc.message())
+    if not done:
+        return refused("nothing made again", reply=lang.say("undo_failed"))
+    names = list(dict.fromkeys(decrypt_field(c.get("label") or "") for c in picked))
+    return {"ok": True, "undone": done, "items": names,
+            "reply": lang.say("undo_done", names=lang.say("sep").join(f"«{n}»" for n in names[:3] if n))}
+
+
 def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """«تراجعي»، «لا رجّعيه»، «غلطت رجّعيها»، «رجّعي الحليب»، «رجّعي آخر تلاتة»: what was
     deleted comes back as it was, what was changed gets its old values, what was added
     goes. With nothing named, everything the last change did (one reply, or one tool of a
     call), however much was said since; `match_text` names a row, `count` takes the last
-    that many rows. Seven days back (`blocks.changes`). Devices are not undone."""
+    that many rows; `again` takes the undo itself back. Seven days back (`blocks.changes`).
+    Devices are not undone."""
+    if args.get("again") is True:
+        return _redo(args, ctx)
     recent = [c for c in changes.recent() if c.get("turn") != ctx.turn_id]
     if not recent:
-        return refused("nothing to undo", reply=lang.say("undo_nothing"))
+        return refused("nothing to undo; if he wants back what an undo took away, again=true",
+                       reply=lang.say("undo_nothing"))
     said = str(args.get("match_text") or "").strip()
     count = _minutes(args.get("count"))
     if said:
@@ -296,7 +335,14 @@ def _log_targets(args: Dict[str, Any], ctx: TurnCtx, kind: Optional[str], pool, 
     if picked is not None:
         return picked
     if args.get("id") or args.get("ids") or args.get("match_text"):
-        return _named(args, pool, getter)
+        found = _named(args, pool, getter)
+        if found.get("error") == "not found" and pool:
+            # A shop printed in English and said in Arabic, a day other than today's: she has the
+            # newest ones to pick from by id, instead of telling him it is not there.
+            found["newest"] = [{k: r[k] for k in ("id", "kind", "text", "at", "data") if k in r}
+                               for r in _without_lines(pool[:NEWEST])]
+            found["tell"] = "If one of `newest` is the one he means, call again with its id"
+        return found
     if pool:
         return {"rows": pool[:1]}
     return refused("nothing logged",
@@ -458,6 +504,8 @@ def _names(rows: List[Dict[str, Any]]) -> str:
 # More rows than this deleted in one turn is a big delete, and waits for a yes (as emptying a
 # list or a kind does); an edit of any number of rows runs at once and is undone by «تراجعي».
 BULK_ROWS = 5
+# The log rows given back when the name he said is none of them.
+NEWEST = 5
 
 
 def _same(before: List[Dict[str, Any]], fetch) -> bool:

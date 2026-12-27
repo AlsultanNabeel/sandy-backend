@@ -25,6 +25,7 @@ NAMED_ELSEWHERE = {
     ("utils/tenant_db.py", "scoped_for"): "its callers",
     ("blocks/_base.py", "coll"): "its callers",
     ("blocks/_base.py", "undo"): "the changes it puts back, each in a block's own collection",
+    ("blocks/changes.py", "_as_they_are"): "the rows an undo is about to put back, in the collections `_base.undo` names",
     ("blocks/boards.py", "_coll"): "its callers",
     ("blocks/tables.py", "_coll"): "its callers",
     ("features/usage_store.py", "_counted"): "its callers",
