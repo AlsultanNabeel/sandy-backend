@@ -1,7 +1,7 @@
 """User accounts (sandy_users): identity, onboarding profile, persona, subscription.
 
 {_id: user_id, provider, provider_sub, logins, verified_email, email, name, picture, locale,
- onboarding: {done, preferred_name, interests, notes, nudge_answers},
+ onboarding: {done, preferred_name, interests, notes, nudge_answers, nudge_skipped},
  persona: {dialect, custom_instructions}, subscription: {status, plan,
  trial_ends_at, current_period_end, source}, ai_consent: {version, at},
  created_at, last_seen_at}
@@ -515,6 +515,23 @@ def get_nudge_answers(user_id: str) -> Dict[str, Any]:
         return {}
     doc = coll.find_one({"_id": user_id}, {"onboarding.nudge_answers": 1}) or {}
     return ((doc.get("onboarding") or {}).get("nudge_answers")) or {}
+
+
+def get_nudge_skips(user_id: str) -> Dict[str, str]:
+    """{qid: his local day he last skipped it, YYYY-MM-DD}."""
+    coll = _coll()
+    if coll is None or not user_id:
+        return {}
+    doc = coll.find_one({"_id": user_id}, {"onboarding.nudge_skipped": 1}) or {}
+    return ((doc.get("onboarding") or {}).get("nudge_skipped")) or {}
+
+
+def record_nudge_skip(user_id: str, qid: str, day: str) -> bool:
+    coll = _coll()
+    if coll is None or not user_id or not qid:
+        return False
+    return coll.update_one({"_id": user_id},
+                           {"$set": {f"onboarding.nudge_skipped.{qid}": day}}).matched_count > 0
 
 
 def record_nudge_answer(user_id: str, qid: str, answer: str) -> bool:

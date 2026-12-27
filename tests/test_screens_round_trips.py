@@ -69,6 +69,7 @@ def test_a_conversations_page_reads_its_lines_beside_its_row(on, monkeypatch):
     from app.api.auth_handlers import make_token
     from app.api.conversations_api import ensure_conversation
     from app.api.server import create_app
+    monkeypatch.setenv("JWT_SECRET", "s" * 40)
     ensure_conversation(on, "userA", "c" * 32)
     chat_lines.add(on, "userA", "c" * 32, {"role": "user", "content": "مرحبا"})
     client = create_app(mongo_db=on).test_client()
@@ -77,8 +78,8 @@ def test_a_conversations_page_reads_its_lines_beside_its_row(on, monkeypatch):
         out = []
         waited = in_a_row(trips, lambda: out.append(client.get(f"/api/conversations/{'c' * 32}", headers=headers)))
     assert [m["content"] for m in out[0].get_json()["messages"]] == ["مرحبا"]
-    # His account at sign-in, his lines beside the row, and the lines' own second read.
-    assert waited <= 3 and len(trips.calls) == 4, (waited, trips.calls)
+    # His account at sign-in, then his lines beside the row.
+    assert waited <= 2 and len(trips.calls) == 3, (waited, trips.calls)
     assert client.get(f"/api/conversations/{'d' * 32}", headers=headers).status_code == 404
 
 

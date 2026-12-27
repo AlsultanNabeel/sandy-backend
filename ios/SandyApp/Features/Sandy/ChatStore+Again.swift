@@ -1,7 +1,7 @@
 import Foundation
 
-/// A line or a reply done once more: a failed line sent again, a reply written again, his last
-/// line edited, and what a reply did taken back.
+/// A line or a reply done once more: a failed line sent again, a reply written again, a line of
+/// his edited, and what a reply did taken back.
 extension ChatStore {
     /// A failed line, sent again as the same message: last, so the reply follows it, and under
     /// its own id, so a turn the server already ran is answered from its ledger, not run again.
@@ -68,25 +68,44 @@ extension ChatStore {
         return reply
     }
 
-    /// The user's last line, edited: it and its reply go, the new line is sent in their place.
+    /// His last line can always be edited; an older one when it reached the server, which names it
+    /// to take back what came after it.
+    func canEdit(_ m: ChatMessage) -> Bool {
+        guard m.role == "user" else { return false }
+        return m.id == lastOfHis || (m.clientMsgId != nil && !m.failed && m.offlineSince == nil)
+    }
+
+    /// The line being edited has others of his after it: they go too.
+    var editingOlder: Bool { editing != nil && editing != lastOfHis }
+
+    private var lastOfHis: UUID? { messages.last { $0.role == "user" }?.id }
+
+    /// A line of his, edited: it and all that came after it go, the new line is sent in their place.
     /// `adding`: what he picked while editing; `picks`: those of them still to go up.
-    func editLast(api: APIClient, to text: String, adding: [ChatAttachment] = [],
-                  picks: [WaitingPick] = []) async -> String? {
-        guard !sending, !stopping, let idx = messages.lastIndex(where: { $0.role == "user" }) else { return nil }
+    func edit(api: APIClient, _ id: UUID, to text: String, adding: [ChatAttachment] = [],
+              picks: [WaitingPick] = []) async -> String? {
+        guard !sending, !stopping else { return nil }
+        guard let idx = messages.firstIndex(where: { $0.id == id }) else {
+            // Gone meanwhile (taken back on another device): what he wrote goes as a new line.
+            return await send(api: api, text: text, attachments: adding, picks: picks)
+        }
         let kept = messages[idx]   // the edit changes the words, not what came with them
+        let older = kept.id != lastOfHis
         let (files, waiting) = Self.carried(by: kept, adding: adding, picks: picks)
         let dropped = Array(messages[idx...])
         messages.removeSubrange(idx...)
         errorMessage = ""
         if let cid = currentID {
-            guard await rewound(api, cid: cid, keepUser: false, line: dropped.first?.clientMsgId) else {
+            guard await rewound(api, cid: cid, keepUser: false, line: kept.clientMsgId, andAfter: older) else {
                 messages.append(contentsOf: dropped)
                 return nil
             }
             NotificationCenter.default.post(name: .sandyBlocksChanged, object: nil)
         }
-        // The new line takes the old one's place among those that wait, its picks with it.
+        // The new line takes the old one's place among those that wait, its picks with it. Those
+        // after it that still wait are never sent.
         Self.forgetUnsent(api, Set([kept.clientMsgId].compactMap { $0 }), droppingPicks: false)
+        Self.forgetUnsent(api, Set(dropped.dropFirst().flatMap { [$0.clientMsgId, $0.failedSend] }.compactMap { $0 }))
         let reply = await send(api: api, text: text, attachments: files, picks: waiting)
         showRewindKept()
         return reply
@@ -101,9 +120,11 @@ extension ChatStore {
 
     /// The last reply dropped on the server; false (with the reason shown) when it was not,
     /// so nothing is answered twice. A stopped turn still running holds it back a moment.
-    private func rewound(_ api: APIClient, cid: String, keepUser: Bool, line: String?) async -> Bool {
+    private func rewound(_ api: APIClient, cid: String, keepUser: Bool, line: String?,
+                         andAfter: Bool = false) async -> Bool {
         do {
-            rewindKept = try await api.rewindConversation(id: cid, keepUser: keepUser, line: line) ?? ""
+            rewindKept = try await api.rewindConversation(id: cid, keepUser: keepUser, line: line,
+                                                          andAfter: andAfter) ?? ""
             return true
         } catch {
             if !error.isCancellation {

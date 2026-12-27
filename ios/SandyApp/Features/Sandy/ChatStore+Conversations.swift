@@ -16,7 +16,7 @@ extension ChatStore {
         olderFrom = nil
         conversations = []
         currentID = nil
-        editingLast = false
+        editing = nil
         errorMessage = ""
         sending = false
         replying = false
@@ -104,6 +104,8 @@ extension ChatStore {
         let mine = opening
         let loaded = try? await api.getConversation(id: id)
         guard mine == opening else { return }
+        // Opened again while he edits a line: the edit stays on it. Another conversation ends it.
+        let edited = id == currentID ? messages.first { $0.id == editing }?.clientMsgId : nil
         if let r = loaded {
             messages = r.messages
             olderFrom = r.next
@@ -121,7 +123,7 @@ extension ChatStore {
         }
         showUnsent(api, cid: id)
         errorMessage = ""
-        if id != currentID { editingLast = false }
+        editing = edited.flatMap { line in messages.last { $0.clientMsgId == line }?.id }
         currentID = id
         UserDefaults.standard.set(id, forKey: currentKey)
         await lineIsBack(api: api)
@@ -223,12 +225,12 @@ extension ChatStore {
             fresh[i].id = shown[j].id
             // Its buttons too: the history keeps none, and an unused «yes» stays usable.
             if !shown[j].parts.isEmpty { fresh[i].parts = shown[j].parts }
-            // And the job it started: the history does not keep it, and its card would go.
-            fresh[i].job = shown[j].job
+            // And the jobs it started: the history does not keep them, and their cards would go.
+            fresh[i].jobs = shown[j].jobs
             if shown[j].failed { keepFailed(shown[j], in: &fresh[i], answered: answered, api) }
         }
         let before = Set(shown.map(\.id))
-        if let endedJob, let from = fresh.firstIndex(where: { $0.job == endedJob }),
+        if let endedJob, let from = fresh.firstIndex(where: { $0.jobs.contains(endedJob) }),
            let told = fresh.indices.first(where: { !before.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
            told > from + 1 {
             fresh.insert(fresh.remove(at: told), at: from + 1)
@@ -271,7 +273,7 @@ extension ChatStore {
         opening += 1
         messages = []
         olderFrom = nil
-        editingLast = false
+        editing = nil
         errorMessage = ""
         currentID = nil
         UserDefaults.standard.removeObject(forKey: currentKey)

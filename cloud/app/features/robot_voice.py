@@ -209,6 +209,13 @@ def _open(node_id: str) -> None:
         logger.warning("[robot_voice] %s was not asked to open its socket", node_id)
 
 
+def _open_again(node_id: str) -> None:
+    """Asked once more after its socket closed under her words, when they still wait: not once they
+    were cut, or the robot changed hands or opened it by itself."""
+    if unopened(node_id):
+        _open(node_id)
+
+
 def cut(node_id: str) -> None:
     """He spoke over her: nothing more of this reply plays, and the robot drops what it holds."""
     with _lock:
@@ -284,7 +291,7 @@ def attached(node_id: str) -> Iterator[None]:
         if again:
             # A `radio open` that lands before the robot acted on this socket's end is undone
             # by that end, so it is sent once the robot is done with it.
-            timer = threading.Timer(OPEN_DELAY_S, _open, args=(node_id,))
+            timer = threading.Timer(OPEN_DELAY_S, _open_again, args=(node_id,))
             timer.daemon = True
             timer.start()
 

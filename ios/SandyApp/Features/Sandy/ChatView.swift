@@ -77,6 +77,10 @@ struct ChatView: View {
             messageList
             inputBar
         }
+        // With the bar away while he types, the lines went up under the clock.
+        .overlay(alignment: .top) {
+            if chromeHidden { Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top) }
+        }
         // الخلفية موحّدة على مستوى MainTabView — لا نكرّرها هون (طبقة مهدورة).
         .navigationTitle(lang.s("chat.title"))
         .navigationBarTitleDisplayMode(.inline)
@@ -133,7 +137,7 @@ struct ChatView: View {
             Task { await store.lineIsBack(api: state.api) }
         }
         // An edit ended by opening another conversation takes its line out of the field too.
-        .onChange(of: store.editingLast) { _, editing in if !editing { input = "" } }
+        .onChange(of: store.editing) { _, line in if line == nil { input = "" } }
         // «احكيلها» on a detail card: the row named in the field, ready for his words.
         .onReceive(ChatPrefill.shared.$text) { words in
             guard let words else { return }

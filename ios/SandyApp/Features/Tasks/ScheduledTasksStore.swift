@@ -46,9 +46,12 @@ final class ScheduledTasksStore: LoadableStore {
             let rows = try await api.scheduledTaskResults(id: id)
             guard isCurrentLoad(gen) else { return }
             results = rows
-            if rows.contains(where: { !$0.seen }) {
-                try await api.markScheduledTaskSeen(id: id)
-                if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].unseen = 0 }
+            let new = rows.filter { !$0.seen }.map(\.id)
+            if !new.isEmpty {
+                try await api.markScheduledTaskSeen(id: id, results: new)
+                if let i = tasks.firstIndex(where: { $0.id == id }) {
+                    tasks[i].unseen = Swift.max(0, tasks[i].unseen - new.count)
+                }
             }
         } catch {
             if !error.isCancellation, isCurrentLoad(gen) { notify("tasks.loadFailed") }

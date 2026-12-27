@@ -50,7 +50,9 @@ chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
 **Chat.** Type to her in the Sandy tab, or in the ask bar on Today. Her reply streams in as she
 writes it. While she works you see a short line of what she's doing ("searching for iPhone
 prices…") when the `live_status` switch is on. Conversations are saved, titled, and searchable.
-If a message gets cut off and the app sends it again, she never runs it twice. A
+If a message gets cut off and the app sends it again, she never runs it twice. Hold any message
+of yours to edit it: what came after it goes, what she did there is taken back, and she answers
+again from the edited one. A
 line written with no internet waits, photos and all, and goes by itself when the line is back
 within ten minutes; after that the app asks before sending it. The Sandy tab is
 one chat: «دوّري على…» searches and «ارسميلي…» draws right there, no separate screens. A
@@ -141,7 +143,8 @@ others' last turns. Older conversations are summarised so she can still find the
 
 **Related memory**: for each message she also gets the few past entries closest in meaning.
 
-**Daily nudge and weekly summary.** A morning push with your day. With `routines` on you can also
+**Daily nudge and weekly summary.** A morning push with your day. Every other day she asks a
+question to know you better; skip it, or stop her questions, on Today or by talk. With `routines` on you can also
 ask for a weekly summary by email and push, on the day and hour you choose.
 
 In the map: §2.4 (tools), §2.5 (memory), §2.12 (the blocks).
@@ -179,7 +182,8 @@ stock table with item, quantity and price". Then add rows, change them, ask ques
   and about the same amount as one already there.
 - Export to CSV.
 - Renaming a field breaks nothing: a task or a page that reads it follows the rename.
-- A dropped table waits seven days; «رجّعي الجدول اللي انحذف» brings it back.
+- A dropped table waits seven days; «رجّعي الجدول اللي انحذف» brings it back. So does its button
+  under «المحذوفة», below his tables and pages in the app, where the deleted pages are too.
 
 In the app a table is a grid you can scroll and sort.
 

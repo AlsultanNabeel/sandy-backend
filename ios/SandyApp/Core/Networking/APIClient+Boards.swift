@@ -204,6 +204,10 @@ private struct BoardsResponse: Decodable { let boards: [BoardSummary] }
 private struct BoardResponse: Decodable { let board: SandyBoard; var undo: UndoOffer? }
 private struct BoardVersionsResponse: Decodable { let versions: [BoardVersion] }
 private struct UndoResponse: Decodable { var undo: UndoOffer? }
+private struct DeletedBoardsResponse: Decodable {
+    struct Row: Decodable { let id: String; let title: String; let icon: String?; let pieces: Int; let until: String }
+    let boards: [Row]
+}
 private struct RestoreTo: Encodable { let version: Int }
 private struct PressBody: Encodable { let press: String; let piece: String; let row: String?; let version: Int? }
 
@@ -241,6 +245,19 @@ extension APIClient {
     func deleteBoard(id: String) async throws -> UndoOffer? {
         let r: UndoResponse = try await fetch(boardPath(id), method: "DELETE")
         return r.undo
+    }
+
+    /// The deleted ones that can still come back, newest first.
+    func deletedBoards() async throws -> [DeletedPage] {
+        let r: DeletedBoardsResponse = try await fetch("/api/boards/deleted")
+        return r.boards.map {
+            DeletedPage(id: $0.id, isTable: false, name: $0.title, count: $0.pieces, icon: $0.icon, until: $0.until)
+        }
+    }
+
+    /// Back as it was; sent twice, the second changes nothing.
+    func undeleteBoard(id: String) async throws {
+        try await send(boardPath(id) + "/undelete", method: "POST")
     }
 
     func restoreBoard(id: String, version: Int) async throws -> (board: SandyBoard, undo: UndoOffer?) {

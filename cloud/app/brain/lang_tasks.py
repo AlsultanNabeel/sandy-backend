@@ -19,6 +19,8 @@ PHRASES = {
                             "en": "to send you what I find every time, changed or not"},
     "task_same": {"ar": "هاي المهمة موجودة أصلاً باسم «{title}»، ما عملت وحدة تانية.",
                   "en": "That task is already there as «{title}», so I didn't make a second one."},
+    "task_pages_at_most": {"ar": "المهمة الوحدة بتقرا {n} صفحات بالكتير.",
+                           "en": "One task reads at most {n} pages."},
     "task_no_such_list": {"ar": "ما عندك قائمة اسمها «{name}»، فما بقدر أراقبها.",
                           "en": "You have no list called «{name}», so I can't watch it."},
     "task_no_such_project": {"ar": "ما عندك مشروع اسمه «{name}»، فما بقدر أراقبه.",

@@ -190,7 +190,11 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    day, a quantity or a repeat goes to the model for its words. A turn ended this way leaves his
    untold results unseen, for the next one to tell. Two or more slow independent calls of one
    step (`loop_steps.SIDE_BY_SIDE`: web_search, weather, recall, summarize, device_state)
-   run side by side, each in a copy of the turn's context; the rest run in order.
+   run side by side, each in a copy of the turn's context; the rest run in order. A read of his data
+   and a change of it keep the order the model wrote them in, here and on a call
+   (`tool_order.batches`), and a table or page read again after a change is read again, so «the sum,
+   change this, the sum again» gives two sums. A lookup's refusal that a later try got past is said
+   nowhere (`tools._got_past`, `honesty.standing`).
    **Her line before a lookup** (since 15 Dec 2026): the chat's prompt asks her to write one short
    line of her own with a slow lookup's call (`prompt_rules.LOOKUP_LINE_RULE`, the chat's only, in its
    steady part), in her voice and his language, about what he asked, never a stock phrase. It
@@ -496,7 +500,7 @@ will not do (`task_skill_cannot`).
 | `scene_delete` | Behind the `scenes` switch. `scene_store.delete_scene`; the result carries the actions it held, so «رجّعه» saves it again with `scene_save` (`undo` keeps no scenes) |
 | `room_restore` | `scene_store.restore_room`: the devices the last scene changed get the state kept before it (`device_store.before_scene`; IR and screen text are not replayed), its timers are cancelled; once per scene for each device that took it (one whose board was off keeps its state for the next ask). A device already as the scene sets it keeps what was kept before (`keep_before_scene`), so the same scene twice still puts the room back |
 | `focus` | His focus (pomodoro) session from talk (`tools_focus.py`, every account, chat and call, the robot's call included, since 16 Dec 2026; before it only the app's focus screen could start one): `action` `start` (`minutes`, default 25, `break_minutes`, `rounds`, `label`) is `focus_store.start_focus`, the same session the app shows, with the robot's ring and tone; no question first, and no scene; a second start is refused (`already_active`) with the running session's numbers; `stop` is `stop_focus(completed=False)`, a cancel, so only the minutes done count and no end scene runs; `status` is `focus_store.focus_status` (phase, round, minutes left, label); `history` (a `period` of `when.PERIODS`, this week by default, since 16 Dec 2026) is `focus_store.focus_between` over `when.period_range`: the minutes of every finished session begun in it and the newest `PERIOD_SESSIONS_SHOWN` (5) with their label, minutes, day and whether it ran to its end, a session under a minute counting nowhere as on the app's week line. Backs her «شغّلت» and «لغيت» (`honesty.BACKED_BY`) |
-| `notifications` | His notification switches and quiet hours from talk (`tools_notify.py`, every account, chat and call, the robot's call included, since 16 Dec 2026; before it only the app's Profile › Notifications screen read or changed them): `action` `status` is `notify_prefs.get`; `set` takes any of `reminders`, `daily`, `proactive` (bools) and `quiet_start`, `quiet_end` (`HH:MM`, or `""` to clear) through `notify_prefs.clean` and `save`, the same fields the screen sends, with no question first; a bad clock is refused (`bad_clock`, her words `time_format`), nothing to change too (`nothing_to_change`). The server's pushes follow the change at once; the phone shows it when the app next opens (`NotificationPrefs.pull`). Backs her «غيّرت» and «سكّرت» (`honesty.BACKED_BY`) |
+| `notifications` | His notification switches and quiet hours from talk (`tools_notify.py`, every account, chat and call, the robot's call included, since 16 Dec 2026; before it only the app's Profile › Notifications screen read or changed them): `action` `status` is `notify_prefs.get`; `set` takes any of `reminders`, `daily`, `proactive`, `question` (her question of the day; bools) and `quiet_start`, `quiet_end` (`HH:MM`, or `""` to clear) through `notify_prefs.clean` and `save`, the same fields the screen sends, with no question first; a bad clock is refused (`bad_clock`, her words `time_format`), nothing to change too (`nothing_to_change`). The server's pushes follow the change at once; the phone shows it when the app next opens (`NotificationPrefs.pull`). Backs her «غيّرت» and «سكّرت» (`honesty.BACKED_BY`) |
 | `ir_remote` | A remote's buttons from talk (`tools_ir.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's device sheet learned a button): `action` `learn` takes `button` (and `device` when he has more than one `ir` device on a robot) and calls `ir_learn.start`, which sends `learn` on the robot's `ir` channel (the app's payload), keeps `ir_learn` `{device, button, until}` on his robot's row for `ir_learn.WINDOW_S` (20 s, the board's own timeout) and answers at once with `waiting` (her words `ir_press_now`); the next `ir` message inside the window is saved by `control_ws` through `ir_learn.captured` under that button with `device_store.learn_ir_button`, in the robot owner's scope, and the row keeps `ir_saved`. `buttons` lists `meta.buttons`, `forget` drops one through `update_device`. Not reached is `not_sent`. Her face says the button she waits for, then «saved» for `ir_learn.SAVED_SHOW_S` (`busy` channel, `lang` `busy_ir_learn`, `busy_ir_saved`, first line). A learned button is pressed with `device_control` |
 | `device_manage` | His devices and robot arranged from talk (`tools_devices.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's device sheet and the robot's page could): `action` `rename` takes `name` and a `device` (`update_device` `label`) or `robot` true (`node_store.rename_node` of his one robot); `room` sets `room` (`""` for none); `delete` waits for his yes (`needs_confirmation`, her words `device_held_delete`) and then calls `delete_device`. A part the robot declares comes back on its next heartbeat, as after the app's delete. An unknown device is refused with the names he has (`no_such_device`) |
 | `settings` | Her dialect and his monthly spending limit from talk (`tools_settings.py`, every account, chat and call, the robot's call included, since 20 Dec 2026; before it only the app's Persona screen and My Life's budget field changed them): `action` `status` returns `dialect`, `reply_model`, `reply_length`, `budget` and `reply_on_robot`; `set` takes `reply_model` (`auto` or `big`, §2.3 the light step), `reply_length` (`auto`, `short`, `normal`, `long`; the result carries the new `rule`, since a call's prompt is fixed once it opens), `dialect` (a `persona.DIALECT_PRESETS` key, `users_store.set_persona`; the result's `rule` carries the new `persona.dialect_line`, and a real change stamps `persona.dialect_at`: what was said before it goes to the chat's model as one record, not as her own turns, `past_turns.messages`), `budget` (a number, 0 removes it, `users_store.set_budget`), `currency` (an ISO code, `none` removes it, `features/money.choose`: past expenses get their value in the new one, and she reminds him to check his limit, whose number stays) and/or `reply_on_robot` (a bool, `robot_voice.set_wanted`, §2.4f: «خلي الروبوت يرد»; turned on with no robot that can speak, the result carries `robot_not_ready` and her words `robot_voice_<why>`), with no question first. The Persona screen's free text is not offered (standing instructions from talk are rules he agrees to), nor the skills' auto permission (`skill_store.set_auto` refuses any tool) |
@@ -520,7 +524,7 @@ always, no question; a row named as one already there comes back `existing` only
 else the day it was written) with every number within `SAME_AMOUNT` 10%; rows with no day are their name.
 Rows of one call are dropped for no name they share, only an exact repeat, told in `existing`; the first rows of
 a new table and a row he types in the app are always added. Then she asks «is it the same one?» and `anyway` adds it when he says it is another; owner's rule, 9 Dec
-2026, after «صرفت ٢٥ جنيه» changed yesterday's 75 pharmacy row; `TABLES_RULE` says the same),
+2026, after «صرفت ٢٥ جنيه» changed yesterday's 75 pharmacy row; `TABLES_RULE` says the same; an expense he told goes to his expenses alone, and into a spending table of his only when his line or a rule of his asks, `tools_tables._an_expense_unasked`),
 `table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`, a blank one set to 0 first in the same write: the model never adds),
 `table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's; an
 aggregate's `times`, a second number field, multiplies each row's two numbers before the op, «the
@@ -597,8 +601,9 @@ placed far off the page or its words pushed out, clipped, scaled to nothing, or 
 background behind it, the page's white by default; `hidden`, `sr-only`), and read as the browser
 drew it in a page opened in a live browser, a signed-in read or a fill (`MARK_HIDDEN_JS`, marking
 `data-sandy-hidden`; a fill whose page hides orders stops before any step, `fill_orders`);
-when the hidden words speak to an assistant, or the visible ones give one orders (`_ORDERS`, both
-languages: only words aimed at the assistant, since 4 Nov 2026, when «weather data for AI assistants», a
+when its words give an assistant orders (`_ORDERS`, both
+languages; what it hides is held to more, an order to one in any shape, `_HIDDEN_ORDER`, but since 27 Dec 2026 its
+name alone, in a hidden menu, tab or «Ask AI» box, is none: only words aimed at the assistant, since 4 Nov 2026, when «weather data for AI assistants», a
 Hacker News title, raised it through a rule for «to/for … assistant»; a title naming one or saying «ignore», «system
 prompt» or «تجاهل» does not, `tests/test_browser_orders.py`; the protection is that nothing on a page is followed), `warning` is set: in the chat the code adds `page_warning` at the end of the reply,
 before a held question (`loop`, `ctx.artifacts["notices"]`), whatever the model wrote; on the call
@@ -612,7 +617,8 @@ handed to the model by `page_read` too) is compared by those, so a watched price
 never one of the products shown beside it (13 Dec 2026, after the film's price job); else a listing (five items
 or more) is compared by its items, else by its words, without the time that moves by itself
 («منذ دقيقتين», «2 hours ago», `web_page.for_compare`), and a result from a page that gives orders
-carries the warning line, and every page read or fill names its source at the end of the reply
+carries the warning line (one task may read up to `tools_tasks.MAX_PAGES` pages, `check_args` `{urls}`,
+read as one, `web_page.together`, with one memory and one message, the warning naming only the page it is of), and every page read or fill names its source at the end of the reply
 (`sources_line`, by the code, unless the reply already names it; a watched page's result too).
 A task may check one of his tables (since 6 Dec 2026, `tasks.READ_TOOLS` and `PRIVATE_READS` have
 `table_query`; only with the `tables` switch on, `tools_tasks._check_allowed`, and a run with it off
@@ -1030,7 +1036,7 @@ is marked seen after the reply (`jobs.seen`), so a new chat hears of it too (13 
 nothing told; a job whose process died is failed as `restart` by the minute runner's sweep
 (`schedule_runner._sweep_jobs`, `STALE_S`) and told. Its running line is in her state block
 (`context_state._jobs_lines`) so «شو صار؟» never says done early (`JOBS_RULE`). The chat's turn returns
-the job's id (`state["job"]`, the stream's `done` `job`) for the app's line under the reply; the
+every job's id (`state["jobs"]`, the stream's `done` `jobs`; `job` is the last, for an older app) for the app's cards under the reply; the
 trace carries `spoken_by` and `job_id`.
 
 **Her face on the robot's call** (`features/face_cards.py`, `brain/tools_face.py`, `face_show`).
@@ -1722,7 +1728,7 @@ Who calls what:
   `consent_needed`), `POST /api/consent` (his yes to what goes to the AI services, below),
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
-  each one's state, unseen count and `delivery`, `POST /<id>/preview` (the question a change waits on, `edit_summary`, the same as by talk; new words bring their check from one direct model call, `tools_tasks.derive_check`, `task_check`; nothing saved) and `PATCH /<id>` (`every_minutes`, `delivery`, `instructions` with the preview's `check`, `title`; read by `_change`, saved by `tasks.edit`; a change that cannot be read is 400 with its code and his-language message, a check the model could not find 503 `check_failed`), `/<id>/results`, `/seen`, `/pause`, `/resume`, `DELETE`, the
+  each one's state, unseen count, `delivery` and `hours` (the hours of his day it runs at, `[]` with none; a task of whole days may have several, one row whose rule carries them, `tasks.clean_hours`, so all of them share what it already told), `POST /<id>/preview` (the question a change waits on, `edit_summary`, the same as by talk; new words bring their check from one direct model call, `tools_tasks.derive_check`, `task_check`; nothing saved) and `PATCH /<id>` (`every_minutes`, `delivery`, `instructions` with the preview's `check`, `title`; read by `_change`, saved by `tasks.edit`; a change that cannot be read is 400 with its code and his-language message, a check the model could not find 503 `check_failed`), `/<id>/results`, `/seen` (`{results: [id]}`: only those, so opening one on «بانتظارك» leaves the task's others waiting; all of it from an app that names none), `/pause`, `/resume`, `DELETE`, the
   results going with it; `/api/notify/email` get / set / forget (`too_many` 429 past `mail.LINKS_A_DAY` links a day), and `/api/notify/email/confirm?t=`,
   the emailed link, the one of them opened signed out: `GET` a small page with a «Confirm» button that
   confirms nothing itself (a mail scanner opens links), its `POST` the one that confirms;
@@ -1750,7 +1756,9 @@ Who calls what:
   (soft, seven days), `/<id>/rows` a page at a time (`where`/`sort` as JSON, `limit`, an offset
   `cursor`, `next`) and add (its id again gives back the row), `/<id>/rows/<rid>` `PATCH`
   `{set, add}` / `DELETE`, `/<id>/query` (`table_query` itself), `/<id>/export?format=csv`,
-  `/<id>/versions`, `/<id>/restore` `{steps}`; a refused value is 400 `{error: its code, message:
+  `/<id>/versions`, `/<id>/restore` `{steps}`, `/deleted` (those that can still come back, with the
+  day each goes for good) and `/<id>/undelete` (its drop stepped back from, once: a second tap
+  changes nothing; 409 `name_taken`); his pages have the same two; a refused value is 400 `{error: its code, message:
   its `table_<code>` sentence}`, missing 404, busy 503, a name taken 409; a check sent from the
   Tasks screen goes through `tools_tasks.kept_check`, so a table's is kept by its ids and
   another user's table is `bad_check`; `tests/test_tables_api.py`, `tests/test_tables_isolation.py`),
@@ -1929,7 +1937,7 @@ The contracts, in short:
   the publish script's two; the RevenueCat webhook; the links in his emails.
 - **The chat stream** `POST /api/agent/stream` (SSE): `{"text"}`, `{"step", "line"?}`, then one
   `{..., "done": true}` carrying `reply` and the optional `undo`, `live`, `files`, `boards`,
-  `radio`, `job`, `parts`, `robot_voice`, `image`; `{"error", "message"?}` on a failure.
+  `radio`, `jobs`, `job`, `parts`, `robot_voice`, `image`; `{"error", "message"?}` on a failure.
 - **The voice socket** `/voice` (§3.1): the app's hello `{"type": "hello", "token"}`, the
   robot's signed hello; `auth_ok` or `{"type": "error", "msg": <code>}`.
 - **The control socket** `/robot` (§4.5): the signed hello, then `info`, `beat`, `ack`, `event`,
@@ -2272,7 +2280,11 @@ The daily nudge push itself still runs on its own scheduler
 eight o'clock hour, once per user and local day by a Mongo lock, quiet hours read inside
 their context so on their clock);
 `/api/daily-nudge` builds the day's nudge from the blocks (open tasks, overdue,
-pending reminders) and the last STM turn ("was up late").
+pending reminders) and the last STM turn ("was up late"). Its question of the day, every other
+day, is the first he has neither answered nor skipped: the X on it (`POST /api/daily-nudge/skip`,
+or `notifications` `skip_question` by talk) keeps it away that day on every device
+(`onboarding.nudge_skipped`, by its local day) and puts it behind the others; the `question` switch
+off (`notify_prefs`) gives him the line about his day every day instead.
 
 **His tables, the fourth block** (`blocks/tables.py`, their fields and values in `table_fields.py`, phase three, 6 Dec 2026, behind the
 `tables` switch; the table, its fields and rows there, reading in `table_query.py`, versions and a
@@ -2352,7 +2364,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `model.py` | the model call (Azure via `chat_fn`, then OpenAI direct), streaming, the stream hooks |
 | `tools.py` | the tool table (JSON schemas from `kinds.KINDS`), `declarations()` for Gemini Live, `execute()` |
 | `surfaces.py` | since 20 Dec 2026, one line for each route the server has: the tools that do it from talk (`TOOL`), read without a tool (`STATE`), or why it stays in the app (`APP_ONLY`: the phone's hardware, a typed secret, no undo, a safety line on his own screen, or not his action). `tests/test_every_app_action_has_a_surface.py` fails on a route with no line, a line with no route, and a named tool that is missing or not offered in the chat, on the app's call and on the robot's; `scripts/feature_surfaces.py` writes the readable table |
-| `tools_blocks.py` | `remember` and `log_update` (each with the `day` it was on, `when.past_day`: an expense is at that day's rate), `undo`, `list_add`, `list_update`, the deletes |
+| `tools_blocks.py` | `remember` and `log_update` (each with the `day` it was on, `when.past_day`, or read from his line for that one thing of it, `when.day_of_thing`: an expense is at that day's rate), `undo`, `list_add`, `list_update`, the deletes |
 | `tools_recall.py` | `recall`, `summarize`, the row shapes the model sees, what a task watches of the log |
 | `tools_schedules.py` | `schedule` (a reminder, a message to his future self, a device on a timer), `schedule_update` |
 | `tools_world.py` | `device_control`, `device_state`, `scene_apply`, `scene_save`, `scene_delete`, `room_restore`, `web_search`, `weather`, `image` |
@@ -2371,9 +2383,11 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `lang_connections.py` | what is said of his outside services, merged into `lang.PHRASES` |
 | `lang.py`, `lang_*.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`, what is outside her in `lang_world.py`); how long her replies are |
 | `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
+| `tool_order.py` | which calls of one step may run together, and which wait for one before them |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
 | `stops.py` | a reply stopped midway from the app |
+| `features/conversation_titles.py` | a conversation's title: its first line at once, then a short one from the model in the background |
 | `features/threads.py` | a deleted conversation takes her memory of it, its summaries and its held question; a turn that ends after its conversation or account was deleted writes nothing (`threads.there`) |
 | `currency.py` | an expense's currency, by talk, by call or from a receipt: taken only when his line names it (`named`: its code, its sign, what people call it, a slip of the spelling too) or answers the question; an amount his line says in a currency the call left out is not saved until it is told which (`unclear`), nor is one that is no amount; with none chosen nothing is saved and he is asked (`needs: his_currency`), and the first he names is his own from then on, said once with the word about travelling; `told` is how the money is said, in both currencies when there are two. The money itself is `features/money.py`: an expense's `amount` is always in his own currency, and one paid in another keeps `paid`, `paid_currency` and the `rate` of its day; with no rate the `amount` stays out (and out of every sum) until `settle` finds one, never guessed. Changing his currency works every value out again from what he paid; an expense from before a currency was asked for has none and stays as it is. `features/rates.py` reads the rates (Frankfurter, central banks' published ones, free, no key: two codes and a day are all that leaves) |
 | `budget.py` | the month's spending against his limit, told once an expense is saved (`remember`, `receipt_save`), and a period's sums in his currency (`spent`) |
@@ -3750,7 +3764,7 @@ so folders are organisation only.
   photos. The viewer names a photo's groups.
 - `Features/Today/`: one screen, top to bottom (since 14 Dec 2026): the greeting on one line
   with the date and weather under it and his initial (Profile); one line from Sandy (the daily
-  nudge's text when there is one, its question answered under it, `NudgeAnswerField`, else the
+  nudge's text when there is one, its question answered under it, `NudgeAnswerField`, with an X that skips today's and a way to stop them, else the
   day in a sentence); «بانتظارك» (`Features/Hub/WaitingSection.swift`, the hub inline, below);
   «الجاي» (`UpNextCard`: the next timed task or reminder still ahead today, its time big and how
   far in words, kept true by a `TimelineView`; with none left today, the next day's first thing,
@@ -3848,8 +3862,8 @@ so folders are organisation only.
   tool and its `line`; the chat (`ChatStore`) and the ask bar (`AskBar`) show the line, else
   `ChatStep.label`, each kept at least 600 ms (`StepPacer`, the newest waiting one shown next, said
   by VoiceOver, faded with Reduce Motion honoured); the app's call shows the `working` frame's
-  `line` (`GeminiLiveManager.workingLine`). A reply that started background work carries `job`
-  (`ChatReply.job`, `ChatMessage.job`): its card under the reply (`JobCard`, `GET /api/jobs/<id>`
+  `line` (`GeminiLiveManager.workingLine`). A reply that started background work carries `jobs`
+  (`ChatReply.jobs`, `ChatMessage.jobs`): a card for each under the reply (`JobCard`, `GET /api/jobs/<id>`
   every five seconds while on screen: her face working, her live line and the step, the server gives
   no total; then how it ended) until it ended and was told, then `sandyJobEnded` with its id and the
   chat fetches the conversation and puts her result right under the card (`ChatStore.refresh(endedJob:)`;
@@ -4102,7 +4116,11 @@ so folders are organisation only.
   and nothing in memory is touched when nothing was dropped. The app names the line
   (`client_msg_id` in the rewind); when it is not the conversation's last user line (it never
   arrived, or this rewind already ran) nothing is dropped, so editing a line that failed
-  leaves the turn before it alone. An older app names none and gets the old behaviour; it is refused, 409 `turn_running`, while a turn of the same
+  leaves the turn before it alone. An older line of his is edited the same way, with `and_after`
+  in the rewind: it and all that came after it go, from the conversation, from memory, from the
+  summaries made since and from the question held (`threads.rewind_to`), and what those replies
+  did is taken back; when memory no longer held them all, the answer says so
+  (`rewind_kept_old`). The app says what will go while he edits. An older app names none and gets the old behaviour; it is refused, 409 `turn_running`, while a turn of the same
   user is still running, for two minutes at most (`conversations_api.turn_running`), and the app
   keeps both actions closed from «stop» until the server has the stop, and resends nothing when the
   rewind was refused: every block write in a turn is journaled with its before-state
@@ -4149,7 +4167,7 @@ so folders are organisation only.
   the user's name) for long waits; nothing moves under Reduce Motion.
   Notifications
   (`Features/Profile/SettingsViews.swift`): a switch per kind (reminders, the daily
-  nudge, Sandy's proactive nudges) and quiet hours, kept on the phone (`NotificationPrefs`,
+  nudge, Sandy's proactive nudges, her question of the day) and quiet hours, kept on the phone (`NotificationPrefs`,
   applied by NotificationManager: a kind off is not scheduled, a time inside the quiet
   hours rings silently; pulled on every session start, a change the server has not
   confirmed is kept and sent again rather than overwritten, and sign-out clears them,
@@ -4300,12 +4318,18 @@ so folders are organisation only.
   when the server has the purchase, asked a few times while the webhook lands; a failed refresh keeps
   the known status; the store's error shows on the paywall).
 - `Localization/`: one `L10n+<Area>.swift` per feature. Arabic/English, RTL/LTR.
+  `App/WindowDirection.swift` puts the app language's direction on the window: sheets, bars and menus
+  take theirs from it, not from the environment, so they are right with the phone in another language.
   `Localization/Digits.swift` is the one reading of a typed number (Arabic-Indic and Persian
   digits; a comma or ٬ groups thousands; a point or ٫ starts the fraction); every numeric field
   goes through it instead of `Int(…)` / `Double(…)`, which return nil for «٥٠».
 - `Widgets/`: home-screen widgets. The app writes the next five reminders' rings to the app group
   (`UpcomingReminders`, a file kept identical in `SandyWidget/`); the widget makes one entry per
-  ring, so each shows until its time and then the next, with no app running.
+  ring, so each shows until its time and then the next, with no app running. Sandy's widget is
+  small, medium and large (the next three reminders, the first four tasks with their ✓, the three
+  buttons) and her next reminder on the lock screen; the tasks widget small, medium and large
+  (three rows, or eight) and on the lock screen a count, the first two by name, or one line.
+  A tap on it opens his tasks (`sandy://todo`).
 
 The Xcode project is in the repo (`ios/SandyApp.xcodeproj`, with `SandyWidget/`,
 `SandyAppTests/`, `SandyAppUITests/`); its targets use synchronized groups, so
@@ -4345,9 +4369,7 @@ Written today, and what reads it:
   list gives 200 at a time, `?before=<updated_at>` the older ones), `conversation_messages` (one row
   a line, `{conversation_id, seq, role, text, ts, ...}`, all through `features/chat_lines.py`; unique
   on `(user_id, conversation_id, seq)`, on a user line's `client_msg_id` and on her reply's
-  `reply_to` within the conversation, so a line sent twice is kept once. The lines were an array,
-  `messages`, in the thread's own document, up to Mongo's 16 MB; a thread still kept so is read from
-  it, numbered -n .. -1, until `scripts/migrate_conversation_lines.py` moves it), `agent_turns` (the send ledger,
+  `reply_to` within the conversation, so a line sent twice is kept once), `agent_turns` (the send ledger,
   keyed by the send's `client_msg_id` within its conversation, TTL a day), `turn_stops` (a stopped reply, `_id` `<user>:<thread>`, TTL a day) and
   `sandy_traces` (one row per turn, thirty days, §2.3).
 - **Hardware**: `sandy_devices`, `sandy_nodes`, `sandy_device_keys`, `sandy_factory_keys`,

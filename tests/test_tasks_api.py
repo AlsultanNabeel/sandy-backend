@@ -117,6 +117,25 @@ def test_a_tasks_results_newest_first_and_seen_once_opened(c, brain_db):  # noqa
     assert listed == {"Gold": 0, "Stock": 1}
 
 
+def test_opening_one_result_leaves_the_tasks_others_unseen(c):
+    tid = _task()
+    older, newer = _result(tid, "down 1%"), _result(tid, "up 2%")
+    r = c.post(f"/api/scheduled-tasks/{tid}/seen", json={"results": [newer]}, headers=_h())
+    assert r.get_json() == {"ok": True}
+    with active_user_profile_context(A):
+        assert [x["id"] for x in notify.unseen()] == [older]
+
+
+@pytest.mark.parametrize("results", ["r1", {"$ne": ""}, [{"$ne": ""}], 5])
+def test_results_that_are_not_ids_mark_nothing(c, results):
+    tid = _task()
+    _result(tid, "up 2%")
+    r = c.post(f"/api/scheduled-tasks/{tid}/seen", json={"results": results}, headers=_h())
+    assert r.status_code == 400
+    with active_user_profile_context(A):
+        assert len(notify.unseen()) == 1
+
+
 def test_pause_resume_and_remove(c):
     tid = _task()
     _result(tid, "up 2%")

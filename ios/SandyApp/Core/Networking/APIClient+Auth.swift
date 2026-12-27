@@ -175,6 +175,11 @@ extension APIClient {
                        body: ["qid": qid, "answer": answer])
     }
 
+    /// Not today: the server skips it on all his devices.
+    func skipDailyNudge(qid: String) async throws {
+        try await send("/api/daily-nudge/skip", method: "POST", body: ["qid": qid])
+    }
+
     // آمن للنداء المتكرّر (upsert).
     func registerPushToken(_ token: String) async throws {
         try await send("/api/push/register", method: "POST",

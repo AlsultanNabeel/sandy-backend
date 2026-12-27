@@ -5,6 +5,10 @@
   POST   /api/tables                          {id?, name, fields, key_field?}: made from the app's
                                                screen (the screen is his yes); the same id again
                                                gives back the table it made. 201 {table}
+  GET    /api/tables/deleted                  {tables: [{id, name, rows, deleted_at, until}]}: those
+                                               that can still come back, newest first
+  POST   /api/tables/<id>/undelete            {table}: back with its rows; the same again changes
+                                               nothing; 409 when its name was taken since
   GET    /api/tables/<id>                     {table} with its `rev` (what a page asks in phase four)
   PATCH  /api/tables/<id>                     {rename?, add_fields?, rename_fields?, drop_fields?,
                                                options?, key_field?}: the version before is kept
@@ -160,6 +164,18 @@ def register_tables_api(app):
         made = tables.create(body.get("name"), body.get("fields"), body.get("key_field"),
                              doc_id=_client_id(body), language=lang.current(), pinned=body.get("pinned"))
         return jsonify({"table": _shown(made)}), 201
+
+    @app.route("/api/tables/deleted", methods=["GET"])
+    @_switched
+    def api_tables_deleted(claims):
+        return jsonify({"tables": [_json({"id": t["id"], "name": t["name"], "rows": t["rows"],
+                                          "deleted_at": t["deleted_at"], "until": t["expire_at"]})
+                                   for t in tables.dropped()]}), 200
+
+    @app.route("/api/tables/<table_id>/undelete", methods=["POST"])
+    @_switched
+    def api_table_undelete(claims, table_id):
+        return jsonify({"table": _shown(table_versions.undrop(table_id))}), 200
 
     @app.route("/api/tables/<table_id>", methods=["GET"])
     @_switched

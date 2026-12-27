@@ -2,6 +2,11 @@
 
   GET  /api/daily-nudge         today's nudge
   POST /api/daily-nudge/answer  {qid, answer}
+  POST /api/daily-nudge/skip    {qid}: not today, on any of his devices; it is asked again only
+                                after the others
+
+Her questions stop altogether with the `question` switch (`features/notify_prefs`): the agenda
+line comes every day instead.
 """
 
 from __future__ import annotations
@@ -51,19 +56,40 @@ def _is_question_day() -> bool:
     return datetime.now(USER_TZ).toordinal() % 2 == 0
 
 
+def _wants_questions(uid: str) -> bool:
+    from app.features import notify_prefs
+    return bool(notify_prefs.get(uid)["question"])
+
+
 def _next_question(uid: str) -> Optional[Dict[str, str]]:
+    """The first he has neither answered nor skipped; then those he skipped, the oldest skip
+    first. None once he skipped one today: another is not asked in its place."""
     from app.features import users_store
-    answered = users_store.get_nudge_answers(uid) or {}
-    for qid in _QUESTIONS:
-        if qid not in answered:
-            return {"id": qid, "text": lang.say(f"nudge_q_{qid}")}
-    return None
+    answered, skipped = users_store.get_nudge_answers(uid), users_store.get_nudge_skips(uid)
+    if _today() in skipped.values():
+        return None
+    left = sorted((q for q in _QUESTIONS if q not in answered), key=lambda q: skipped.get(q, ""))
+    return {"id": left[0], "text": lang.say(f"nudge_q_{left[0]}")} if left else None
 
 
-def _answered(uid: str, nudge: Dict[str, Any]) -> bool:
-    """Whether today's question has its answer already, from any of his phones."""
+def _settled(uid: str, nudge: Dict[str, Any]) -> bool:
+    """Whether today's question is done with, from any of his phones: answered, skipped, or
+    her questions switched off."""
     from app.features import users_store
-    return nudge.get("kind") == "question" and nudge.get("qid") in (users_store.get_nudge_answers(uid) or {})
+    if nudge.get("kind") != "question":
+        return False
+    qid = nudge.get("qid")
+    return (qid in users_store.get_nudge_answers(uid)
+            or users_store.get_nudge_skips(uid).get(qid) == _today() or not _wants_questions(uid))
+
+
+def skip_today(mongo_db, uid: str) -> bool:
+    """Skips the question she asks today, by talk; False when there is none to skip."""
+    from app.features import users_store
+    if not (_is_question_day() and _wants_questions(uid) and _next_question(uid)):
+        return False            # asked first: today's nudge would be written by a model otherwise
+    nudge = get_daily_nudge(mongo_db, uid)
+    return nudge["kind"] == "question" and users_store.record_nudge_skip(uid, nudge["qid"], _today())
 
 
 def _was_up_late(uid: str) -> bool:
@@ -139,9 +165,9 @@ def _daily_nudge(mongo_db, uid: str) -> Dict[str, Any]:
     if coll is not None:
         cached = coll.find_one({"_id": key})
         if cached and cached.get("nudge"):
-            return {"kind": "none"} if _answered(uid, cached["nudge"]) else cached["nudge"]
+            return {"kind": "none"} if _settled(uid, cached["nudge"]) else cached["nudge"]
 
-    q = _next_question(uid) if _is_question_day() else None
+    q = _next_question(uid) if _is_question_day() and _wants_questions(uid) else None
     if q is not None:
         nudge: Dict[str, Any] = {"kind": "question", "qid": q["id"], "text": q["text"]}
     else:
@@ -192,3 +218,14 @@ def register_daily_nudge_api(app, mongo_db=None):
         uid = current_user_id()
         ok = users_store.record_nudge_answer(uid, qid, answer) if uid else False
         return (jsonify({"ok": True}), 200) if ok else (jsonify({"error": "save_failed"}), 400)
+
+    @app.route("/api/daily-nudge/skip", methods=["POST"])
+    @require_tenant
+    def api_daily_nudge_skip(claims):
+        qid = str((request.get_json(silent=True) or {}).get("qid") or "").strip()
+        if qid not in _QUESTIONS:       # the id becomes a field path in the profile
+            return jsonify({"error": "unknown_question"}), 400
+        from app.features import users_store
+        if not users_store.record_nudge_skip(current_user_id(), qid, _today()):
+            return jsonify({"error": "save_failed"}), 400
+        return jsonify({"ok": True}), 200

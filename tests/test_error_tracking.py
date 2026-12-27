@@ -254,15 +254,26 @@ def test_a_providers_failure_is_reported_as_the_handled_one_it_is():
     assert out["exception"]["values"][0]["mechanism"]["handled"] is True
 
 
-def test_a_device_that_left_during_its_hello_is_no_warning(monkeypatch, caplog):
+@pytest.mark.parametrize("leaves", ["before its hello", "as it is answered"])
+@pytest.mark.parametrize("hello", ["a robot's", "the app's"])
+def test_a_device_that_left_during_its_hello_is_no_failure_of_ours(monkeypatch, caplog, leaves, hello):
+    """27 Dec: one gone while it was answered was logged as our own failure, an error a time."""
     from simple_websocket import ConnectionClosed
 
-    from app.api.voice_ws import routes
+    from app.api.voice_ws import handshake
 
-    def left(*_a):
-        raise ConnectionClosed()
-    monkeypatch.setattr(routes, "_authenticate", left)
+    class Gone:
+        def receive(self, timeout=None):
+            if leaves == "before its hello":
+                raise ConnectionClosed()
+            if hello == "the app's":
+                return '{"type": "hello", "token": "x"}'
+            return '{"type": "hello", "device_id": "sandy-1", "ts": 1, "hmac": "x"}'
+
+        def send(self, _data):
+            raise ConnectionClosed()
+    monkeypatch.setattr(handshake, "_HMAC_KEY", b"k" * 32)
     with caplog.at_level("INFO"):
-        routes._voice_stream(object())
+        assert handshake._authenticate(Gone(), "1.2.3.4") is False
     assert "left before its hello" in caplog.text
-    assert not [r for r in caplog.records if r.levelname != "INFO"]
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]

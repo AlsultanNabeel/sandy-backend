@@ -39,4 +39,19 @@ final class LifeStatsMonthTests: XCTestCase {
         XCTAssertEqual(waiting.paid?.currency, "USD")
         XCTAssertNil(rows[0].paid)
     }
+
+    /// «7 دولار» in an expense's words beside a bare 377.22 read as dollars.
+    func testAnAmountIsShownWithItsCurrency() {
+        func said(_ data: [String: JSONValue], mine: String?) -> String? {
+            LogView.money(LogEntry(id: "e", kind: "expense", text: "سيرفر", at: nil, data: data), mine: mine)
+        }
+        let paid: [String: JSONValue] = ["amount": .number(377), "currency": .string("EGP"), "paid": .number(7),
+                                         "paid_currency": .string("USD")]
+        XCTAssertEqual(said(paid, mine: "EGP"), CurrencyRow.said(377, "EGP"))
+        XCTAssertEqual(said(["amount": .number(5)], mine: "ILS"), CurrencyRow.said(5, "ILS"))
+        XCTAssertEqual(said(["amount": .number(5)], mine: ""), AppLocale.number(5))
+        XCTAssertEqual(said(["paid": .number(7), "paid_currency": .string("USD")], mine: "EGP"),
+                       CurrencyRow.said(7, "USD"), "its value is not known yet")
+        XCTAssertNil(said([:], mine: "EGP"))
+    }
 }

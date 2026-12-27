@@ -21,10 +21,10 @@ final class ChatStore: ObservableObject {
     /// nil = محادثة جديدة "كسولة": معرّفها بيتولّد محليًا مع أول رسالة، والخادم
     /// بينشئها مع أول طلب بيحملها (بلا محادثات فاضية وبلا رحلة إنشاء منفصلة).
     @Published var currentID: String?
-    /// The field holds the last line, being edited; sending replaces it and its reply. It is
-    /// this conversation's: another one opened, or a new one, ends it (it used to go along and
-    /// drop the other conversation's last line, or the message itself in an empty one).
-    @Published var editingLast = false
+    /// The line of his the field holds, being edited; sending replaces it and all that came after
+    /// it. It is this conversation's: another one opened, or a new one, ends it (it used to go
+    /// along and drop the other conversation's last line, or the message itself in an empty one).
+    @Published var editing: UUID?
     /// The conversation on screen goes back further than the lines shown: what to pass as
     /// `before` for the page above them («رسائل أقدم»). The server sends a long thread a page
     /// at a time.
@@ -296,9 +296,11 @@ final class ChatStore: ObservableObject {
             messages[idx].failedSend = clientMsgID
             keepOrForget(api, error, at: idx, cid: cid, clientMsgID: clientMsgID)
         }
-        errorMessage = errorLine(error)
+        // One that goes by itself says so on the line: no «send it again» under it.
+        let waits = messages.first { $0.id == userLineID }.map { $0.offlineSince != nil && !asksFirst($0) } ?? false
+        errorMessage = waits ? "" : errorLine(error)
         ReviewPrompter.shared.noteError()
-        Announce.say(errorMessage)
+        Announce.say(waits ? LanguageManager.shared.s("chat.offline.waiting") : errorMessage)
         Haptics.play(.failure)
     }
 

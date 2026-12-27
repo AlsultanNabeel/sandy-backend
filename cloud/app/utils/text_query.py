@@ -23,6 +23,21 @@ def contains(field: str, text: str) -> Dict[str, Any]:
                     "$options": "i"}}
 
 
+# What a search result shows of a line, and how much of it comes before the words found: the app
+# shows one line, so they are near its start.
+EXCERPT = 120
+_BEFORE_IT = 20
+
+
+def excerpt(line: str, hit: "re.Pattern[str]") -> str:
+    """The part of ``line`` where ``hit`` is, from a word's start; its beginning when that is near."""
+    found = hit.search(line)
+    if found is None or found.start() <= _BEFORE_IT:
+        return line[:EXCERPT]
+    space = line.rfind(" ", 0, found.start() - _BEFORE_IT)
+    return ("…" + line[space + 1:])[:EXCERPT]
+
+
 def _letter(ch: str) -> str:
     return next((f"[{same}]" for same in _SPELLINGS if ch in same), re.escape(ch))
 

@@ -128,8 +128,11 @@ def _callouts(ctx: TurnCtx) -> List[Dict[str, Any]]:
     if spent is None or not limit or spent < limit * 0.8:
         return []
     key = "part_budget_over" if spent >= limit else "part_budget_near"
+    from app.brain import currency
+    from app.features import users_store
+    mine = users_store.get_currency(ctx.user_id) or ""
     return [{"type": "callout", "tone": "warn",
-             "text": lang.say(key, spent=lang.number(_round(spent)), limit=lang.number(_round(limit)))}]
+             "text": lang.say(key, spent=currency.said(_round(spent), mine), limit=currency.said(_round(limit), mine))}]
 
 
 def _charts(results: Iterable[Tuple[str, Dict[str, Any]]]) -> List[Dict[str, Any]]:

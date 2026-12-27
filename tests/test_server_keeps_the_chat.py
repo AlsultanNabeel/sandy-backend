@@ -20,7 +20,7 @@ from app.features import attachments
 def chat(brain_db, monkeypatch):  # noqa: F811
     monkeypatch.setenv("JWT_SECRET", "s" * 40)
     monkeypatch.setattr("app.features.usage_store.check_and_record", lambda *a, **k: None)
-    monkeypatch.setattr(C, "_generate_title_async", lambda *a: None)
+    monkeypatch.setattr(C.conversation_titles, "title_later", lambda *a: None)
     said = {}
 
     def turn(message, **kw):
@@ -195,3 +195,82 @@ def test_a_conversation_that_cannot_be_written_never_costs_the_reply(chat, monke
     monkeypatch.setattr(C, "keep_line", down)
     r = _send(chat, _new())
     assert json.loads(r.get_data(as_text=True).split("data: ")[-1])["reply"] == "رد 1"
+
+
+# ── an older line edited: what came after it goes ───────────────────────────
+
+def _talk(chat, cid, *texts):
+    ids = []
+    for text in texts:
+        ids.append(_new())
+        _send(chat, cid, text=text, cmid=ids[-1])
+        _wait(chat, cid, ids[-1])
+    return ids
+
+
+def _remembered():
+    return [t["content"] for t in (stm._stm_collection().find_one({}) or {})["history"]]
+
+
+def test_editing_an_older_line_takes_it_and_all_after_it(chat):
+    cid = _new()
+    _, second, _ = _talk(chat, cid, "أول", "تاني", "تالت")
+    C.say_in(chat.db, "userA", cid, "خلص الشغل")
+    got = _rewind(chat, cid, client_msg_id=second, and_after=True)
+    assert got == {"ok": True, "dropped": 5, "undone": 2}
+    assert _lines(chat, cid) == [("user", "أول"), ("sandy", "رد 1")]
+    assert _remembered() == ["أول", "رد 1"]
+    assert chat.undone == [{"line": "تاني"}, {"line": "تالت"}]
+    # The answer was lost and the app asks again: nothing more goes.
+    assert _rewind(chat, cid, client_msg_id=second, and_after=True)["dropped"] == 0
+    _talk(chat, cid, "بدل تاني")
+    assert [t for _, t in _lines(chat, cid)] == ["أول", "رد 1", "بدل تاني", "رد 4"]
+
+
+def test_the_first_line_edited_leaves_an_empty_conversation(chat):
+    cid = _new()
+    first, _ = _talk(chat, cid, "أول", "تاني")
+    assert _rewind(chat, cid, client_msg_id=first, and_after=True)["dropped"] == 4
+    assert _lines(chat, cid) == [] and _remembered() == []
+
+
+def test_without_and_after_an_older_line_is_left_alone(chat):
+    """An older app, or a screen that has not seen the newer lines: nothing of them goes."""
+    cid = _new()
+    first, _ = _talk(chat, cid, "أول", "تاني")
+    assert _rewind(chat, cid, client_msg_id=first)["dropped"] == 0
+    assert len(_lines(chat, cid)) == 4 and chat.undone == []
+
+
+def test_a_line_memory_let_go_of_brings_back_what_came_before_it(chat):
+    from app.brain import lang
+
+    cid = _new()
+    ids = _talk(chat, cid, *(f"سطر {i}" for i in range(14)))
+    assert "سطر 1" not in _remembered()
+    got = _rewind(chat, cid, client_msg_id=ids[1], and_after=True)
+    assert got["dropped"] == 26 and got["kept"] in lang.PHRASES["rewind_kept_old"].values()
+    assert _remembered() == ["سطر 0", "رد 1"]
+
+
+def test_a_summary_and_a_question_from_what_is_gone_go_with_it(chat):
+    from app.blocks import entries
+    from app.utils.user_profiles import active_user_profile_context, as_user
+
+    cid = _new()
+    _, second = _talk(chat, cid, "أول", "تاني")
+    with active_user_profile_context(as_user("userA")):
+        entries.add("summary", "حكى عن تاني", {"thread_id": cid, "source_turns": 4}, embed=False)
+        entries.add("summary", "محادثة تانية", {"thread_id": "other", "source_turns": 4}, embed=False)
+    chat.db.sandy_pending_state.insert_one({"_id": f"userA:{cid}", "chat_id": "userA"})
+    _rewind(chat, cid, client_msg_id=second, and_after=True)
+    assert [d["text"] for d in chat.db.sandy_entries.find({"kind": "summary"})] == ["محادثة تانية"]
+    assert chat.db.sandy_pending_state.count_documents({}) == 0
+
+
+def test_another_users_line_is_never_taken(chat):
+    cid = _new()
+    first, _ = _talk(chat, cid, "أول", "تاني")
+    other = {"Authorization": "Bearer " + auth_handlers.make_token("user", user_id="userB")}
+    r = chat.post(f"/api/conversations/{cid}/rewind", headers=other, json={"client_msg_id": first, "and_after": True})
+    assert r.status_code == 404 and len(_lines(chat, cid)) == 4

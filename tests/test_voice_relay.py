@@ -154,6 +154,22 @@ def test_a_hanging_tool_is_answered_as_timed_out_and_the_relay_keeps_reading(too
     assert took < 1.5, f"the calls ran one after another ({took:.1f}s)"
 
 
+def test_on_a_call_a_read_and_a_change_keep_their_order(monkeypatch):
+    """«The sum, change this, the sum again»: side by side, both sums could miss the change."""
+    log = []
+
+    def dispatch(name, *a):
+        time.sleep(0.15 if name in ("table_rows_update", "web_search") else 0.01)
+        log.append(name)
+        return {"ok": True, "reply": "done"}
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", dispatch)
+    gemini = _Gemini([_calls(("1", "table_query"), ("2", "table_rows_update"), ("3", "table_query")),
+                      lambda g: g.answered.wait(), _content(turn_complete=True)])
+    _relay(gemini)
+    assert log == ["table_query", "table_rows_update", "table_query"]
+    assert [a.id for a in gemini.answers] == ["1", "2", "3"]
+
+
 def test_a_tool_is_handed_his_words_heard_so_far(monkeypatch):
     heard = []
 

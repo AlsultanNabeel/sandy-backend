@@ -2,6 +2,17 @@
 words, as they are said with their number (`counted`)."""
 
 PHRASES = {
+    "nudge_no_question": {"ar": "ما في سؤال اليوم لتتخطّاه.", "en": "There's no question today to skip."},
+    "rewind_kept_old": {"ar": "انتبه: الرسالة قديمة، فاللي ضفته أو غيّرته بالردود اللي انمسحت يمكن ضل بعضه زي ما هو. راجعه إذا بهمّك.",
+                        "en": "Heads up: that message is old, so some of what I added or changed in the replies that are gone may still be there. Check it if it matters."},
+    "table_name_taken": {"ar": "عندك جدول تاني اسمه «{name}». غيّر اسمه، وبعدها رجّع هاد.",
+                         "en": "Another table is called «{name}» now. Rename it, then bring this one back."},
+    "table_gone_for_good": {"ar": "هالجدول انمسح خالص، ما عاد بيرجع.", "en": "That table is gone for good."},
+    "table_deleted_none": {"ar": "ما في جداول محذوفة.", "en": "There are no deleted tables."},
+    "board_deleted_none": {"ar": "ما في صفحات محذوفة.", "en": "There are no deleted pages."},
+    "board_name_taken": {"ar": "عندك صفحة تانية اسمها «{title}». غيّر اسمها، وبعدها رجّع هاي.",
+                         "en": "Another page is called «{title}» now. Rename it, then bring this one back."},
+    "board_gone_for_good": {"ar": "هالصفحة انمسحت خالص، ما عادت بترجع.", "en": "That page is gone for good."},
     "no_answer_now": {"ar": "ما قدرت أجاوبك هلّق: الخدمة اللي بفكّر فيها ما عم ترد، والخلل مش من عندك. جرّب كمان شوي.",
                       "en": "I can't answer right now: the service I think with isn't responding. It's not you. Try again in a bit."},
     "answering_several": {"ar": "عم جاوبك على كذا إشي سوا. استنى يخلص واحد منهم وجرّب كمان مرة.",

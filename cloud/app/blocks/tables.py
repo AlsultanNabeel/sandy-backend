@@ -124,18 +124,25 @@ def get(table_id: str) -> Optional[Dict[str, Any]]:
         raise TableError("busy") from exc
 
 
-def _dropped() -> List[Dict[str, Any]]:
-    """His dropped tables still waiting for a step back, newest dropped first, one per name."""
-    coll = _coll(TABLES)
-    if coll is None:
+def dropped() -> List[Dict[str, Any]]:
+    """His dropped tables that can still come back, newest dropped first: each as it was, with
+    `deleted_at`, the day it goes for good (`expire_at`) and the rows that wait with it."""
+    coll, rows = _coll(TABLES), _coll(ROWS)
+    if coll is None or rows is None:
         return []
     try:
-        docs = list(coll.find({"deleted_at": {"$ne": None}}).sort("deleted_at", -1).max_time_ms(READ_MS))
+        docs = list(coll.find({"deleted_at": {"$ne": None}, "expire_at": {"$gt": _now()}})
+                    .sort("deleted_at", -1).max_time_ms(READ_MS))
+        return [{**(_public(d) or {}), "deleted_at": d["deleted_at"], "expire_at": d["expire_at"],
+                 "rows": rows.count_documents({"table": d["_id"]})} for d in docs]
     except PyMongoError as exc:
         raise TableError("busy") from exc
+
+
+def _newest_by_name(tables: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     seen: Dict[str, Dict[str, Any]] = {}
-    for d in docs:
-        seen.setdefault(match_key(d.get("name") or ""), _public(d))
+    for t in tables:
+        seen.setdefault(match_key(t["name"] or ""), t)
     return list(seen.values())
 
 
@@ -146,9 +153,9 @@ def _named(said: str, tables: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def find(ref: Any, *, dropped: bool = False) -> Dict[str, Any]:
+def find(ref: Any, *, gone_too: bool = False) -> Dict[str, Any]:
     """A table by its id or his name for it (exact, then contained). A near spelling is a guess,
-    never used: TableError missing names his tables. With ``dropped`` (a step back, how a dropped
+    never used: TableError missing names his tables. With ``gone_too`` (a step back, how a dropped
     table comes back) his dropped tables are found too, after the live ones, newest dropped first."""
     said = str(ref or "").strip()
     by_id = get(said) if re.fullmatch(r"[0-9a-f]{32}", said) else None
@@ -156,8 +163,8 @@ def find(ref: Any, *, dropped: bool = False) -> Dict[str, Any]:
         return by_id
     tables = all_tables()
     found = _named(said, tables)
-    if found is None and dropped:
-        gone = _dropped()
+    if found is None and gone_too:
+        gone = _newest_by_name(dropped())
         found = next((t for t in gone if t["id"] == said), None) or _named(said, gone)
     if found is not None:
         return found

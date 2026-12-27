@@ -17,13 +17,15 @@ struct ScheduledTask: Decodable, Identifiable, Hashable {
     var delivery: TaskDelivery?
     /// What its results and emails are in («ar», «en»): the language it was asked in.
     var lang: String?
+    /// The hours of his day it runs at («09:00», «17:00»); nil from a server before it had several.
+    var hours: [String]?
 
     var paused: Bool { status == "paused" }
     var nextDate: Date? { NotificationManager.parseISO(nextAt) }
     var way: TaskDelivery { delivery ?? .hourly }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, instructions, status, failures, unseen, delivery, lang
+        case id, title, instructions, status, failures, unseen, delivery, lang, hours
         case everyMinutes = "every_minutes", nextAt = "next_at"
         case lastError = "last_error"
     }
@@ -94,6 +96,7 @@ private struct ScheduledTasksResponse: Decodable { let tasks: [ScheduledTask] }
 private struct ScheduledTaskResponse: Decodable { let task: ScheduledTask }
 private struct ScheduledTaskResultsResponse: Decodable { let results: [ScheduledTaskResult] }
 private struct NotifyEmailAsked: Decodable { let state: String }
+private struct SeenResultsBody: Encodable { let results: [String] }
 private struct NotifyEmailBody: Encodable { let address: String }
 
 extension APIClient {
@@ -108,8 +111,10 @@ extension APIClient {
         return r.results
     }
 
-    func markScheduledTaskSeen(id: String) async throws {
-        try await send("/api/scheduled-tasks/\(URLEscape.segment(id))/seen", method: "POST")
+    /// Only the results he was shown: another of the same task may still wait for him.
+    func markScheduledTaskSeen(id: String, results: [String]) async throws {
+        try await send("/api/scheduled-tasks/\(URLEscape.segment(id))/seen", method: "POST",
+                       body: SeenResultsBody(results: results))
     }
 
     func pauseScheduledTask(id: String) async throws {

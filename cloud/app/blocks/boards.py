@@ -75,7 +75,7 @@ class BoardError(TableError):
              "bad_tool": "bad_tool", "bad_arg": "bad_tool", "arg_missing": "bad_tool",
              "limit_pieces": "limit", "limit_boards": "limit", "limit_buttons": "limit",
              "limit_size": "limit", "limit_sources": "limit",
-             "exists": "exists", "missing": "not_found", "no_piece": "not_found",
+             "exists": "exists", "name_taken": "exists", "gone_for_good": "not_found", "missing": "not_found", "no_piece": "not_found",
              "no_old_version": "not_found", "changed": "changed", "row_gone": "not_found",
              "busy": "busy", "not_a_button": "bad_key", "button_off": "bad_tool"}
 
@@ -153,14 +153,24 @@ def get(board_id: str) -> Optional[Dict[str, Any]]:
     return _public(coll.find_one({"_id": str(board_id), "deleted_at": None}))
 
 
-def _deleted() -> List[Dict[str, Any]]:
-    """His deleted pages still waiting their seven days, newest deleted first, one per title."""
+def deleted() -> List[Dict[str, Any]]:
+    """His deleted pages still waiting their seven days, newest deleted first, each with the day
+    it goes for good (`expire_at`)."""
     coll = _coll(BOARDS)
     if coll is None:
         return []
+    try:
+        return [{**(_public(d) or {}), "expire_at": d["expire_at"]} for d in coll.find(
+            {"deleted_at": {"$ne": None}, "expire_at": {"$gt": _base.now()}}).sort("deleted_at", -1)
+            .max_time_ms(READ_MS)]
+    except PyMongoError as exc:
+        raise BoardError("busy") from exc
+
+
+def _newest_by_title(boards: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     seen: Dict[str, Dict[str, Any]] = {}
-    for d in coll.find({"deleted_at": {"$ne": None}}).sort("deleted_at", -1):
-        seen.setdefault(match_key(d.get("title") or ""), _public(d))
+    for b in boards:
+        seen.setdefault(match_key(b["title"] or ""), b)
     return list(seen.values())
 
 
@@ -171,8 +181,8 @@ def _named(said: str, boards: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def find(ref: Any, *, deleted: bool = False) -> Dict[str, Any]:
-    """A page by its id or his name for it (exact, then contained). With ``deleted`` his deleted
+def find(ref: Any, *, gone_too: bool = False) -> Dict[str, Any]:
+    """A page by its id or his name for it (exact, then contained). With ``gone_too`` his deleted
     pages are found too, after the live ones, newest deleted first: how one comes back."""
     said = str(ref or "").strip()
     by_id = get(said) if re.fullmatch(r"[0-9a-f]{32}", said) else None
@@ -180,9 +190,9 @@ def find(ref: Any, *, deleted: bool = False) -> Dict[str, Any]:
         return by_id
     live = all_boards()
     found = _named(said, live)
-    if found is None and deleted:
-        gone = _deleted()
-        found = next((b for b in gone if b["id"] == said), None) or _named(said, gone)
+    if found is None and gone_too:
+        gone = deleted()
+        found = next((b for b in gone if b["id"] == said), None) or _named(said, _newest_by_title(gone))
     if found is not None:
         return found
     raise BoardError("missing", said=said[:60], boards=_say("sep").join(
@@ -307,9 +317,9 @@ def undelete(board_id: str) -> Dict[str, Any]:
     coll = _coll(BOARDS)
     doc = coll.find_one({"_id": str(board_id), "deleted_at": {"$ne": None}}) if coll is not None else None
     if doc is None:
-        raise BoardError("missing", said=str(board_id)[:60], boards="")
+        raise BoardError("gone_for_good")
     if _title_taken(doc["title"]):
-        raise BoardError("exists", title=doc["title"])
+        raise BoardError("name_taken", title=doc["title"])
     if coll.count_documents({"deleted_at": None}) >= config.BOARDS_MAX:
         raise BoardError("limit_boards", n=config.BOARDS_MAX)
     _guarded(lambda: _base.write("updated", BOARDS, doc["_id"], coll, text=doc["title"], apply=lambda s: coll.update_one(

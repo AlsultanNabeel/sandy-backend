@@ -1,6 +1,10 @@
 """His pages in the app, behind the `boards` switch (404 without it, like no such screen).
 
   GET    /api/boards                          {boards: [{id, title, icon, pieces, version, updated_at}]}
+  GET    /api/boards/deleted                  {boards: [{id, title, icon, pieces, deleted_at, until}]}:
+                                               those that can still come back, newest first
+  POST   /api/boards/<id>/undelete            {board: its line in the list}: back as it was; the same
+                                               again changes nothing; 409 when its title was taken since
   GET    /api/boards/<id>                     {board}: its description by names, each piece's
                                                `data` or `error`, and its `stamp`, also the ETag;
                                                `If-None-Match` with the same stamp is 304, no row read
@@ -76,6 +80,12 @@ def shown(board: Mapping[str, Any], user_id: str, spec: Optional[Mapping[str, An
                   "stamp": stamp or board_view.stamp(board, user_id, lang.current())})
 
 
+def _line(b: Mapping[str, Any]) -> Dict[str, Any]:
+    """A page in the list."""
+    return _json({"id": b["id"], "title": b["title"], "icon": b["icon"], "pieces": len(b["spec"]["pieces"]),
+                  "version": b["current"], "updated_at": b["updated_at"]})
+
+
 def _board(board_id: str) -> Dict[str, Any]:
     b = boards.get(board_id)
     if b is None:
@@ -108,9 +118,18 @@ def register_boards_api(app):
     @app.route("/api/boards", methods=["GET"])
     @_switched
     def api_boards_list(claims):
-        return jsonify({"boards": [_json({"id": b["id"], "title": b["title"], "icon": b["icon"],
-                                          "pieces": len(b["spec"]["pieces"]), "version": b["current"],
-                                          "updated_at": b["updated_at"]}) for b in boards.all_boards()]}), 200
+        return jsonify({"boards": [_line(b) for b in boards.all_boards()]}), 200
+
+    @app.route("/api/boards/deleted", methods=["GET"])
+    @_switched
+    def api_boards_deleted(claims):
+        return jsonify({"boards": [{**_line(b), **_json({"deleted_at": b["deleted_at"], "until": b["expire_at"]})}
+                                   for b in boards.deleted()]}), 200
+
+    @app.route("/api/boards/<board_id>/undelete", methods=["POST"])
+    @_switched
+    def api_board_undelete(board_id, claims):
+        return jsonify({"board": _line(boards.get(board_id) or boards.undelete(board_id))}), 200
 
     @app.route("/api/boards/<board_id>", methods=["GET"])
     @_switched

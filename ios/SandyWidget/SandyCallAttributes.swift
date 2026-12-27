@@ -18,6 +18,8 @@ enum SandyLinks {
     static let chat = URL(string: "sandy://chat")!
     static let quickAdd = URL(string: "sandy://quickadd")!
     static let reminders = URL(string: "sandy://reminders")!
+    /// His own tasks list (`sandy://tasks` is what Sandy runs by herself).
+    static let tasksList = URL(string: "sandy://todo")!
 }
 
 // MARK: - Live voice call

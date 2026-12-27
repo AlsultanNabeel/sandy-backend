@@ -195,7 +195,7 @@ struct MainTabView: View {
             // Adding anything is the ask bar on Today now.
             selection = .today
             AskBarFocus.shared.request &+= 1
-        case .reminders, .scheduledTasks, .suggestions, .connections:
+        case .reminders, .tasksList, .scheduledTasks, .suggestions, .connections:
             openScreen(link)
         case .hub:
             // What waits for him is «بانتظارك» on Today.
@@ -211,6 +211,7 @@ struct MainTabView: View {
     private func openScreen(_ link: DeepLink) {
         switch link {
         case .reminders: notifs.pendingRoute = .reminders
+        case .tasksList: notifs.pendingRoute = .tasks
         case .scheduledTasks where state.showsTasks: notifs.pendingRoute = .scheduledTasks
         case .suggestions where state.showsSuggestions: notifs.pendingRoute = .suggestions
         case .connections where state.showsConnections: notifs.pendingRoute = .connections

@@ -156,12 +156,12 @@ final class ChatStoreTests: XCTestCase {
         StubNetwork.install(json: #"{"id":"c2","title":"","messages":[{"role":"user","text":"قديم"}]}"#)
         let api = TestClient.make()
         let store = ChatStore()
-        store.editingLast = true
+        store.editing = UUID()
         await store.open(api: api, id: "c2")
-        XCTAssertFalse(store.editingLast, "the edit went along to another conversation")
-        store.editingLast = true
+        XCTAssertNil(store.editing, "the edit went along to another conversation")
+        store.editing = store.messages.first?.id
         store.startNew(api: api)
-        XCTAssertFalse(store.editingLast, "the edit went along to a new conversation")
+        XCTAssertNil(store.editing, "the edit went along to a new conversation")
     }
 
     /// 12 Nov: a fill's question was written while the chat was open and never showed. While a
@@ -292,11 +292,11 @@ final class ChatStoreTests: XCTestCase {
         let api = TestClient.make()
         let store = ChatStore()
         await store.open(api: api, id: "c5")
-        store.messages[1].job = "j1"
+        store.messages[1].jobs = ["j1", "j2"]
         said.append(#"{"role":"sandy","text":"خلصت: النتيجة"}"#)
         await store.refresh(api: api, endedJob: "j1")
         XCTAssertEqual(store.messages.map(\.text), ["قارني", "بشتغل عليها", "خلصت: النتيجة", "وكمان؟", "أكيد"])
-        XCTAssertEqual(store.messages[1].job, "j1")
+        XCTAssertEqual(store.messages[1].jobs, ["j1", "j2"])
     }
 
     /// 8 Dec: the app asked for his fills every five seconds with none open. A conversation where
@@ -328,7 +328,7 @@ final class ChatStoreTests: XCTestCase {
         let line = try XCTUnwrap(store.messages.first?.clientMsgId)
         _ = await store.regenerate(api: api)
         XCTAssertEqual(sent("/rewind").first.flatMap { field($0, "client_msg_id") }, line)
-        _ = await store.editLast(api: api, to: "ضيف خبز")
+        _ = await store.edit(api: api, store.messages[0].id, to: "ضيف خبز")
         XCTAssertEqual(sent("/rewind").last.flatMap { field($0, "client_msg_id") }, line,
                        "answered again, the line keeps its id")
         await settle { sent("/messages").count >= 5 && listReloads >= 3 }
@@ -346,9 +346,9 @@ final class ChatStoreTests: XCTestCase {
         let store = ChatStore()
         func file(_ id: String) -> ChatAttachment { ChatAttachment(id: id, kind: "image", name: id) }
         _ = await store.send(api: api, text: "شو هاد؟", attachments: [file("a")])
-        _ = await store.editLast(api: api, to: "وهاد؟", adding: [file("b")])
+        _ = await store.edit(api: api, store.messages[0].id, to: "وهاد؟", adding: [file("b")])
         XCTAssertEqual(store.messages.first?.attachments.map(\.id), ["a", "b"])
-        _ = await store.editLast(api: api, to: "وهدول؟", adding: ["c", "d", "e"].map(file))
+        _ = await store.edit(api: api, store.messages[0].id, to: "وهدول؟", adding: ["c", "d", "e"].map(file))
         XCTAssertEqual(store.messages.first?.attachments.map(\.id), ["a", "c", "d", "e"])
         await settle { sent("/messages").count >= 6 && listReloads >= 3 }
     }

@@ -1,12 +1,15 @@
 """What a conversation leaves outside its own lines: her memory of it, the summaries made of it, the
 question it waits on, and the turn still being answered in it. Deleted, all of them go, and a turn
-that ends after that writes nothing back.
+that ends after that writes nothing back. Taken back to an older line of his, what came after that
+line goes (`rewind_to`).
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime
+from typing import List, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -43,7 +46,36 @@ def forget(mongo_db, uid: str, cid: str) -> None:
     with active_user_profile_context(as_user(uid)):
         for row in entries.of_thread(cid):
             entries.delete(row)
-    scoped_for(mongo_db, uid, "sandy_pending_state", field="chat_id").delete_one({"_id": f"{uid}:{cid}"})
+    _held(mongo_db, uid).delete_one({"_id": f"{uid}:{cid}"})
+
+
+def rewind_to(mongo_db, uid: str, cid: str, line: dict) -> Tuple[int, List[dict], bool]:
+    """``line``, one of his in ``cid``, and all that came after it, gone: from the conversation and
+    from what she remembers of it. How many lines went, what her replies among them did to the
+    blocks (for the caller to take back), and whether memory still held all of that."""
+    from app.blocks import entries
+    from app.brain import stm
+    from app.features import chat_lines
+    from app.utils.user_profiles import active_user_profile_context, as_user
+    since = str(line.get("ts") or "")
+    before = [{"role": "assistant" if m.get("role") == "sandy" else "user", "content": m.get("text") or "",
+               "timestamp": str(m.get("ts") or ""), "msg_id": m.get("answered_as") or m.get("client_msg_id") or ""}
+              for m in chat_lines.newest(mongo_db, uid, cid, stm.KEEP_AFTER_TRIM, before=line["seq"])]
+    dropped = chat_lines.drop_from(mongo_db, uid, cid, line["seq"])
+    with active_user_profile_context(as_user(uid)):
+        # What was summed up since then tells of what is gone.
+        told = entries.of_thread(cid, datetime.fromisoformat(since)) if since else []
+        for row in told:
+            entries.delete(row)
+    effects, whole = stm.rewind_to(cid, uid, msg_id=str(line.get("answered_as") or line["client_msg_id"]),
+                                   since=since, before=before, again=bool(told))
+    # A question she asked in one of those replies waits for no answer.
+    _held(mongo_db, uid).delete_one({"_id": f"{uid}:{cid}"})
+    return dropped, effects, whole
+
+
+def _held(mongo_db, uid: str):
+    return scoped_for(mongo_db, uid, "sandy_pending_state", field="chat_id")
 
 
 def _answering(mongo_db, uid: str) -> set:

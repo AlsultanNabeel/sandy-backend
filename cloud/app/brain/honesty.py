@@ -295,11 +295,16 @@ def _loose(words: List[str], i: int) -> bool:
         after.startswith("ال") or after in _LOOSE_THINGS or _thing(after) is not None)
 
 
-def claims(text: str) -> Set[str]:
+# A write told with nobody named as its doer: «انضافت», «انحذف», «اتعدل».
+_NO_DOER = re.compile(r"[وف]?(?:ان|ات)(?!ا)")
+
+
+def claims(text: str, *, by_her: bool = False) -> Set[str]:
     """The kinds of write the text says happened; a negated one («ما حذفت», «I haven't
     deleted») or one still to come («it will be added») is not a claim. The negation is the
     verb's own: a reassurance before it («لا تقلق، حذفته», «no worries, deleted it») is not. Nor is
-    what he or another did, how a thing stands, a day that is past, or a question (`_hers`)."""
+    what he or another did, how a thing stands, a day that is past, or a question (`_hers`).
+    ``by_her``: only what she says she did herself («ضفت», not «انضافت»)."""
     found = set()
     short = len(str(text or "")) <= _LOOSE_CHARS
     for clause, end in _ended(text):
@@ -315,6 +320,8 @@ def claims(text: str) -> Set[str]:
             elif kind is None and short and _loose(words, i):
                 kind = _ANY
             if _WHEN & set(words[:i]) or "سجلت" in w and _TOLD & set(words[:i]):
+                continue
+            if by_her and _NO_DOER.match(w):
                 continue
             if kind and not _negated(words, i, _NOT | _ASK, _VERB) and _hers(words, i) \
                     and not (asked and not _ASK & set(words[i:])):
@@ -338,7 +345,8 @@ def unbacked(text: str, worked: Iterable[str]) -> Set[str]:
     """The claims in ``text`` that no tool in ``worked`` (the names of the tools of the turn
     that worked) backs; «done» is backed by any of them."""
     done = set(worked) - {"self_state"}   # reading what she did is not doing it
-    said = claims(text)
+    # What she read at a service tells what others did there: «انضافت ميزة الإيصالات» of a merge.
+    said = claims(text, by_her="service_read" in done)
     if "summarize" in done:   # a summary tells what was written before («سجّلت وزنك ٨٠»)
         said -= {"add", "edit"}
     return {k for k in said if not (done if k == _ANY else BACKED_BY[k] & done)}
@@ -406,6 +414,11 @@ def _kept(text: str, worked: List[str]) -> str:
     return "".join(out).strip()
 
 
+def standing(results: Iterable[Dict[str, Any]]) -> List[str]:
+    """What the tools said to him, without a no she got past by asking again (`tools.execute`)."""
+    return [str(r["reply"]).strip() for r in results if r.get("reply") and not r.get("got_past")]
+
+
 def honest(text: str, worked: Iterable[str], results: List[Tuple[str, Dict[str, Any]]],
            question: str = "") -> str:
     """``text`` with every sentence that claims an unbacked write taken out and what the
@@ -417,8 +430,7 @@ def honest(text: str, worked: Iterable[str], results: List[Tuple[str, Dict[str, 
     worked = list(worked)
     body = text[: -len(question)] if question and text.endswith(question) else text
     kept = _kept(body, worked)
-    said = [str(r["reply"]).strip() for _, r in results
-            if r.get("reply") and not r.get("needs_confirmation")]
+    said = standing(r for _, r in results if not r.get("needs_confirmation"))
     out = "\n".join(t for t in [*(t for t in dict.fromkeys(said) if t not in kept), kept] if t)
     if not out and not question:
         out = self_answer.fallback(results) or lang.say("nothing_done")

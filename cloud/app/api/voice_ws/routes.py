@@ -74,7 +74,7 @@ def _voice_stream(ws) -> None:
             else:
                 _send_json(ws, {"type": "error", "msg": "server_busy"})
     except ConnectionClosed:
-        logger.info("[voice_ws] %s left before its hello was answered", remote)
+        logger.info("[voice_ws] %s left as its place was being given", remote)
     except Exception as exc:
         logger.warning("[voice_ws] session error (%s): %s", remote, exc)
     finally:

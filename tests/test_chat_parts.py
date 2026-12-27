@@ -4,14 +4,16 @@ the switch off nothing changes for the app."""
 from __future__ import annotations
 
 import json
+from functools import partial
 
 import mongomock
 import pytest
 from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
 from app.blocks import entries
-from app.brain import confirm, lang, loop, parts
+from app.brain import confirm, currency, lang, loop, parts
 from app.brain.ctx import TurnCtx
+from app.features import users_store
 from app.utils.user_profiles import active_user_profile_context
 
 PROFILES = {"userA": A, "userB": B}
@@ -113,8 +115,9 @@ def test_budget_warning_from_the_numbers_remember_read(language):
         near = parts.build(ctx, "")
         ctx.artifacts["budget"] = {"spent": 120.0, "limit": 100.0}
         over = parts.build(ctx, "")
-        assert near[0]["text"] == lang.say("part_budget_near", spent=lang.number(95), limit=lang.number(100))
-        assert over[0]["text"] == lang.say("part_budget_over", spent=lang.number(120), limit=lang.number(100))
+        said = partial(currency.said, code=users_store.get_currency("u") or "")
+        assert near[0]["text"] == lang.say("part_budget_near", spent=said(95), limit=said(100))
+        assert over[0]["text"] == lang.say("part_budget_over", spent=said(120), limit=said(100))
     assert near[0]["tone"] == over[0]["tone"] == "warn"
     ctx.artifacts["budget"] = {"spent": 10.0, "limit": 100.0}
     assert parts.build(ctx, "") == []

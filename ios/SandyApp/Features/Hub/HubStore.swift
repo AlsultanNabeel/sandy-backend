@@ -89,7 +89,7 @@ final class HubStore: LoadableStore {
         case ("job", "seen"):
             try await api.markBackgroundJobSeen(id: item.id)
         case ("result", "seen"):
-            if let task = item.task { try await api.markScheduledTaskSeen(id: task) }
+            if let task = item.task { try await api.markScheduledTaskSeen(id: task, results: [item.id]) }
         case ("robot_news", "seen"):
             try await api.markRobotNewsSeen(version: item.id)
         case ("skill", "activate"):

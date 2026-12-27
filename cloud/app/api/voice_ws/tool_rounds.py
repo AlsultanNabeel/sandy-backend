@@ -20,7 +20,7 @@ from app.api.voice_ws.playback import _Playback
 from app.api.voice_ws.speaker import _is_sensitive_call, _print_unreadable, _verify_owner
 from app.api.voice_ws.spoken_turn import _Turn
 from app.api.voice_ws.tools import _dispatch_tool
-from app.brain import lang
+from app.brain import lang, tool_order
 from app.brain.voice import END_CALL, LISTEN_START, LISTEN_STOP
 from app.utils import timed
 
@@ -204,8 +204,9 @@ class _ToolRounds:
             self.live_state["end_asked_at"] = time.monotonic()
 
     async def tool_round(self, calls: List[Any], asked: bytes) -> None:
-        """The calls of one tool_call, side by side; each answer under its own call's id,
-        except those Gemini cancelled meanwhile."""
+        """The calls of one tool_call, side by side but for a read and a change, which keep their
+        order (`tool_order`); each answer under its own call's id, except those Gemini cancelled
+        meanwhile."""
         # «لحظة، عم دوّر» وقت الأداة: التطبيق بيعرض جملة، والروبوت بيمدّد مهلة السكون
         # عليها. بتتكرّر لحد ما ترجع الأدوات، وإلا أداة أبطأ من تمن ثواني (بحث، صورة)
         # بتسكّر جلسة الروبوت قبل الرد، والأداة بتنحسب وما حدا بيسمع نتيجتها.
@@ -216,8 +217,10 @@ class _ToolRounds:
             frame = working_frame(get_voice_identity(), calls, self.turn.spoken_in("".join(self.turn.user_buf)))
             await self.play.send_msg(frame)
             keep_working = asyncio.ensure_future(_keep_saying_working(self.play.send_msg, frame=frame))
-            answers = await asyncio.gather(*(self.one_tool(fc, asked) for fc in calls),
-                                           return_exceptions=True)
+            answers: List[Any] = []
+            for batch in tool_order.batches(calls, lambda fc: fc.name):
+                answers += await asyncio.gather(*(self.one_tool(fc, asked) for fc in batch),
+                                                return_exceptions=True)
         finally:
             self.live_state["tools_out"] = max(0, int(self.live_state.get("tools_out") or 0) - 1)
             if keep_working is not None:

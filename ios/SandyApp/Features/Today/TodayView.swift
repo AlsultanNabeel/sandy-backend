@@ -399,17 +399,23 @@ extension TodayView {
     /// here), else the day in a sentence.
     private var sandyLine: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                SandyAvatar(size: 30, mood: .happy)
-                Text(nudge.isVisible ? (nudge.nudge?.text ?? briefing) : briefing)
-                    .scaledFont(18, weight: .medium, design: .rounded, relativeTo: .title3)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                    .padding(.top, 3)
+            HStack(alignment: .top, spacing: 0) {
+                HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                    SandyAvatar(size: 30, mood: .happy)
+                    Text(nudge.isVisible ? (nudge.nudge?.text ?? briefing) : briefing)
+                        .scaledFont(18, weight: .medium, design: .rounded, relativeTo: .title3)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .padding(.top, 3)
+                }
+                .accessibilityElement(children: .combine)
+                if nudge.asks {
+                    Spacer(minLength: 0)
+                    NudgeSkipButton(store: nudge).padding(.top, -7)
+                }
             }
-            .accessibilityElement(children: .combine)
-            if nudge.isVisible, nudge.nudge?.isQuestion == true {
+            if nudge.asks {
                 NudgeAnswerField(store: nudge).padding(.leading, 30 + Theme.Spacing.sm)
             }
         }

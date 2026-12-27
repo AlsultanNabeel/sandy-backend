@@ -91,11 +91,15 @@ struct BlockDraft: Equatable {
                          notes: hasNotes ? notes : nil)
     }
 
-    /// What a reminder store's add and update take; no time chosen is now. A weekly one on days he
-    /// picked starts on the first of them.
+    /// When a weekly reminder on days he picked first rings: the first of them. Nil for any other.
+    var firstRing: Date? {
+        repeatRule == "weekly" && !days.isEmpty ? EditTimes.first(on: days, from: time ?? Date()) : nil
+    }
+
+    /// What a reminder store's add and update take; no time chosen is now.
     var reminderEdit: SchedulesStore.Edit {
-        if repeatRule == "weekly", !days.isEmpty {
-            return SchedulesStore.Edit(text: trimmed, at: EditTimes.first(on: days, from: time ?? Date()),
+        if let firstRing {
+            return SchedulesStore.Edit(text: trimmed, at: firstRing,
                                        recurrence: EditTimes.weeklyRule(on: days), alarm: alarm)
         }
         return SchedulesStore.Edit(text: trimmed, at: time ?? Date(),

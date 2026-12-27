@@ -9,7 +9,7 @@ from app import config
 from app.blocks import _base
 from app.blocks.table_fields import TableError
 from app.blocks.tables import (
-    ROWS, TABLES, _coll, _guarded, _live_name_taken, _now, get, retext,
+    ROWS, TABLES, _coll, _guarded, _live_name_taken, _now, dropped, get, retext,
 )
 from app.brain.matching import match_key
 
@@ -211,3 +211,18 @@ def restore(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     if any(e["coll"] == TABLES for e in picked):
         renamed([table_id])
     return picked
+
+
+def undrop(table_id: str) -> Dict[str, Any]:
+    """A dropped table back with its rows: the step back from its drop. One that is back already
+    stays as it is, so a second tap never steps further back."""
+    live = get(table_id)
+    if live is not None:
+        return live
+    gone = next((t for t in dropped() if t["id"] == table_id), None)
+    if gone is None:
+        raise TableError("gone_for_good")
+    if _live_name_taken(gone["name"], table_id):
+        raise TableError("name_taken", name=gone["name"])
+    restore(table_id, 1)
+    return get(table_id) or gone

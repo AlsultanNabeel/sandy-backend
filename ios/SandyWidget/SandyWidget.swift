@@ -12,6 +12,9 @@ struct SandyEntry: TimelineEntry {
     let activeTasks: Int
     /// افتراضيًا عربي.
     var isArabic: Bool = true
+    /// The large size: the reminders after the next one, and his first tasks.
+    var later: [UpcomingReminders.Ring] = []
+    var tasks: [WidgetTask] = []
 }
 
 struct SandyProvider: TimelineProvider {
@@ -29,13 +32,15 @@ struct SandyProvider: TimelineProvider {
     /// One entry per reminder's time: each shows until it rings, then the next. The app
     /// reloads the timeline whenever its reminders change.
     func getTimeline(in context: Context, completion: @escaping (Timeline<SandyEntry>) -> Void) {
-        let entries = upcoming.timeline(from: Date()).map { entry(at: $0.date, ring: $0.ring) }
+        let up = upcoming
+        let entries = up.timeline(from: Date()).map { entry(at: $0.date, ring: $0.ring, of: up) }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
 
     private func currentEntry() -> SandyEntry {
         let now = Date()
-        return entry(at: now, ring: upcoming.timeline(from: now).first?.ring)
+        let up = upcoming
+        return entry(at: now, ring: up.timeline(from: now).first?.ring, of: up)
     }
 
     private var upcoming: UpcomingReminders {
@@ -46,13 +51,16 @@ struct SandyProvider: TimelineProvider {
         return up
     }
 
-    private func entry(at date: Date, ring: UpcomingReminders.Ring?) -> SandyEntry {
-        SandyEntry(
+    private func entry(at date: Date, ring: UpcomingReminders.Ring?, of up: UpcomingReminders) -> SandyEntry {
+        let ahead = up.rings.filter { $0.at > date }.sorted { $0.at < $1.at }
+        return SandyEntry(
             date: date,
             reminderText: ring?.text,
             reminderAt: ring?.at,
             activeTasks: store?.integer(forKey: "active_tasks") ?? 0,
-            isArabic: WidgetLanguage.isArabic)
+            isArabic: WidgetLanguage.isArabic,
+            later: Array(ahead.dropFirst().prefix(2)),
+            tasks: Array(WidgetTaskCache.load().prefix(4)))
     }
 }
 
@@ -97,6 +105,7 @@ struct SandyWidgetEntryView: View {
                 summary
                 actions
             }
+        case .systemLarge:          large
         default:
             summary
         }
@@ -104,13 +113,63 @@ struct SandyWidgetEntryView: View {
 
     // MARK: الشاشة الرئيسية
 
+    private var name: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "sparkles").foregroundStyle(.cyan)
+            Text(entry.isArabic ? "ساندي" : "Sandy").font(.caption).bold()
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var activeLine: some View {
+        Text(entry.isArabic ? "\(countText) مهام نشطة" : "\(countText) active tasks")
+            .font(.caption2).foregroundStyle(.secondary)
+    }
+
+    /// The next three reminders, his first tasks with their ✓, and the three buttons.
+    private var large: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            name
+            if let reminder = entry.reminderText, let at = entry.reminderAt {
+                ringRow(reminder, at, next: true)
+                ForEach(Array(entry.later.enumerated()), id: \.offset) { _, ring in
+                    ringRow(ring.text, ring.at, next: false)
+                }
+            } else {
+                Text(entry.isArabic ? "ما في تذكيرات قادمة" : "No upcoming reminders")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Divider().overlay(Color.white.opacity(0.2))
+            activeLine
+            ForEach(entry.tasks) { task in WidgetTaskRow(task: task, isArabic: entry.isArabic) }
+            Spacer(minLength: 0)
+            HStack(spacing: 6) { buttons }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func ringRow(_ text: String, _ at: Date, next: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(verbatim: text)
+                .font(next ? .headline : .subheadline)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            // Another day's says which: its hour alone reads as today's.
+            Group {
+                if Calendar.current.isDate(at, inSameDayAs: entry.date) {
+                    Text(at, style: .time)
+                } else {
+                    Text(at.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(locale)))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(next ? Color.cyan : Color.secondary)
+        }
+    }
+
     private var summary: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles").foregroundStyle(.cyan)
-                Text(entry.isArabic ? "ساندي" : "Sandy").font(.caption).bold()
-                Spacer(minLength: 0)
-            }
+            name
             if let reminder = entry.reminderText {
                 Text(reminder).font(.headline).lineLimit(2)
                 if let at = entry.reminderAt {
@@ -121,23 +180,25 @@ struct SandyWidgetEntryView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Text(entry.isArabic ? "\(countText) مهام نشطة" : "\(countText) active tasks")
-                .font(.caption2).foregroundStyle(.secondary)
+            activeLine
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// مكالمة صوتية، شات، إضافة سريعة.
     private var actions: some View {
-        VStack(spacing: 6) {
-            actionButton(SandyLinks.call, icon: "waveform",
-                         title: entry.isArabic ? "احكي" : "Talk", prominent: true)
-            actionButton(SandyLinks.chat, icon: "bubble.left.fill",
-                         title: entry.isArabic ? "شات" : "Chat", prominent: false)
-            actionButton(SandyLinks.quickAdd, icon: "plus",
-                         title: entry.isArabic ? "إضافة" : "Add", prominent: false)
-        }
-        .frame(width: 104)
+        VStack(spacing: 6) { buttons }
+            .frame(width: 104)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        actionButton(SandyLinks.call, icon: "waveform",
+                     title: entry.isArabic ? "احكي" : "Talk", prominent: true)
+        actionButton(SandyLinks.chat, icon: "bubble.left.fill",
+                     title: entry.isArabic ? "شات" : "Chat", prominent: false)
+        actionButton(SandyLinks.quickAdd, icon: "plus",
+                     title: entry.isArabic ? "إضافة" : "Add", prominent: false)
     }
 
     private func actionButton(_ url: URL, icon: String, title: String, prominent: Bool) -> some View {
@@ -219,7 +280,7 @@ struct SandyWidget: Widget {
         }
         .configurationDisplayName(WidgetLanguage.isArabic ? "ساندي" : "Sandy")
         .description(WidgetLanguage.isArabic ? "تذكيرك الجاي ومهامك." : "Your next reminder and your tasks.")
-        .supportedFamilies([.systemSmall, .systemMedium,
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
                             .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }

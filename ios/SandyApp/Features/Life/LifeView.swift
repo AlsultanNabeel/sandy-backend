@@ -186,7 +186,8 @@ struct TablesIndexView: View {
                 if state.showsTables { TablesCards() }
                 if state.showsBoards { BoardsCards(store: boards) }
             }
-            .padding(Theme.Spacing.lg)
+            .padding([.horizontal, .top], Theme.Spacing.lg)
+            DeletedPagesRow().padding(Theme.Spacing.lg)
         }
         .background(SandyBackground())
         .modifier(BoardsFollow(store: boards))

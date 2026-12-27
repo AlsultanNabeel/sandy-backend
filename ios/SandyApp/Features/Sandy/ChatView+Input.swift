@@ -5,7 +5,7 @@ extension ChatView {
 
     var inputBar: some View {
         VStack(spacing: Theme.Spacing.xs) {
-            if store.editingLast { editBanner }
+            if store.editing != nil { editBanner }
             if !composer.items.isEmpty { AttachmentStrip(composer: composer) }
             if !composer.notice.isEmpty {
                 Text(composer.notice)
@@ -30,12 +30,14 @@ extension ChatView {
 
     private var editBanner: some View {
         HStack {
-            Label(lang.s("chat.editing"), systemImage: "pencil")
+            // An older line: he is told what goes with it before he sends.
+            Label(lang.s(store.editingOlder ? "chat.editingOlder" : "chat.editing"), systemImage: "pencil")
                 .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+                .foregroundColor(store.editingOlder ? Theme.Colors.warn : Theme.Colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button(lang.s("chat.cancelEdit")) {
-                store.editingLast = false
+                store.editing = nil
                 input = ""
             }
             .font(Theme.Typography.caption)
@@ -97,8 +99,8 @@ extension ChatView {
     /// He found the menu: the tip that teaches it goes.
     private func usedMenu() { MessageActionsTip().invalidate(reason: .actionPerformed) }
 
-    /// Copy, share and pick text on every message; write the last reply again; edit the
-    /// last line of yours.
+    /// Copy, share and pick text on every message; write the last reply again; edit a
+    /// line of yours.
     @ViewBuilder
     private func menu(for m: ChatMessage) -> some View {
         Button { usedMenu(); UIPasteboard.general.string = words(m) } label: {
@@ -113,13 +115,12 @@ extension ChatView {
                 Label(lang.s("chat.regenerate"), systemImage: "arrow.clockwise")
             }
         }
-        if !store.replying, !store.stopping, m.role == "user",
-           m.id == store.messages.last(where: { $0.role == "user" })?.id {
+        if !store.replying, !store.stopping, store.canEdit(m) {
             Button {
                 usedMenu()
                 sentEcho = nil              // the line he edits is no echo
                 input = m.text
-                store.editingLast = true
+                store.editing = m.id
                 inputFocused = true
             } label: {
                 Label(lang.s("chat.editMessage"), systemImage: "pencil")
@@ -143,7 +144,7 @@ extension ChatView {
         // Equatable row: a streamed chunk re-renders only the growing bubble.
         ChatBubbleRow(isUser: m.role == "user", text: m.role == "user" ? m.text : m.parts.shownText(m.text),
                       failed: m.failed, attachments: m.attachments,
-                      liveJob: m.liveJob, boards: m.boards, job: m.job,
+                      liveJob: m.liveJob, boards: m.boards, jobs: m.jobs,
                       newest: m.id == store.messages.last?.id)
             .equatable()
             .contextMenu { menu(for: m) }
@@ -345,9 +346,9 @@ extension ChatView {
         speech.stopSpeaking()               // لو عم تقرأ رد قديم، تسكت
 
         // ساندي تقرأ ردها بصوت جيميني الحقيقي (لو السمّاعة شغّالة).
-        if store.editingLast {
-            store.editingLast = false
-            speak { await store.editLast(api: state.api, to: text, adding: attachments, picks: picks) }
+        if let line = store.editing {
+            store.editing = nil
+            speak { await store.edit(api: state.api, line, to: text, adding: attachments, picks: picks) }
         } else {
             speak { await store.send(api: state.api, text: text, attachments: attachments, picks: picks) }
         }

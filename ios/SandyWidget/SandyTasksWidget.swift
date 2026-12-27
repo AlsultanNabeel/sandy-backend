@@ -24,7 +24,7 @@ struct WidgetTask: Codable, Hashable, Identifiable {
     var priority: String?
 }
 
-private enum WidgetTaskCache {
+enum WidgetTaskCache {
     static var store: UserDefaults? { UserDefaults(suiteName: SandyLinks.appGroup) }
 
     static func load() -> [WidgetTask] {
@@ -150,10 +150,13 @@ struct CompleteTaskIntent: LiveActivityIntent {
 
 struct SandyTasksEntry: TimelineEntry {
     let date: Date
+    /// As many as the biggest size shows; a smaller one takes its first.
     let tasks: [WidgetTask]
     let total: Int
     let signedIn: Bool
     var isArabic: Bool = true
+
+    static let most = 8
 }
 
 struct SandyTasksProvider: TimelineProvider {
@@ -180,7 +183,7 @@ struct SandyTasksProvider: TimelineProvider {
     private func current() -> SandyTasksEntry {
         let all = WidgetTaskCache.load()
         return SandyTasksEntry(date: Date(),
-                               tasks: Array(all.prefix(3)),
+                               tasks: Array(all.prefix(SandyTasksEntry.most)),
                                // The cache holds ten rows; the app keeps the real count.
                                total: max(WidgetTaskCache.activeCount, all.count),
                                signedIn: WidgetTaskCache.token != nil,
@@ -203,29 +206,113 @@ struct SandyTasksWidgetView: View {
         return f.string(from: NSNumber(value: n)) ?? String(n)
     }
 
+    private var onLockScreen: Bool {
+        family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline
+    }
+
     var body: some View {
+        content
+            .environment(\.locale, locale)
+            .environment(\.layoutDirection, ar ? .rightToLeft : .leftToRight)
+            // A tap outside the buttons opens his tasks.
+            .widgetURL(SandyLinks.tasksList)
+            .containerBackground(for: .widget) { onLockScreen ? Color.clear : Color.black }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch family {
+        case .accessoryCircular:    circular
+        case .accessoryRectangular: rectangular
+        case .accessoryInline:      inline
+        default:                    list
+        }
+    }
+
+    // MARK: الشاشة الرئيسية
+
+    private var list: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
             if !entry.signedIn {
                 Spacer(minLength: 0)
-                Text(ar ? "افتح ساندي وسجّل دخول" : "Open Sandy and sign in")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Text(signIn).font(.subheadline).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else if entry.tasks.isEmpty {
                 Spacer(minLength: 0)
-                Label(ar ? "كل شي خالص" : "All done", systemImage: "checkmark.seal.fill")
+                Label(allDone, systemImage: "checkmark.seal.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.cyan)
                 Spacer(minLength: 0)
             } else {
-                ForEach(entry.tasks) { task in row(task) }
+                ForEach(entry.tasks.prefix(family == .systemLarge ? SandyTasksEntry.most : 3)) { task in
+                    WidgetTaskRow(task: task, isArabic: ar)
+                }
                 Spacer(minLength: 0)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .environment(\.locale, locale)
-        .environment(\.layoutDirection, ar ? .rightToLeft : .leftToRight)
-        .containerBackground(for: .widget) { Color.black }
+    }
+
+    private var signIn: String { ar ? "افتح ساندي وسجّل دخول" : "Open Sandy and sign in" }
+    private var allDone: String { ar ? "كل شي خالص" : "All done" }
+
+    // MARK: شاشة القفل
+
+    /// How many are open.
+    private var circular: some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 1) {
+                Image(systemName: "checklist").font(.system(size: 13, weight: .semibold))
+                if entry.signedIn {
+                    Text(number(entry.total))
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                }
+            }
+            .widgetAccentable()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(!entry.signedIn ? signIn : ar ? "مهامي: \(number(entry.total))"
+                                                          : "Tasks: \(number(entry.total))")
+    }
+
+    /// The first two by name, under the count.
+    private var rectangular: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Image(systemName: "checklist")
+                Text(ar ? "مهامي" : "Tasks").bold()
+                Spacer(minLength: 0)
+                if entry.signedIn, entry.total > 0 { Text(number(entry.total)).bold() }
+            }
+            .font(.caption)
+            .widgetAccentable()
+            if !entry.signedIn || entry.tasks.isEmpty {
+                Text(entry.signedIn ? allDone : signIn).font(.headline).lineLimit(2)
+            } else {
+                ForEach(entry.tasks.prefix(2)) { task in
+                    Text(verbatim: task.text).font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var inline: some View {
+        Label {
+            if !entry.signedIn {
+                Text(signIn)
+            } else if let first = entry.tasks.first {
+                Text(verbatim: number(entry.total) + " · " + first.text)
+            } else {
+                Text(allDone)
+            }
+        } icon: {
+            Image(systemName: "checklist")
+        }
     }
 
     private var header: some View {
@@ -250,8 +337,14 @@ struct SandyTasksWidgetView: View {
             }
         }
     }
+}
 
-    private func row(_ task: WidgetTask) -> some View {
+/// A task with its ✓, as every widget that lists them shows it.
+struct WidgetTaskRow: View {
+    let task: WidgetTask
+    let isArabic: Bool
+
+    var body: some View {
         HStack(spacing: 8) {
             Button(intent: CompleteTaskIntent(taskId: task.id)) {
                 Image(systemName: "circle")
@@ -259,7 +352,7 @@ struct SandyTasksWidgetView: View {
                     .foregroundStyle(.cyan)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(ar ? "خلّصت: \(task.text)" : "Complete: \(task.text)")
+            .accessibilityLabel(isArabic ? "خلّصت: \(task.text)" : "Complete: \(task.text)")
 
             Text(task.text)
                 .font(.system(size: 14, weight: .medium, design: .rounded))
@@ -282,8 +375,9 @@ struct SandyTasksWidget: Widget {
             SandyTasksWidgetView(entry: entry)
         }
         .configurationDisplayName(WidgetLanguage.isArabic ? "مهام ساندي" : "Sandy's tasks")
-        .description(WidgetLanguage.isArabic ? "أوّل تلات مهام — كمّلها من هون."
-                                              : "Your first three tasks — finish them from here.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .description(WidgetLanguage.isArabic ? "أوّل مهامك. كمّلها من الشاشة الرئيسية، وشوفها على شاشة القفل."
+                                              : "Your first tasks. Finish them from the Home Screen, see them on the Lock Screen.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
+                            .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }

@@ -252,10 +252,13 @@ struct TasksFollow: ViewModifier {
 }
 
 enum TaskFormat {
-    /// «شغّالة · كل ساعة · الجاية: ١٠:٠٠».
+    /// «شغّالة · كل ساعة · الجاية: ١٠:٠٠»; one of several hours a day names them too.
     @MainActor
     static func state(_ task: ScheduledTask, _ lang: LanguageManager) -> String {
         var parts = [lang.s(task.paused ? "tasks.paused" : "tasks.running"), every(task.everyMinutes, lang)]
+        if let hours = task.hours, hours.count > 1 {
+            parts.append(hours.map { clock($0) }.joined(separator: lang.s("common.listSeparator")))
+        }
         if !task.paused, let next = task.nextDate {
             parts.append(String(format: lang.s("tasks.next"),
                                 Calendar.current.isDateInToday(next)
@@ -266,6 +269,14 @@ enum TaskFormat {
             parts.append(lang.n("tasks.failures", task.failures))
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// «17:00» as his phone writes the time; as it came when it is not one.
+    static func clock(_ hour: String) -> String {
+        let hm = hour.split(separator: ":").compactMap { Int($0) }
+        guard hm.count == 2, let at = Calendar.current.date(bySettingHour: hm[0], minute: hm[1], second: 0, of: Date())
+        else { return hour }
+        return at.formatted(.dateTime.hour().minute().locale(AppLocale.current))
     }
 
     /// «فوراً كل ما يتغيّر», «ملخص مرة باليوم الساعة ٢١:٠٠», «بالكتير مرة كل ٣ ساعة».

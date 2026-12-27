@@ -149,7 +149,10 @@ final class BlockDetailTests: XCTestCase {
         draft.repeatRule = "weekly"
         XCTAssertEqual(draft.reminderEdit.recurrence, "weekly")
         XCTAssertEqual(draft.reminderEdit.at, monday)
+        XCTAssertNil(draft.firstRing)
         draft.days = [3, 5]
+        XCTAssertEqual(draft.firstRing, Calendar.current.date(byAdding: .day, value: 1, to: monday),
+                       "the card says the day it rings on")
         XCTAssertEqual(draft.reminderEdit.recurrence, "FREQ=WEEKLY;BYDAY=TU,TH")
         XCTAssertEqual(draft.reminderEdit.at, Calendar.current.date(byAdding: .day, value: 1, to: monday))
     }

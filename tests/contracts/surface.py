@@ -56,6 +56,8 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/boards/<board_id>/press": ({"POST"}, APP),
     "/api/boards/<board_id>/press/<press_id>/<answer>": ({"POST"}, APP),
     "/api/boards/<board_id>/restore": ({"POST"}, APP),
+    "/api/boards/<board_id>/undelete": ({"POST"}, APP),
+    "/api/boards/deleted": ({"GET"}, APP),
     "/api/boards/<board_id>/versions": ({"GET"}, APP),
     "/api/boards/<board_id>/versions/<int:n>": ({"GET"}, APP),
     # browser
@@ -85,6 +87,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     # daily-nudge
     "/api/daily-nudge": ({"GET"}, APP),
     "/api/daily-nudge/answer": ({"POST"}, APP),
+    "/api/daily-nudge/skip": ({"POST"}, APP),
     # devices
     "/api/devices": ({"GET", "POST"}, APP),
     "/api/devices/<name>": ({"DELETE", "PATCH"}, APP),
@@ -255,6 +258,8 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     "/api/tables/<table_id>/restore": ({"POST"}, APP),
     "/api/tables/<table_id>/rows": ({"GET", "POST"}, APP),
     "/api/tables/<table_id>/rows/<row_id>": ({"DELETE", "PATCH"}, APP),
+    "/api/tables/<table_id>/undelete": ({"POST"}, APP),
+    "/api/tables/deleted": ({"GET"}, APP),
     "/api/tables/<table_id>/versions": ({"GET"}, APP),
     # undo
     "/api/undo": ({"POST"}, APP),

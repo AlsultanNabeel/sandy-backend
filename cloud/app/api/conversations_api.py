@@ -10,10 +10,11 @@ documents of their own, all through `features/chat_lines.py` (a fill's progress 
        them, while there is one. Without `limit` the whole thread: the app from before pages
        asks for none, and has no way to ask for the rest.
   POST /api/conversations/<cid>/messages · GET /api/conversations/search?q=
-  POST /api/conversations/<cid>/rewind {keep_user}: drop the last reply (and, unless
+  POST /api/conversations/<cid>/rewind {keep_user, client_msg_id, and_after}: drop the last reply (and, unless
        keep_user, the line it answered) here and in Sandy's memory of the thread, and take
        back what that reply did to the blocks, so the app can regenerate a reply or resend
-       an edited last message in its place.
+       an edited last message in its place. With `and_after` the line named is any of his: it
+       and all that came after it go (`threads.rewind_to`), for an older message he edits.
        Refused (409 `turn_running`) while a turn of the same user is still running, for
        two minutes at most.
   POST /api/conversations/<cid>/stop {partial, client_msg_id}: the reply was stopped.
@@ -38,11 +39,11 @@ from flask import jsonify, request
 from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError
 
 from app.api.auth_handlers import require_auth
-from app.features import chat_lines, threads
+from app.features import chat_lines, conversation_titles, threads
 from app.utils.tenant_db import ScopedCollection, scoped_for
 from app.utils.thread_pool import at_once, at_once_inner
 from app.utils.user_profiles import active_user_profile_context
-from app.utils.text_query import contains
+from app.utils.text_query import EXCERPT, contains, excerpt
 from app.brain import lang, parts
 
 logger = logging.getLogger(__name__)
@@ -391,44 +392,6 @@ def _since(ts: Any) -> float:
         return float("inf")
 
 
-def _title_from(text: str) -> str:
-    """Fallback title from the first user message, until the LLM title lands."""
-    t = " ".join((text or "").split())
-    return t[:40] if t else lang.say("new_chat")
-
-
-# What of the first exchange the title model reads: the topic is in the opening words.
-_TITLE_INPUT_CHARS = 500
-
-
-def _generate_title(coll, cid: str, uid: str, user_msg: str, reply: str) -> None:
-    """Small LLM title from the first exchange; runs in the background."""
-    from app.brain import background
-
-    try:
-        resp = background.call("title", [
-            {"role": "system", "content": (
-                "اكتب عنوانًا قصيرًا جدًا (كلمتين لأربع كلمات) يلخّص موضوع المحادثة. "
-                "بنفس لغة المستخدم، بدون علامات اقتباس وبدون نقطة في الآخر."
-            )},
-            {"role": "user", "content": f"المستخدم: {user_msg[:_TITLE_INPUT_CHARS]}\n"
-                                        f"ساندي: {reply[:_TITLE_INPUT_CHARS]}"},
-        ], priority=background.BACKGROUND, user_id=uid, max_tokens=20)
-        title = (resp.choices[0].message.content or "").strip().strip('"').strip("«»").strip()
-        if title:
-            coll.update_one({"_id": cid, "user_id": uid, "title_generated": {"$ne": True}},
-                            {"$set": {"title": title[:60], "title_generated": True}})
-    except Exception:  # noqa: BLE001 — العنوان تحسين، فشله يترك عنوان أول رسالة
-        logger.debug("[conversations] title generation failed", exc_info=True)
-
-
-def _generate_title_async(coll, cid: str, uid: str, user_msg: str, reply: str) -> None:
-    from app.utils.thread_pool import submit_background
-
-    submit_background(_generate_title, coll, cid, uid, user_msg, reply,
-                      _label="conversation-title")
-
-
 def _semantic_hits(uid: str, query: str, limit: int = 30):
     """[(conversation_id, summary)] from the caller's own conversation summaries, by meaning.
 
@@ -499,7 +462,7 @@ def keep_line(mongo_db, uid: str, cid: str, role: str, text: str, *, cmid: str =
     if cmid:
         message[named] = cmid
     # First user message is the fallback title.
-    fields = {"title": _title_from(text)} if role == "user" and not (d.get("title") or "").strip() else {}
+    fields = {"title": conversation_titles.first_title(text)} if role == "user" and not (d.get("title") or "").strip() else {}
     try:
         if chat_lines.add(mongo_db, uid, cid, message, **fields) is None:
             return True     # deleted while this line was on its way
@@ -511,7 +474,7 @@ def keep_line(mongo_db, uid: str, cid: str, role: str, text: str, *, cmid: str =
     if role == "sandy" and not d.get("title_generated") and coll.update_one(
             {"_id": cid, "title_requested": {"$ne": True}},
             {"$set": {"title_requested": True}}).modified_count:
-        _generate_title_async(coll, cid, uid, last.get("text", "") if last.get("role") == "user" else "",
+        conversation_titles.title_later(coll, cid, uid, last.get("text", "") if last.get("role") == "user" else "",
                               text)
     return True
 
@@ -554,6 +517,24 @@ def _cut_line(mongo_db, uid: str, cid: str, cmid: str, partial: str) -> None:
                           drop=("attachments", "live", "boards", "parts"))
     else:
         chat_lines.take_out(mongo_db, uid, cid, "reply_to", cmid)
+
+
+def _taken_back(mongo_db, uid: str, effects: list) -> Tuple[int, str]:
+    """What dropped replies did (added, changed, deleted) goes back; devices stay as they are.
+    How many rows, and what he is told when it would pass his tables' limits: it all stays."""
+    from app.blocks import _base as blocks_base
+    from app.blocks.table_fields import TableError
+    with active_user_profile_context({"chat_id": uid}):
+        try:
+            return blocks_base.undo(effects, mongo_db), ""
+        except TableError as exc:
+            logger.warning("[conversations] the dropped reply's writes stay: %s", exc.code)
+            return 0, lang.say("rewind_kept")
+
+
+def _rewound(dropped: int, undone: int, kept: str):
+    # `kept` is never silent: what the old reply wrote stays, and he is told so.
+    return jsonify({"ok": True, "dropped": dropped, "undone": undone, **({"kept": kept} if kept else {})}), 200
 
 
 def register_conversations_api(app, mongo_db=None):
@@ -680,6 +661,11 @@ def register_conversations_api(app, mongo_db=None):
                             "message": lang.say("still_stopping")}), 409
         if not coll.find_one({"_id": cid, "user_id": uid}, {"_id": 1}):
             return jsonify({"error": "not_found"}), 404
+        line = chat_lines.asked(mongo_db, uid, cid, about) if about and body.get("and_after") else None
+        if line is not None:
+            dropped, effects, whole = threads.rewind_to(mongo_db, uid, cid, line)
+            undone, kept = _taken_back(mongo_db, uid, effects)
+            return _rewound(dropped, undone, kept or ("" if whole else lang.say("rewind_kept_old")))
         msgs = chat_lines.newest(mongo_db, uid, cid, _REWIND_LINES if about else 2)
         tail = [m.get("role") for m in msgs]
         drop = 0
@@ -695,26 +681,15 @@ def register_conversations_api(app, mongo_db=None):
                 return jsonify({"ok": True, "dropped": 0, "undone": 0}), 200
             after = len(msgs) - 1 - max(i for i, role in enumerate(tail) if role == "user")
             drop = after + (0 if keep_user else 1)
-        chat_lines.drop_last(mongo_db, uid, cid, msgs[len(msgs) - drop:])
+        chat_lines.drop(mongo_db, uid, msgs[len(msgs) - drop:])
         undone, kept = 0, ""
         if drop and line is not None:
-            from app.blocks import _base as blocks_base
             from app.brain import stm
-            # What the dropped reply did (added, changed, deleted) goes back; devices stay
-            # as they are. Memory forgets the turn only when it is this line's.
-            effects = stm.rewind(cid, uid, msg_id=str(line.get("answered_as") or line.get("client_msg_id") or ""),
-                                 text=str(line.get("text") or ""))
-            from app.blocks.table_fields import TableError
-            with active_user_profile_context({"chat_id": uid}):
-                try:
-                    undone = blocks_base.undo(effects, mongo_db)
-                except TableError as exc:  # it would pass his tables' limits: it all stays
-                    logger.warning("[conversations] the dropped reply's writes stay: %s", exc.code)
-                    kept = lang.say("rewind_kept")
-        body = {"ok": True, "dropped": drop, "undone": undone}
-        if kept:  # never silent: what the old reply wrote stays, and he is told so
-            body["kept"] = kept
-        return jsonify(body), 200
+            # Memory forgets the turn only when it is this line's.
+            undone, kept = _taken_back(mongo_db, uid, stm.rewind(
+                cid, uid, msg_id=str(line.get("answered_as") or line.get("client_msg_id") or ""),
+                text=str(line.get("text") or "")))
+        return _rewound(drop, undone, kept)
 
     @app.route("/api/conversations/<cid>/stop", methods=["POST"])
     @require_auth
@@ -747,26 +722,21 @@ def register_conversations_api(app, mongo_db=None):
         if not uid or coll is None or not q:
             return jsonify({"items": []}), 200
         # 1) Text match over titles and lines, in the database. A title that matches is what is
-        # shown, else the conversation's first line that does. `messages` is a conversation not
-        # moved yet (`chat_lines`).
+        # shown, else the conversation's first line that does.
         in_title = contains("title", q)
-        in_message = contains("text", q)
-        title_hit = re.compile(in_title["title"]["$regex"], re.IGNORECASE)
+        hit = re.compile(in_title["title"]["$regex"], re.IGNORECASE)
         in_lines = chat_lines.first_matches(mongo_db, uid, q)
         items = []
         for d in coll.find(
-            {"user_id": uid, "$or": [in_title, {"messages": {"$elemMatch": in_message}},
-                                     {"_id": {"$in": list(in_lines)}}]},
-            {"title": 1, "updated_at": 1, "messages": {"$elemMatch": in_message}},
+            {"user_id": uid, "$or": [in_title, {"_id": {"$in": list(in_lines)}}]},
+            {"title": 1, "updated_at": 1},
         ).sort("updated_at", -1).limit(_MAX_SEARCH_RESULTS):
             title = d.get("title", "") or ""
-            snippet = title
-            if not title_hit.search(title):
-                snippet = d["messages"][0].get("text") or "" if d.get("messages") else in_lines.get(d["_id"], title)
+            snippet = title if hit.search(title) else excerpt(in_lines.get(d["_id"], title), hit)
             items.append({
                 "id": str(d["_id"]),
                 "title": title or lang.say("chat_untitled"),
-                "snippet": snippet[:120],
+                "snippet": snippet[:EXCERPT],
                 "updated_at": d.get("updated_at", ""),
             })
         seen = {i["id"] for i in items}
@@ -792,7 +762,7 @@ def register_conversations_api(app, mongo_db=None):
             items.append({
                 "id": cid,
                 "title": c.get("title", "") or lang.say("chat_untitled"),
-                "snippet": (summary or "")[:120],
+                "snippet": (summary or "")[:EXCERPT],
                 "updated_at": c.get("updated_at", ""),
             })
             seen.add(cid)

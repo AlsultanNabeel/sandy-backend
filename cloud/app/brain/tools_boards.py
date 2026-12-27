@@ -57,8 +57,9 @@ SCHEMAS: List[Dict[str, Any]] = [
          "title": _S, "icon": {"type": "string", "enum": list(boards.BOARD_ICONS)},
          "pieces": {"type": "array", "items": _PIECE}}, "required": ["title", "pieces"]}},
     {"name": "board_list", "description": ("صفحاته؛ مع board: قطعها بأرقامها ومصادرها؛ مع version: شو كان "
-                                             "بنسخة قديمة («فرجيني النسخة القديمة قبل ما ترجعيها»)."),
-     "parameters": {"type": "object", "properties": {"board": _BOARD, "version": {"type": "integer"}},
+                                             "بنسخة قديمة («فرجيني النسخة القديمة قبل ما ترجعيها»)؛ deleted: المحذوفة اللي لسا بترجع."),
+     "parameters": {"type": "object", "properties": {"board": _BOARD, "version": {"type": "integer"},
+                                                     "deleted": {"type": "boolean"}},
                     "required": []}},
     {"name": "board_change",
      "description": ("عدّلي صفحة: rename، icon، add قطع (بعد after)، change قطعة كاملة برقمها، drop أرقام، "
@@ -146,10 +147,12 @@ def _out(board: Mapping[str, Any], reply: str, **extra: Any) -> Dict[str, Any]:
 
 
 def _once(name: str, fn):
+    """Run once per turn for the same call; a page read again after a change is another one."""
     def run(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if not offered(ctx.user_id):
             return refused("pages are not on for this account", reply=lang.say("board_not_on"))
-        key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
+        since = sum(n != "board_list" for n in ctx.worked) if name == "board_list" else 0
+        key = json.dumps([name, args, since], sort_keys=True, ensure_ascii=False, default=str)
         done = ctx.artifacts.setdefault("board_calls", {})
         if key in done:
             return done[key]
@@ -176,6 +179,11 @@ def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def _list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    if args.get("deleted") is True:
+        gone = [{"id": b["id"], "title": b["title"], "gone_for_good_at": b["expire_at"].isoformat()}
+                for b in boards.deleted()]
+        return {"ok": True, "read": True, "boards": gone,
+                **({} if gone else {"reply": lang.say("board_deleted_none")})}
     if args.get("board"):
         b = boards.find(args["board"])
         if args.get("version") and args["version"] != b["current"]:
@@ -259,7 +267,7 @@ def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def _restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    b = boards.find(args.get("board"), deleted=True)
+    b = boards.find(args.get("board"), gone_too=True)
     if b.get("deleted_at"):
         back = boards.undelete(b["id"])
         _made(ctx, back)

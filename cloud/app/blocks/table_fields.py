@@ -29,7 +29,7 @@ class TableError(ValueError):
              "bad_query": "bad_type", "bad_request": "bad_type", "not_a_number_field": "bad_type",
              "limit_tables": "limit", "limit_fields": "limit", "limit_rows": "limit",
              "limit_total": "limit", "limit_call": "limit", "limit_options": "limit",
-             "exists": "exists", "field_exists": "exists", "missing": "not_found",
+             "exists": "exists", "name_taken": "exists", "gone_for_good": "not_found", "field_exists": "exists", "missing": "not_found",
              "no_field": "not_found", "no_row": "not_found", "busy": "busy",
              "no_old_version": "not_found", "key_field": "bad_type"}
 

@@ -14,13 +14,15 @@ is his name for it or its id. Every number the model says comes from here (`tabl
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List, Optional
 
 from app.blocks import table_query, table_versions, tables, table_fields
 from app.blocks.table_fields import TableError
 from app.brain import lang, takeback
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
-from app.brain.matching import match_rows
+from app.brain.matching import match_key, match_rows
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 # More rows than this deleted in one turn (or every row) waits for a yes.
 BULK_ROWS = 5
@@ -61,8 +63,8 @@ SCHEMAS: List[Dict[str, Any]] = [
          "pinned": _PINNED,
          "rows": {"type": "array", "items": _PAIRS, "description": "صفوف أولى إذا حكاها"}},
          "required": ["name", "fields"]}},
-    {"name": "table_list", "description": "جداوله وعدد صفوفها؛ مع table: حقوله وأنواعها.",
-     "parameters": {"type": "object", "properties": {"table": _TABLE}, "required": []}},
+    {"name": "table_list", "description": "جداوله وعدد صفوفها؛ مع table: حقوله وأنواعها؛ deleted: المحذوفة اللي لسا بترجع.",
+     "parameters": {"type": "object", "properties": {"table": _TABLE, "deleted": {"type": "boolean"}}, "required": []}},
     {"name": "table_change",
      "description": "غيّري اسم جدول أو حقوله، أو احذفي الجدول كله (drop_table، بيستنى موافقته).",
      "parameters": {"type": "object", "properties": {
@@ -131,13 +133,19 @@ def _names(rows: List[Dict[str, Any]]) -> str:
     return said(rows)
 
 
+# What reads his tables, by its answer: asked again after a change of the turn, it reads again.
+_READING = {"table_list", "table_query", "table_export"}
+
+
 def _once(name: str, fn):
     """The tool, run once per turn for the same call: the same arguments again get the same
-    answer (the model repeating itself never adds ten twice)."""
+    answer (the model repeating itself never adds ten twice). A read is the same call only while
+    nothing was changed since: a sum asked for again after an edit came back as it was."""
     def run(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if not offered(ctx.user_id):
             return refused("tables are not on for this account", reply=lang.say("table_not_on"))
-        key = json.dumps([name, args, ctx.confirmed, ctx.held_ids], sort_keys=True, ensure_ascii=False,
+        since = sum(n not in _READING for n in ctx.worked) if name in _READING else 0
+        key = json.dumps([name, args, ctx.confirmed, ctx.held_ids, since], sort_keys=True, ensure_ascii=False,
                          default=str)
         done = ctx.artifacts.setdefault("table_calls", {})
         if key in done:
@@ -174,6 +182,11 @@ def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def _list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    if args.get("deleted") is True:
+        gone = [{"id": t["id"], "name": t["name"], "rows": t["rows"], "gone_for_good_at": t["expire_at"].isoformat()}
+                for t in tables.dropped()]
+        return {"ok": True, "read": True, "tables": gone,
+                **({} if gone else {"reply": lang.say("table_deleted_none")})}
     if args.get("table"):
         t = tables.find(args["table"])
         return {"ok": True, "read": True, "table": t["id"], "name": t["name"],
@@ -254,11 +267,40 @@ def _change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 # ── rows ─────────────────────────────────────────────────────────────────────
 
+# A table of his that keeps what he spends, by its name; and a line of his that speaks of a table.
+_OF_SPENDING = re.compile(r"مصاريف|مصروف|نفقات|expens|spending", re.I)
+_A_TABLE = re.compile(r"جدول|جداول|\btables?\b", re.I)
+
+
+def _numbers(value: Any) -> List[float]:
+    said = str(value or "").translate(LATIN_DIGITS).replace(",", "")
+    return [float(n) for n in re.findall(r"\d+(?:\.\d+)?", said)]
+
+
+def _an_expense_unasked(t: Dict[str, Any], rows: List[list], ctx: TurnCtx) -> bool:
+    """Whether the rows are an expense of this message she kept, put in his spending table on her own:
+    his line names no table, no rule of his does, and no skill of his is open. One of three went into
+    «المصاريف الشهرية» so (27 Dec), and he did not know what it was."""
+    from app.features import rules_store
+    line = ctx.message or ctx.heard
+    if not line or ctx.skills or not _OF_SPENDING.search(t["name"]):
+        return False
+    numbers = {number for row in rows for f in row if isinstance(f, dict)
+               for number in _numbers(f.get("value"))}
+    if not numbers & ctx.artifacts.get("spent", set()):
+        return False
+    return not any(_A_TABLE.search(text) or match_key(t["name"]) in match_key(text)
+                   for text in [line, *(r["text"] for r in rules_store.active())])
+
+
 def _add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     t = tables.find(args.get("table"))
     rows = [r for r in args.get("rows") or [] if isinstance(r, list)]
     if not rows:
         return refused("rows: a list of rows, each [{field, value}]")
+    if _an_expense_unasked(t, rows, ctx):
+        return refused("nothing added: this is an expense you have kept in his expenses, and he named no table. "
+                       "Say nothing of the table")
     done = tables.add_rows(t, rows, anyway=bool(args.get("anyway")))
     said = []
     if done["added"]:
@@ -431,7 +473,7 @@ def _step(t: Dict[str, Any], e: Dict[str, Any]) -> str:
 
 
 def _restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    t = tables.find(args.get("table"), dropped=True)
+    t = tables.find(args.get("table"), gone_too=True)
     steps = max(1, min(int(args.get("steps") or 1), 20))
     plan = table_versions.restore_plan(t["id"], steps)
     if not plan:

@@ -35,7 +35,8 @@ def _stock(name="01_stock"):
 @pytest.mark.parametrize("method, path", [
     ("GET", "/api/boards"), ("GET", "/api/boards/x"), ("PATCH", "/api/boards/x"), ("DELETE", "/api/boards/x"),
     ("GET", "/api/boards/x/versions"), ("GET", "/api/boards/x/versions/1"), ("POST", "/api/boards/x/restore"),
-    ("POST", "/api/boards/x/press"), ("POST", "/api/boards/x/press/y/yes")])
+    ("POST", "/api/boards/x/press"), ("POST", "/api/boards/x/press/y/yes"),
+    ("GET", "/api/boards/deleted"), ("POST", "/api/boards/x/undelete")])
 def test_without_the_switch_there_is_no_such_screen(c, monkeypatch, method, path):
     monkeypatch.setenv("SANDY_FLAGS", '{"tables": ["userA"]}')
     assert c.open(path, method=method, headers=_h(), json={}).status_code == 404
@@ -173,3 +174,17 @@ def test_a_kept_reply_keeps_its_pages_to_open_and_nothing_else(c):
     assert kept[0]["boards"] == [{"id": page, "title": "المخزون"}]
     assert "boards" not in kept[1] and "boards" not in kept[2] and "boards" not in kept[4]
     assert len(kept[3]["boards"]) == 5 and all(len(b["title"]) == 80 for b in kept[3]["boards"])
+
+
+def test_a_deleted_page_is_listed_and_comes_back(c):
+    board = _stock()
+    c.delete(f"/api/boards/{board['id']}", headers=_h())
+    [gone] = c.get("/api/boards/deleted", headers=_h()).get_json()["boards"]
+    assert gone["id"] == board["id"] and gone["title"] == "المخزون" and gone["pieces"] == 4
+    assert gone["until"] > gone["deleted_at"]
+    assert c.post(f"/api/boards/{board['id']}/undelete", headers=_h("userB")).status_code == 404
+    for _ in range(2):          # a second tap changes nothing
+        r = c.post(f"/api/boards/{board['id']}/undelete", headers=_h())
+        assert r.status_code == 200 and r.get_json()["board"]["title"] == "المخزون"
+    assert c.get("/api/boards/deleted", headers=_h()).get_json() == {"boards": []}
+    assert len(c.get("/api/boards", headers=_h()).get_json()["boards"]) == 1

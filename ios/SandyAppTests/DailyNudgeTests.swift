@@ -70,4 +70,71 @@ final class DailyNudgeTests: XCTestCase {
         XCTAssertFalse(store.sendFailed)
         XCTAssertTrue(store.answered)
     }
+
+    private let question = #"{"kind":"question","qid":"hobby","text":"شو هوايتك؟"}"#
+
+    func testSkippingGoesToTheServerAndHidesItToday() async throws {
+        let api = client()
+        let store = DailyNudgeStore()
+        StubNetwork.install(json: question)
+        await store.loadIfNeeded(api: api)
+        XCTAssertTrue(store.isVisible)
+        StubNetwork.install(json: #"{"ok": true}"#)
+        let skipped = await store.skip(api: api)
+        XCTAssertTrue(skipped)
+        XCTAssertFalse(store.isVisible)
+        XCTAssertEqual(StubNetwork.requests.first?.url?.path, "/api/daily-nudge/skip")
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: StubNetwork.body(of: StubNetwork.requests[0])) as? [String: String])
+        XCTAssertEqual(sent, ["qid": "hobby"])
+    }
+
+    func testASkipThatDidNotGoShowsItAgain() async {
+        let api = client()
+        let store = DailyNudgeStore()
+        StubNetwork.install(json: question)
+        await store.loadIfNeeded(api: api)
+        StubNetwork.install(status: 500, json: "{}")
+        let skipped = await store.skip(api: api)
+        XCTAssertFalse(skipped)
+        XCTAssertTrue(store.isVisible)
+    }
+
+    /// Skipped on his other phone: this one hears of it when he comes back to Today.
+    func testAQuestionSettledElsewhereLeavesButNotUnderHisWriting() async {
+        let api = client()
+        let store = DailyNudgeStore()
+        StubNetwork.install(json: question)
+        await store.loadIfNeeded(api: api)
+        StubNetwork.install(json: #"{"kind":"none"}"#)
+        store.answer = "السباحة"
+        await store.loadIfNeeded(api: api)
+        XCTAssertTrue(store.isVisible, "it went while he was writing")
+        store.answer = ""
+        await store.loadIfNeeded(api: api)
+        XCTAssertFalse(store.isVisible)
+    }
+
+    func testStoppingHerQuestionsHidesThemAndTellsTheServer() async throws {
+        let api = client()
+        let store = DailyNudgeStore()
+        defer { NotificationPrefs.clear() }
+        StubNetwork.install(json: question)
+        await store.loadIfNeeded(api: api)
+        StubNetwork.install(json: "{}")
+        await store.stopQuestions(api: api)
+        XCTAssertFalse(store.isVisible)
+        let post = try XCTUnwrap(StubNetwork.requests.first { $0.url?.path == "/api/notification-settings" })
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: StubNetwork.body(of: post)) as? [String: Any])
+        XCTAssertEqual(sent["question"] as? Bool, false)
+    }
+
+    /// Settings kept by the app before this switch, or sent by a server without it, still read.
+    func testSettingsFromBeforeTheSwitchAreKept() throws {
+        let old = #"{"reminders":false,"daily":true,"proactive":true,"quiet_start":"22:00","quiet_end":"07:00"}"#
+        let prefs = try JSONDecoder().decode(NotificationPrefs.self, from: Data(old.utf8))
+        XCTAssertFalse(prefs.reminders)
+        XCTAssertEqual(prefs.quietStart, "22:00")
+        XCTAssertTrue(prefs.question)
+    }
 }

@@ -47,7 +47,7 @@ struct ChatReply {
     let liveJob: String?
     var boards: [ChatBoardLink] = []
     /// Background work the reply started (`work_later`).
-    var job: String?
+    var jobs: [String] = []
     /// The radio's change (`radio_play`, `radio_control`): the phone's player does it.
     var radio: RadioCommand?
     /// What shows under the words: notes, charts, links and buttons (`parts`).
@@ -235,9 +235,9 @@ extension APIClient {
                 boards.append(ChatBoardLink(id: id, title: page["title"] as? String ?? ""))
             }
         }
-        // Background work it started: the job's card under the reply (`JobCard`).
-        let job = (obj["job"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job,
+        // Background work it started: a card for each under the reply (`JobCard`).
+        let jobs = (obj["jobs"] as? [String] ?? []).filter { !$0.isEmpty }
+        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, jobs: jobs,
                          radio: RadioCommand.from(obj["radio"]), parts: ChatPart.list(obj["parts"]),
                          robotVoice: RobotVoiceHeard.from(obj["robot_voice"]),
                          allowanceLine: AllowanceNotice.line(obj["allowance"]))
@@ -322,10 +322,13 @@ extension APIClient {
     /// Drops the last reply (and, unless `keepUser`, the line it answered) on the server and
     /// in Sandy's memory of the thread, before a regenerate or an edited resend. Returns the
     /// server's warning when the old reply's writes could not be taken back (they stay), else nil.
-    /// `line` is the user's line it is about: the server drops nothing when its last is another.
-    func rewindConversation(id: String, keepUser: Bool, line: String?) async throws -> String? {
+    /// `line` is the user's line it is about: the server drops nothing when its last is another,
+    /// unless `andAfter`: an older line, which goes with all that came after it.
+    func rewindConversation(id: String, keepUser: Bool, line: String?,
+                            andAfter: Bool = false) async throws -> String? {
         let r: RewindResult = try await fetch("/api/conversations/\(id)/rewind", method: "POST",
-                                              body: Rewind(keep_user: keepUser, client_msg_id: line))
+                                              body: Rewind(keep_user: keepUser, client_msg_id: line,
+                                                           and_after: andAfter))
         return r.kept
     }
 
@@ -367,5 +370,6 @@ extension APIClient {
 private struct Rewind: Encodable {
     let keep_user: Bool
     let client_msg_id: String?
+    let and_after: Bool
 }
 private struct RewindResult: Decodable { let kept: String? }
