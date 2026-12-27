@@ -2338,6 +2338,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
 | `stops.py` | a reply stopped midway from the app |
+| `features/threads.py` | a deleted conversation takes her memory of it, its summaries and its held question; a turn that ends after its conversation or account was deleted writes nothing (`threads.there`) |
 | `currency.py` | an expense's currency, by talk, by call or from a receipt: taken only when his line names it (`named`: its code, its sign, what people call it) or answers the question; with none chosen nothing is saved and he is asked (`needs: his_currency`), and the first he names is his own from then on, said once with the word about travelling; `told` is how the money is said, in both currencies when there are two. The money itself is `features/money.py`: an expense's `amount` is always in his own currency, and one paid in another keeps `paid`, `paid_currency` and the `rate` of its day; with no rate the `amount` stays out (and out of every sum) until `settle` finds one, never guessed. Changing his currency works every value out again from what he paid; an expense from before a currency was asked for has none and stays as it is. `features/rates.py` reads the rates (Frankfurter, central banks' published ones, free, no key: two codes and a day are all that leaves) |
 | `budget.py` | the month's spending against his limit, told once an expense is saved (`remember`, `receipt_save`), and a period's sums in his currency (`spent`) |
 | `categorize.py` | an expense's category from its words when nobody picked one |
@@ -4069,7 +4070,8 @@ so folders are organisation only.
   asks `stops.Watch` before each step and tool, which knows at once a stop this process took
   (`_heard`) and reads the database every `POLL_S`, 1 s, beside the turn for one another worker
   took, so a check is no round trip (20 Dec 2026; before, one read at every check), and
-  memory keeps only the shown part with a «cut here» note), and a failed line marked
+  memory keeps only the shown part with a «cut here» note; a turn takes only a stop made since it began,
+  so the quick message after it leaves the stop to the reply it was pressed on), and a failed line marked
   with «أعد المحاولة», which sends that line again as the same message: its `client_msg_id`
   (kept on the line, `ChatMessage.clientMsgId`), so a turn the server already ran, its reply
   lost on the way, is answered from the ledger and its tools do not run again

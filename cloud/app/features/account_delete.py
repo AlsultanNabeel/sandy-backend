@@ -203,11 +203,15 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
         return {"ok": False, "error": "no_store"}
 
     # What still runs for him stops first, or it writes again into what was erased: his work in
-    # the background, his calls, and his browser's sessions (Steel would keep them a quarter hour).
+    # the background, his calls, the replies being written, and his browser's sessions (Steel would keep them a quarter hour).
     from app.api.voice_ws import calls
-    from app.features import browser_sessions, connections, jobs
+    from app.features import browser_sessions, connections, jobs, threads
     jobs.stop_for(user_id)
     calls.end_for(user_id)
+    try:
+        threads.stop_all(db, user_id)
+    except (PyMongoError, RuntimeError):
+        logger.warning("[delete] his replies were not stopped for %s", user_id, exc_info=True)
     try:
         browser_sessions.stop_for(user_id)
     except (PyMongoError, RuntimeError, OSError):
