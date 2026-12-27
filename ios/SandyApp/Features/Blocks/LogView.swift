@@ -249,13 +249,12 @@ struct LogView: View {
         }
     }
 
-    /// The amount; with its currency's name when that is not his own, or its value is not known yet.
-    private func money(_ entry: LogEntry) -> String? {
+    /// The amount with its currency's name, his own too: «7 دولار» in the words beside a bare 377
+    /// reads as dollars. What he paid, when its value is not known yet.
+    static func money(_ entry: LogEntry, mine: String?) -> String? {
         if let amount = entry.amount {
-            guard let code = entry.currency, !entry.isIn(lifeStats.stats.currency) else {
-                return AppLocale.number(amount)
-            }
-            return CurrencyRow.said(amount, code)
+            let code = entry.currency ?? mine ?? ""
+            return code.isEmpty ? AppLocale.number(amount) : CurrencyRow.said(amount, code)
         }
         return entry.paid.map { CurrencyRow.said($0.amount, $0.currency) }
     }
@@ -278,9 +277,10 @@ struct LogView: View {
                 .foregroundColor(Theme.Colors.secondaryText)
             }
             Spacer(minLength: 0)
-            if let money = money(entry) {
+            if let money = Self.money(entry, mine: lifeStats.stats.currency) {
                 Text(money)
                     .font(Theme.Typography.headline)
+                    .multilineTextAlignment(.trailing)
                     .foregroundColor(Theme.Colors.success)
             }
         }
@@ -288,7 +288,7 @@ struct LogView: View {
         .onTapGesture { editing = entry }
         .blockCard()
         .rowAccessibility(label: [k?.label(lang.lang) ?? "", entry.text,
-                                  money(entry) ?? "",
+                                  Self.money(entry, mine: lifeStats.stats.currency) ?? "",
                                   BlockDate.text(entry.at) ?? ""]
                                     .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
                           hint: lang.s("a11y.rowHint"), open: { editing = entry },

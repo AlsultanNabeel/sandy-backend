@@ -54,6 +54,48 @@ def test_a_line_of_one_past_day_tells_it(line, want):
     assert W.day_told(line, NOW) == (NOW.date() - timedelta(days=want) if want else None)
 
 
+HIS = ("صرفت على مشروع ساندي 7 دولار سيرفر، و250 جنيه قطع إلكترونية، ومبارح 120 شيكل مواصلات للحاضنة. "
+       "قديش صرفت على المشروع هالشهر؟")
+
+
+@pytest.mark.parametrize("line, days", [
+    (HIS, {7: None, 250: None, 120: 1}),
+    ("مبارح 120 شيكل مواصلات، واليوم 7 دولار سيرفر و250 جنيه قطع", {120: 1, 7: None, 250: None}),
+    ("مبارح دفعت 50 عالمطعم و20 تكسي", {50: 1, 20: 1}),
+    ("دفعت 50 عالمطعم و20 تكسي مبارح", {50: 1, 20: 1}),
+    ("دفعت ٥٠ عالمطعم مبارح، و٢٠ تكسي", {50: 1, 20: None}),
+    ("مبارح 50 مطعم واول مبارح 30 تكسي واليوم 10 قهوة", {50: 1, 30: 2, 10: None}),
+    ("اليوم 10 قهوة ومبارح 1,250 موبايل", {10: None, 1250: 1}),
+    ("قبل 3 ايام 40 بنزين و3 قهوة، ومبارح 15 خبز", {40: 3, 3: 3, 15: 1}),
+    ("I paid 7 dollars for the server, and yesterday 120 for the bus", {7: None, 120: 1}),
+    ("صرفت 7 دولار سيرفر و250 جنيه قطع ومبارح 120 شيكل مواصلات", {7: None, 250: None, 120: 1}),
+    ("دفعت 50 مبارح", {50: 1}), ("دفعت 50 عالمطعم", {50: None}), ("مبارح دفعت خمسين عالمطعم", {50: 1})])
+def test_a_day_goes_with_what_it_was_said_for(line, days):
+    """27 Dec: «ومبارح» of the last of three put all three on yesterday, at its rate."""
+    for amount, want in days.items():
+        assert W.day_of_thing(line, "", amount, NOW) == (NOW.date() - timedelta(days=want) if want else None), amount
+
+
+def test_a_thing_whose_sum_is_not_in_the_line_is_found_by_its_words():
+    assert W.day_of_thing(HIS, "مواصلات للحاضنة", None, NOW) == date(2026, 12, 22)
+    assert W.day_of_thing(HIS, "قطع إلكترونية", None, NOW) is None
+    assert W.day_of_thing(HIS, "شي تاني", 999, NOW) is None
+    spoken = "صرفت سبعة دولار سيرفر، ومبارح مية وعشرين شيكل مواصلات"
+    assert W.day_of_thing(spoken, "سيرفر", 7, NOW) is None
+    after = "صرفت سبعة دولار سيرفر مبارح، وعشرين شيكل تكسي"
+    assert W.day_of_thing(after, "سيرفر", 7, NOW) == date(2026, 12, 22)
+    assert W.day_of_thing(after, "تكسي", 20, NOW) is None
+    assert W.day_of_thing(spoken, "مواصلات", 120, NOW) == date(2026, 12, 22)
+
+
+def test_three_expenses_of_two_days_each_at_its_own_rate(his):  # noqa: F811
+    his.rates[("USD", "ILS", _ago(0))], his.rates[("USD", "ILS", _ago(1))] = 3.5, 3.0
+    line = "صرفت 7 دولار سيرفر، و20 دولار قطع، ومبارح 10 دولار مواصلات"
+    out = [_spend(line, n, "USD", text=t) for n, t in ((7, "سيرفر"), (20, "قطع"), (10, "مواصلات"))]
+    assert [_day(o["id"]) for o in out] == [_ago(0), _ago(0), _ago(1)]
+    assert [entries.get(o["id"])["data"]["amount"] for o in out] == [24.5, 70, 30]
+
+
 def test_an_expense_of_yesterday_is_kept_on_yesterday(his):  # noqa: F811
     named = _spend("مبارح دفعت خمسين عالمطعم", 50, day="مبارح")
     left_out = _spend("مبارح دفعت خمسين عالمطعم", 50)

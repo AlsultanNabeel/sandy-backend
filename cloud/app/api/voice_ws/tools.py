@@ -93,7 +93,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # Rev 13: one rule on how long she answers (`reply_length`) closes the text, in place of the
 # brevity lines and the exception to them (rev 6).
 # Rev 16: his dialect is said again after the recent turns (`persona.dialect_line`).
-_PROMPT_REV = 16
+# Rev 17: an expense goes to his expenses alone, not into a table of his (`TABLES_RULE`).
+_PROMPT_REV = 17
 
 
 def _variant(gate_on: bool) -> str:

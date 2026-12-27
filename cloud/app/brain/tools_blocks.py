@@ -57,8 +57,8 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if wrong:
         return wrong
     if day is None and kind in ("expense", "health"):
-        # He named it, and the call left it out: the row's own words, else his line when it is of one day.
-        day = W.day_told(text) or W.day_told(ctx.message or ctx.heard)
+        # He named it, and the call left it out: the row's own words, else what his line says of this one.
+        day = W.day_told(text) or W.day_of_thing(ctx.message or ctx.heard, text, money.number(data.get("amount")))
     at = _moment(day) if day else None
     if kind == "expense":
         # Only the code links a purchase to its items, and works out its value.
@@ -91,6 +91,9 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         currency.tell(out, data, first, lang.say(f"money_logged{on}", text=text, money="{money}", **said))
         currency.guessed(out, (args.get("data") or {}).get("currency"), data)
         budget.after_expense(ctx, out)
+        # So `tools_tables` does not put it in a table of his too, unasked.
+        ctx.artifacts.setdefault("spent", set()).update(
+            float(data[k]) for k in ("amount", "paid") if data.get(k) is not None)
     return out
 
 

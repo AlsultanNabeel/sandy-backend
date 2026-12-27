@@ -419,3 +419,52 @@ def test_a_page_and_an_expense_are_read_after_what_changes_them(brain_db, on, mo
     _turn(ScriptedModel(tools_reply(*(call(n, f"c{i}") for i, n in enumerate(order))), text_reply("هيك")), "كم صرفت؟")
     assert [sorted(log[a:b]) for a, b in ((0, 2), (3, 5))] == [["recall", "summarize"]] * 2
     assert [log[i] for i in (2, 5, 6, 7, 8)] == ["remember", "list_add", "recall", "task_create", "task_list"]
+
+
+def _spending():
+    with active_user_profile_context(A):
+        return tables.create("المصاريف الشهرية", [{"name": "البند", "type": "text"},
+                                                  {"name": "المبلغ", "type": "number"}])
+
+
+ROW = {"table": "المصاريف الشهرية",
+       "rows": [[{"field": "البند", "value": "مواصلات"}, {"field": "المبلغ", "value": "120"}]]}
+
+
+def _spent_then_row(message, **ctx):
+    ctx = TurnCtx(user_id="userA", message=message, **ctx)
+    kept = _run("remember", ctx=ctx, kind="expense", text="مواصلات", data={"amount": 120, "currency": "ILS"})
+    assert kept["ok"], kept
+    return _run("table_rows_add", ctx=ctx, **ROW)
+
+
+def test_an_expense_is_not_put_in_his_table_unasked(brain_db, on):  # noqa: F811
+    """27 Dec: one expense of three went into «المصاريف الشهرية», and he did not know what it was."""
+    _spending()
+    out = _spent_then_row("صرفت 120 شيكل مواصلات")
+    assert not out["ok"] and "reply" not in out
+    assert _rows() == {}
+
+
+@pytest.mark.parametrize("line", ["صرفت 120 شيكل مواصلات، سجليها بالجدول كمان",
+                                  "صرفت 120 شيكل مواصلات، حطيها بالمصاريف الشهرية"])
+def test_it_is_when_he_asks(brain_db, on, line):  # noqa: F811
+    _spending()
+    assert _spent_then_row(line)["ok"]
+    assert list(_rows()) == ["مواصلات"]
+
+
+def test_it_is_when_a_rule_of_his_says_so(brain_db, on, monkeypatch):  # noqa: F811
+    from app.features import rules_store
+    monkeypatch.setattr(rules_store, "active", lambda: [{"text": "كل مصروف سجليه بجدول المصاريف الشهرية"}])
+    _spending()
+    assert _spent_then_row("صرفت 120 شيكل مواصلات")["ok"]
+
+
+def test_a_row_of_another_table_is_as_before(brain_db, on):  # noqa: F811
+    _stock()
+    ctx = TurnCtx(user_id="userA", message="اشتريت 3 كيلو برازيلي ب 120 شيكل")
+    _run("remember", ctx=ctx, kind="expense", text="برازيلي", data={"amount": 120, "currency": "ILS"})
+    assert _run("table_rows_add", ctx=ctx, table="المخزون", rows=[
+        [{"field": "الصنف", "value": "برازيلي"}, {"field": "الكمية", "value": "3"},
+         {"field": "الحد الأدنى", "value": "120"}]])["ok"]

@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
-from typing import List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from app.brain import lang
 from app.utils.arabic_days import (
@@ -487,6 +487,58 @@ def day_told(text: str, now: Optional[datetime] = None) -> Optional[date]:
     if set(re.sub(r"[^\w\s]", " ", t).split()) & (_TODAY | _TOMORROW):
         return None
     return _behind(t, now) or _ago(t, now.date())
+
+
+# Where one thing he tells of ends and the next begins: a mark, or «و» before a sum or a day.
+_NEXT_THING = re.compile(
+    r"(?P<mark>[،؛;\n!؟?]|,(?!\d{3})|\.(?!\d))\s*(?:و(?=\s*[\d\u0621-\u064a]))?"
+    r"|(?<!\w)(?:و\s?|and\s)(?=\$?\d|اليوم|النهارد|[اأ]?مبارح|البارح|[اأ]مس|[اأ]ول\s|(?:قبل|من)\s|yesterday|today)")
+_SUM = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
+# A sum in words («مية وعشرين شيكل») is known by its currency.
+_MONEY = re.compile(r"دولار|شي[كق]ل|جنيه|يورو|دينار|ريال|درهم|لير[هة]|\b(?:dollar|shekel|pound|euro)")
+
+
+def day_of_thing(line: str, words: str, amount: Optional[float] = None,
+                 now: Optional[datetime] = None) -> Optional[date]:
+    """The past day one of the things ``line`` tells of was on: the one with ``amount`` in it, else
+    the one ``words`` are of. A day said before its sum holds for what follows it («مبارح دفعت ٥٠
+    عالمطعم و٢٠ تكسي»), one said after a sum is that thing's, and what came before it stays today's
+    («٧ دولار سيرفر، ومبارح ١٢٠ مواصلات»). None for today, or when the line does not tell."""
+    now = (now or datetime.now(USER_TZ)).astimezone(USER_TZ)
+    t, today = _spaced(line), now.date()
+    things: List[Dict[str, Any]] = []
+    start, joined, holds = 0, False, None
+    for cut in [*_NEXT_THING.finditer(t), None]:
+        part = t[start:cut.start() if cut else len(t)]
+        if part.strip():
+            ago = _AGO.search(part)
+            sums = [m for m in _SUM.finditer(part) if not (ago and ago.start() <= m.start() < ago.end())]
+            is_today = bool(set(re.sub(r"[^\w\s]", " ", part).split()) & _TODAY)
+            day = today if is_today else day_told(part, now)
+            paid = sums[0] if sums else _MONEY.search(part)
+            ahead = part[: paid.start()] if paid else part
+            leads = bool(day and (day_told(ahead, now) or set(ahead.split()) & _TODAY))
+            if leads:
+                holds = day
+            things.append({"text": part, "paid": bool(paid), "joined": joined, "day": day or holds,
+                           "sums": [float(m[0].replace(",", "")) for m in sums],
+                           "last": bool(day) and not leads})
+        joined = bool(cut) and not cut["mark"]
+        start = cut.end() if cut else len(t)
+    # «دفعت ٥٠ عالمطعم و٢٠ تكسي مبارح»: said once at the end, of all that is joined to it.
+    if things and things[-1]["last"]:
+        for before, after in zip(reversed(things[:-1]), reversed(things)):
+            if not after["joined"] or before["day"]:
+                break
+            before["day"] = after["day"]
+    if sum(p["paid"] for p in things) < 2:
+        return day_told(line, now)
+    said = set(_spaced(words).split())
+    of_it = [p for p in things if amount is not None and amount in p["sums"]] or things
+    best = max(of_it, key=lambda p: len(said & set(p["text"].split())), default=None)
+    if best is None or of_it is things and not said & set(best["text"].split()):
+        return None
+    return best["day"] if best["day"] != today else None
 
 
 def parse_bound(text: str, *, end: bool = False) -> Optional[datetime]:
