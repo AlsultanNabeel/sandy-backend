@@ -108,7 +108,7 @@ def _schemas() -> List[Dict[str, Any]]:
         {"name": "remember", "description": "سجّلي إشي صار أو معلومة عن المستخدم بالسجلّ.",
          "parameters": _obj({"kind": _enum(LOG, "النوع"), "text": _S, "data": LOG_DATA},
                             ["kind", "text"])},
-        {"name": "recall", "description": "دوّري بالسجلّ والقوائم والتذكيرات ورجّعي صفوف مختصرة.",
+        {"name": "recall", "description": "دوّري بالسجلّ والقوائم والتذكيرات ورجّعي صفوف مختصرة. وقت التركيز من focus.",
          "parameters": _obj({"query": _S,
                              "kind": {**_S, "description": "نوع سجلّ أو تذكير (اختياري)"},
                              "period": {"type": "string", "enum": list(PERIODS), "description": (

@@ -446,3 +446,17 @@ def test_a_cell_a_spreadsheet_would_run_is_exported_as_text(mine):
     assert [r[0] for r in rows] == ["'" + s for s in said[:4]] + ["'\t=1"]
     # His negative numbers stay numbers.
     assert [r[1] for r in rows] == [str(-n - 1) for n in range(len(said))]
+
+
+def test_a_rating_out_of_reach_a_pair_with_no_value_and_a_condition_with_no_op_areno(mine):
+    rate = {"name": "التقييم", "type": "rating"}
+    for top in (100, "كتير", 1):
+        no("bad_rating_max", tables.create, "كتب", [{"name": "الاسم"}, {**rate, "max": top}])
+    t = tables.create("كتب", [{"name": "الاسم"}, {**rate, "max": "١٠"}, {"name": "السعر", "type": "number"}])
+    assert t["fields"][1]["max"] == 10
+    row = tables.add_rows(t, [[{"field": "الاسم", "value": "رواية"}, {"field": "السعر", "value": 9}]])["added"][0]
+    no("no_value", tables.update_rows, t, [row["id"]], set_values=[{"field": "السعر"}])
+    assert tables.row(t, row["id"])["values"]["f3"] == 9
+    tables.update_rows(t, [row["id"]], set_values=[{"field": "السعر", "value": ""}])
+    assert tables.row(t, row["id"])["values"]["f3"] is None
+    no("bad_query", table_query.select, t, {"where": [{"field": "السعر", "value": 9}]})

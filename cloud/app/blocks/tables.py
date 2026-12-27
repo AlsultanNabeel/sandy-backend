@@ -244,8 +244,10 @@ def _field(spec: Mapping[str, Any], field_id: str) -> Dict[str, Any]:
     if kind == "number" and str(spec.get("unit") or "").strip():
         out["unit"] = str(spec["unit"]).strip()[:20]
     if kind == "rating":
-        top = spec.get("max") or RATING_MAX
-        out["max"] = int(top) if str(top).isdigit() and 2 <= int(top) <= 10 else RATING_MAX
+        top = str(spec.get("max") or RATING_MAX).strip().translate(LATIN_DIGITS)
+        if top not in map(str, range(2, 11)):
+            raise TableError("bad_rating_max", field=name, got=top[:20])
+        out["max"] = int(top)
     if spec.get("required"):
         out["required"] = True
     return out
@@ -599,6 +601,8 @@ def _text_of(values: Mapping[str, Any], key_field: str) -> str:
 def clean_values(table: Mapping[str, Any], pairs: Any, *, partial: bool = False) -> Dict[str, Any]:
     """[{field, value}] (or {field: value}) as {field id: clean value}. A required field left
     out of a whole row is refused."""
+    if not isinstance(pairs, Mapping) and (bare := [p for p in pairs or [] if isinstance(p, Mapping) and "value" not in p]):
+        raise TableError("no_value", field=str(bare[0].get("field") or "")[:40])
     items = pairs.items() if isinstance(pairs, Mapping) else [
         ((p or {}).get("field"), (p or {}).get("value")) for p in pairs or [] if isinstance(p, Mapping)]
     out: Dict[str, Any] = {}

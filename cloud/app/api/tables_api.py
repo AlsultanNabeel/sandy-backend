@@ -114,6 +114,20 @@ def _arg(name: str) -> Any:
         raise TableError("bad_request") from None
 
 
+def _changed(table_id: str, wanted: Dict[str, Any]) -> Dict[str, Any]:
+    """The table after the change. The same change sent twice at once: the second finds it made."""
+    try:
+        return tables.change(table_id, **wanted)
+    except TableError as exc:
+        now = tables.get(table_id)
+        if exc.code != "busy" or now is None or wanted.get("add_fields"):
+            raise
+        plan = tables.plan_change(now, **wanted)
+        if any(plan[k] != now.get(k) for k in ("name", "fields", "key_field", "pinned")):
+            raise
+        return now
+
+
 def _whole_number(raw: Any, default: int) -> int:
     try:
         return max(0, int(raw)) if raw not in (None, "") else default
@@ -148,7 +162,7 @@ def register_tables_api(app):
         keys = ("rename", "add_fields", "rename_fields", "drop_fields", "options", "key_field", "pinned")
         if not any(body.get(k) for k in keys):
             raise TableError("bad_request")
-        return jsonify({"table": _shown(tables.change(table_id, **{k: body.get(k) for k in keys}))}), 200
+        return jsonify({"table": _shown(_changed(table_id, {k: body.get(k) for k in keys}))}), 200
 
     @app.route("/api/tables/<table_id>", methods=["DELETE"])
     @_switched
@@ -174,7 +188,15 @@ def register_tables_api(app):
     def api_table_row_add(claims, table_id):
         t = _table(table_id)
         body = _body()
-        done = tables.add_rows(t, [body.get("values") or {}], ids=[_client_id(body)], anyway=True)
+        row_id = _client_id(body)
+        try:
+            done = tables.add_rows(t, [body.get("values") or {}], ids=[row_id], anyway=True)
+        except TableError:
+            # The same row sent twice at once: the other one made it.
+            made = tables.row(t, row_id) if row_id else None
+            if made is None:
+                raise
+            done = {"added": [], "existing": [made]}
         made = (done["added"] or done["existing"])[0]
         return jsonify({"row": _json(made)}), 201 if done["added"] else 200
 

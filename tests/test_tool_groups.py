@@ -116,6 +116,9 @@ def test_a_group_near_a_core_tool_says_it_is_not_that_tool(group, core_tool):
     ("علّمي زر الريموت تبع المكيف", "home", "ir_remote"),
     ("رتبيلي الشاشة الرئيسية", "app", "screen_layout"),
     ("اعمليلي صفحة للمصاريف", "pages", "board_create"),
+    ("ضيفي الطقس على صفحة اليوم", "app", "screen_layout"),
+    ("كرري الروبوت بصفحة اليوم", "app", "screen_layout"),
+    ("put the weather on the today page", "app", "screen_layout"),
 ])
 def test_the_message_sends_the_group_it_points_at(everything_on, message, group, tool):  # noqa: F811
     assert group in tool_groups.pointed_at(message)

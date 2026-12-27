@@ -71,7 +71,7 @@ def clean_query(table: Mapping[str, Any], spec: Optional[Mapping[str, Any]]) -> 
         if not isinstance(cond, Mapping):
             continue
         f = field_of(table, cond.get("field"))
-        op = str(cond.get("op") or "eq").strip().lower()
+        op = str(cond.get("op") or "").strip().lower()
         if op not in OPS:
             raise TableError("bad_query", got=op, ops=", ".join(OPS))
         clean: Dict[str, Any] = {"field": f["id"], "op": op}

@@ -215,3 +215,25 @@ def test_a_row_of_a_name_already_there_is_his_new_row(c):
     assert _row(c, "برازيلي", 70, "2" * 32).status_code == 200
     rows = c.get(f"/api/tables/{TID}/rows", headers=_h()).get_json()
     assert sorted(r["values"]["f2"] for r in rows["rows"]) == [50, 70]
+
+
+def test_the_same_row_or_change_sent_twice_at_once_is_saved_and_says_so(c, monkeypatch):
+    _made(c)
+    real_row, real_change = tables.add_rows, tables.change
+
+    def beaten(fn):
+        # The other request is written first, so this one meets it and is refused.
+        def run(*args, **kw):
+            fn(*args, **kw)
+            raise tables.TableError("busy")
+        return run
+
+    monkeypatch.setattr(tables, "add_rows", beaten(real_row))
+    r = _row(c, "برازيلي", 50, RID)
+    assert r.status_code == 200 and r.get_json()["row"]["id"] == RID
+    monkeypatch.setattr(tables, "change", beaten(real_change))
+    r = c.patch(f"/api/tables/{TID}", json={"rename": "المخزن"}, headers=_h())
+    assert r.status_code == 200 and r.get_json()["table"]["name"] == "المخزن"
+    # A change that was not made is still refused.
+    monkeypatch.setattr(tables, "change", lambda *a, **k: (_ for _ in ()).throw(tables.TableError("busy")))
+    assert c.patch(f"/api/tables/{TID}", json={"rename": "غيره"}, headers=_h()).status_code == 503

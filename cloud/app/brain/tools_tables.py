@@ -153,6 +153,12 @@ def _once(name: str, fn):
 
 # ── making and changing a table ──────────────────────────────────────────────
 
+def _row_count(n: int) -> str:
+    """«صف واحد»، «صفين»، «٣ صفوف»، «١١ صف»."""
+    form = str(n) if n in (1, 2) else "few" if 3 <= n % 100 <= 10 else "many"
+    return lang.say(f"row_count_{form}", n=lang.number(n))
+
+
 def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     plan = tables.plan_create(args.get("name"), args.get("fields"), args.get("key_field"), args.get("pinned"))
     rows = [r for r in args.get("rows") or [] if isinstance(r, list)]
@@ -162,7 +168,7 @@ def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     made = tables.create(plan["name"], args.get("fields"), args.get("key_field"), rows=rows,
                          language=lang.current(), pinned=args.get("pinned"))
     fields = tables.describe_fields(plan["fields"])
-    said = (lang.say("table_created_rows", name=made["name"], fields=fields, n=len(rows)) if rows
+    said = (lang.say("table_created_rows", name=made["name"], fields=fields, rows=_row_count(len(rows))) if rows
             else lang.say("table_created", name=made["name"], fields=fields))
     return {"ok": True, "table": made["id"], "changed": 1 + len(rows), "reply": lang.with_undo(said)}
 
