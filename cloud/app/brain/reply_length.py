@@ -21,6 +21,17 @@ TITLE = "طول الرد (القاعدة الوحيدة للطول):"
 _COMMAND = ("- أمر نفّذتيه (a command: جهاز، إضافة، حذف، تذكير): تأكيد بجملة قصيرة وحدة، دايماً. "
             "One short sentence.")
 
+# In the chat a reply is read, and a reply longer than its question tired his eye (27 Dec 2026):
+# the answer first and little after it, unless he asked for something long. A call keeps `_CHOICE`.
+_CHAT_AUTO = ("- غير هيك الجواب نفسه أول كلمة، وعلى قد سؤاله: جملة لتلات جمل، وهيك كمان رأيك ونصيحتك "
+              "وجواب عن الدنيا. أطول بس لما طلب هو إشي طويل (شرح، تفصيل، خطة، نص، مقارنة، تلخيص، أفكار) أو "
+              "قراية اللي عنده (قائمة، مصاريف، مواعيد): هاد بيوصله كامل، بلا حشو. "
+              "بلا مقدمة، ولا إعادة لسؤاله، ولا جملة بالآخر بتلخّص اللي قلتيه أو بتعرض تساعدي بإشي تاني. "
+              "واللي لازم يعرفه ما بينقص عشان الطول: شو ما زبط، التحذير، المبلغ، الموعد، وشو ناطر موافقته. "
+              "The answer comes first, in one to three short sentences, an opinion or advice too. Longer only for "
+              "something long he asked for, or for reading out what he has: that comes whole. No opening, no closing "
+              "summary, no offer of more help. Never drop what failed, a warning, an amount, a date, or what waits for his yes.")
+
 # His choice (`users_store.REPLY_LENGTHS`), for everything but a command.
 _CHOICE = {
     "auto": ("- غير هيك على قد سؤاله: دردشة أو سؤال بسيط جملة لتلات جمل؛ ولما المحتوى نفسه هو الجواب (شرح، "
@@ -44,8 +55,8 @@ _NOW = ("- طلبه بهالرسالة بيغلب: «اختصري»، «باخت
         "وطول خطوات مهارة فتحتيها.")
 
 
-def rule(user_id: str) -> str:
-    """The rule for this account's replies, by his choice."""
+def rule(user_id: str, chat: bool = False) -> str:
+    """The rule for this account's replies, by his choice; ``chat`` for one that is read."""
     from app.features import users_store
 
     try:
@@ -53,5 +64,7 @@ def rule(user_id: str) -> str:
     except PyMongoError as exc:
         logger.warning("[reply_length] his choice was not read, auto it is: %s", exc)
         length = "auto"
-    return "\n".join((TITLE, _COMMAND, _CHOICE.get(length, _CHOICE["auto"]),
+    if length not in _CHOICE:
+        length = "auto"
+    return "\n".join((TITLE, _COMMAND, _CHAT_AUTO if chat and length == "auto" else _CHOICE[length],
                       _HERSELF_SHORT if length == "short" else _HERSELF, _NOW))

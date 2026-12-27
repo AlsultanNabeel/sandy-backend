@@ -283,7 +283,7 @@ def build_system(user_id: str, message: str,
              CHAT_CHANNEL,
              FOR_OTHERS_RULE,
              LOOKUP_LINE_RULE,
-             reply_length.rule(user_id)]
+             reply_length.rule(user_id, chat=True)]
     remembered = len(parts)
     # From what is open now on, every block is the changing part.
     changing: List[str] = []

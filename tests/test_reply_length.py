@@ -53,6 +53,17 @@ def test_who_she_is_is_told_at_length_from_her_own_skill(asked):
     assert asked in reply_length.rule("")
 
 
+def test_in_the_chat_the_answer_comes_first_and_short_and_a_call_and_his_choice_keep_theirs(users):
+    # 27 Dec 2026: «كل ردودها كلام كتير مزعج للعين».
+    chat, call = reply_length.rule("userA", chat=True), reply_length.rule("userA")
+    assert "one to three short sentences" in chat and "one to three short sentences" not in call
+    for kept in ("شو ما زبط", "التحذير", "المبلغ", "الموعد", "ناطر موافقته"):
+        assert kept in chat, kept
+    assert reply_length._HERSELF in chat and "وطول خطوات مهارة فتحتيها" in chat      # a skill keeps its length
+    _settings(action="set", reply_length="long")
+    assert reply_length.rule("userA", chat=True) == reply_length.rule("userA")
+
+
 def test_a_command_stays_short():
     assert "أمر" in reply_length.rule("") and "a command" in reply_length.rule("")
 
@@ -83,9 +94,9 @@ def test_his_choice_reaches_the_chat_and_the_call_and_nobody_elses(users, length
     assert _settings(action="status")["reply_length"] == "auto"
     out = _settings(action="set", reply_length=length)
     # The call's prompt is fixed once it opens, so the new rule comes with the answer.
-    assert out["reply_length"] == length and out["rule"] == reply_length.rule("userA")
+    assert out["reply_length"] == length and out["rule"] == reply_length.rule("userA", chat=True)
     assert reply_length.rule("userA") != reply_length.rule("userB")
-    assert reply_length.rule("userA") in _chat() and reply_length.rule("userA") in _call()
+    assert reply_length.rule("userA", chat=True) in _chat() and reply_length.rule("userA") in _call()
     assert reply_length.rule("userB") == reply_length.rule("")
 
 
@@ -101,6 +112,7 @@ def test_a_length_that_is_not_one_is_refused(users):
 
 
 def test_the_app_reads_and_sets_it(users, monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "s" * 40)
     from app.api.auth_handlers import make_token
     from app.api.server import create_app
     http = create_app().test_client()

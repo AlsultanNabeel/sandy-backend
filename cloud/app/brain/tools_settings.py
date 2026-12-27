@@ -100,7 +100,7 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if had and limit:
             out["reply"] += " " + lang.say("money_check_budget", amount=lang.number(f"{limit:g}"))
     # This turn's prompt, and a whole call's, was built before the change: from now on, this.
-    changed = [*([dialect_line(uid)] if dialect else []), *([length_rule(uid)] if reply_length else [])]
+    changed = [*([dialect_line(uid)] if dialect else []), *([length_rule(uid, chat=ctx.source != "voice")] if reply_length else [])]
     if changed:
         out["rule"] = "\n".join(changed)
     if on_robot:
