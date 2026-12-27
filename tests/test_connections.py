@@ -503,3 +503,19 @@ def test_the_screen_is_not_there_with_the_switch_off(net, app, monkeypatch):
     monkeypatch.setenv("SANDY_FLAGS", "")
     assert app.get("/api/connections").status_code == 404
     assert app.post("/api/connections/start", json={"service": NOTES}).status_code == 404
+
+
+@pytest.mark.parametrize("before", ["offered in the chat", "offered on a call", "said no", "disconnected"])
+def test_one_she_offered_or_he_let_go_connects(net, before):
+    known = C.CATALOGUE["github"]
+    config.CONNECT_KEYS["GITHUB"] = ("i", "s")
+    Service(net, known.url, tools=[{"name": "get_me"}], signed=True, open_to={"gho_1"})
+    net.pages[known.door.trade] = {"access_token": "gho_1", "token_type": "bearer"}
+    C.offer("github", leave=before != "offered in the chat")
+    if before == "said no":
+        C.dismiss("github")
+    if before == "disconnected":
+        C.finish(**net.signs_in(C.start("github")["url"]))
+        C.remove("github")
+    done = C.finish(**net.signs_in(C.start("github")["url"]))
+    assert done["status"] == "on" and C.find("github")["url"] == known.url
