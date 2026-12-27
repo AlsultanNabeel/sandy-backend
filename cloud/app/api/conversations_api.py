@@ -425,7 +425,7 @@ def _generate_title(coll, cid: str, uid: str, user_msg: str, reply: str) -> None
         ], priority=background.BACKGROUND, user_id=uid, max_tokens=20)
         title = (resp.choices[0].message.content or "").strip().strip('"').strip("«»").strip()
         if title:
-            coll.update_one({"_id": cid, "user_id": uid},
+            coll.update_one({"_id": cid, "user_id": uid, "title_generated": {"$ne": True}},
                             {"$set": {"title": title[:60], "title_generated": True}})
     except Exception:  # noqa: BLE001 — العنوان تحسين، فشله يترك عنوان أول رسالة
         logger.debug("[conversations] title generation failed", exc_info=True)
@@ -622,8 +622,12 @@ def register_conversations_api(app, mongo_db=None):
             return jsonify({"error": "no_user"}), 403
         body = request.get_json(silent=True) or {}
         title = str(body.get("title") or "").strip()[:_TITLE_MAX]
-        coll.update_one({"_id": cid, "user_id": uid},
-                        {"$set": {"title": title, "updated_at": _now()}})
+        if not title:
+            return jsonify({"error": "no_title", "message": lang.say("chat_needs_name")}), 400
+        # His own name for it: one being made of its first words does not replace it.
+        if not coll.update_one({"_id": cid, "user_id": uid}, {"$set": {
+                "title": title, "title_generated": True, "updated_at": _now()}}).matched_count:
+            return jsonify({"error": "not_found", "message": lang.say("chat_missing")}), 404
         return jsonify({"ok": True}), 200
 
     @app.route("/api/conversations/<cid>", methods=["DELETE"])

@@ -1908,5 +1908,5 @@ def test_a_browser_call_that_times_out_is_never_told_as_the_fills_time(world, mo
         monkeypatch.setattr(browser_cdp, "goto", goto)
     out = _fill("en")
     # Told as the error it was (test_browser_stop_reason), never as the fill's time.
-    assert out["ok"] is False and "TimeoutError" in out["reply"] and "minutes" not in out["reply"]
+    assert out["ok"] is False and "took too long to answer" in out["reply"] and "minutes" not in out["reply"]
     assert _job(_last_job())["reason"] == "broke" and world.released == ["st1"]

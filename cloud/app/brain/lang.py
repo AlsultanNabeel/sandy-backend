@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
-from app.brain import arabizi, lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self
+from app.brain import arabizi, lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_small
 from app.brain.lang_account import ACCOUNT
 
 AR, EN = "ar", "en"
@@ -145,6 +145,11 @@ def number(n: object) -> str:
     return text.translate(_AR_DIGITS) if _current.get() == AR else text
 
 
+def counted(n: int, word: str) -> str:
+    """``n`` of ``word`` as it is said: «مهمتين», «٣ مهام», "3 tasks" (`lang_small`)."""
+    return lang_small.counted(n, word, _current.get() == AR, number(n))
+
+
 # The months as they are said where Sandy speaks Arabic, and their English short names.
 MONTHS = {AR: ("كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب",
                "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"),
@@ -172,7 +177,7 @@ def clock(hour: int, minute: int) -> str:
 
 PHRASES = {
     **ACCOUNT,
-    **lang_receipts.PHRASES,
+    **lang_receipts.PHRASES, **lang_small.PHRASES,
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.", "en": "Something went wrong, please try again."},
     "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.", "en": "I already have your answer on that, and I'm on it."},
     "gave_up": {"ar": "ما قدرت أكمّل هالطلب، جرّب تحكيه بطريقة تانية.", "en": "I couldn't finish that. Try saying it another way."},
@@ -275,8 +280,6 @@ PHRASES = {
     "no_such_device": {"ar": "ما لقيت جهاز بهالاسم. أجهزتك: {names}. أي واحد تقصد؟",
                        "en": "I couldn't find a device by that name. Your devices: {names}. Which one?"},
     "device_how_much": {"ar": "ما فهمت قديش أغيّر {label}.", "en": "I didn't get how much to change {label}."},
-    "scene_unknown": {"ar": "ما عرفت هاد المشهد — جرّب: دراسة، قراءة، عصف ذهني، راحة، فيلم، نوم، صباح، إطفاء.",
-                      "en": "I don't know that scene — try: study, reading, brainstorm, relax, movie, sleep, morning, off."},
     "scene_not_sent": {"ar": "ما تطبّق مشهد «{label}»، ما وصل ولا جهاز.{tail}",
                        "en": "Scene «{label}» wasn't applied, no device got it.{tail}"},
     "scene_applied": {"ar": "✨ طبّقت مشهد «{label}»{tail}", "en": "✨ Applied scene «{label}»{tail}"},
@@ -1273,15 +1276,15 @@ PHRASES.update({
     "listen_summary_failed": {"ar": "ما قدرت أعمل الملخص هلّق، بس النص محفوظ شهر. بجرّب كمان شوي؟",
                               "en": "I couldn't make the summary just now, but the words are kept for a month. Try again in a bit?"},
     "listen_discarded": {"ar": "تمام، ما حفظتها ومسحت النص.", "en": "OK, I didn't keep it and the words are gone."},
-    "listen_tasks_confirm": {"ar": "ضيف {n} مهام لقائمة المهام: {tasks}", "en": "add {n} tasks to your task list: {tasks}"},
-    "listen_tasks_added": {"ar": "ضفت {n} مهام لقائمة المهام ✅", "en": "Added {n} tasks to your task list ✅"},
+    "listen_tasks_confirm": {"ar": "ضيف {n} لقائمة المهام: {tasks}", "en": "add {n} to your task list: {tasks}"},
+    "listen_tasks_added": {"ar": "ضفت {n} لقائمة المهام ✅", "en": "Added {n} to your task list ✅"},
     "listen_tasks_not_added": {"ar": "ما زبط أضيف المهام هلّق، ولا وحدة انضافت. جرّب كمان شوي.",
                                "en": "I couldn't add the tasks just now, none of them went in. Try again in a bit."},
     "listen_tasks_none": {"ar": "ما في مهام مقترحة لسا ما انضافت من هالجلسة.",
                           "en": "There are no suggested tasks from that session left to add."},
     "listen_task_from": {"ar": "من ملاحظة «{title}»", "en": "From the note «{title}»"},
     "listen_note_title": {"ar": "جلسة استماع", "en": "Listening session"},
-    "listen_note_when": {"ar": "{when}، {minutes} دقيقة", "en": "{when}, {minutes} min"},
+    "listen_note_when": {"ar": "{when}، {minutes}", "en": "{when}, {minutes}"},
     "listen_note_points": {"ar": "النقاط:", "en": "Points:"},
     "listen_note_tasks": {"ar": "المهام المقترحة (ما انضافت):", "en": "Suggested tasks (not added):"},
 })

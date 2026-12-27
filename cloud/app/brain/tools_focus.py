@@ -69,7 +69,7 @@ def focus(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if r.get("error") == "already_active":
             return refused("already_active", reply=lang.say("focus_already"),
                            **_state(focus_store.focus_status()))
-        return refused(r.get("error") or "not started")
+        return refused(r.get("error") or "not started", **({"reply": r["message"]} if r.get("message") else {}))
     return {"ok": True, "started": True, "minutes": r["focus_min"],
             "break_minutes": r["break_min"], "rounds": r["cycles"], "label": r["label"]}
 

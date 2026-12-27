@@ -591,7 +591,7 @@ def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
         job = browser_job.start({**args, "url": url}, user_id=ctx.user_id, thread_id=ctx.thread_id,
                                 language=lang.current(), said=_his_words(ctx), name=_his_name(ctx.user_id))
     except browser_job.Busy as exc:
-        said = {"daily_cap": "page_daily_cap", "unproven": "browser_unproven"}.get(exc.code, f"fill_{exc.code}")
+        said = {"daily_cap": "page_daily_cap", "unproven": "browser_unproven", "busy": "browse_busy"}.get(exc.code, f"fill_{exc.code}")
         return {"refused": _no(lang.say(said, site=site))}
     except (SteelError, RuntimeError):
         return {"refused": _no(lang.say("page_unreachable", site=site))}

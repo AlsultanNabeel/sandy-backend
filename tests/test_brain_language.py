@@ -42,8 +42,8 @@ def test_a_failed_model_answers_in_the_messages_language(brain_db):  # noqa: F81
     class Down:
         def __call__(self, messages, specs, on_text=None):
             return None
-    assert _turn(Down(), "add milk please")["final_response"] == lang.PHRASES["error"]["en"]
-    assert _turn(Down(), "ضيفي حليب")["final_response"] == lang.PHRASES["error"]["ar"]
+    assert _turn(Down(), "add milk please")["final_response"] == lang.PHRASES["no_answer_now"]["en"]
+    assert _turn(Down(), "ضيفي حليب")["final_response"] == lang.PHRASES["no_answer_now"]["ar"]
 
 
 def test_a_reply_with_no_letters_follows_the_conversation(brain_db):  # noqa: F811
@@ -52,7 +52,7 @@ def test_a_reply_with_no_letters_follows_the_conversation(brain_db):  # noqa: F8
     class Down:
         def __call__(self, messages, specs, on_text=None):
             return None
-    assert _turn(Down(), "2")["final_response"] == lang.PHRASES["error"]["en"]
+    assert _turn(Down(), "2")["final_response"] == lang.PHRASES["no_answer_now"]["en"]
 
 
 # ── the honesty check reads English claims as it reads Arabic ones ──────────

@@ -204,7 +204,7 @@ def _scenes_off(ctx: TurnCtx) -> Optional[Dict[str, Any]]:
 
 
 def scene_apply(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    from app.features.scene_store import apply_scene
+    from app.features.scene_store import apply_scene, list_scenes
 
     off = _scenes_off(ctx)
     if off:
@@ -213,7 +213,8 @@ def scene_apply(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     # apply_scene sends each action once; it reports how many reached their device.
     r = apply_scene(str(args.get("name", "")))
     if not r.get("ok"):
-        return _no(lang.say("scene_unknown"))
+        names = [s.get("label") or s["name"] for s in list_scenes()]
+        return _no(lang.say("scene_unknown", names=lang.say("sep").join(names)) if names else lang.say("scene_none"))
     tail = _passed_over(r)
     if not r.get("sent"):
         return {**_no(lang.say("scene_not_sent", label=r["label"], tail=tail)),

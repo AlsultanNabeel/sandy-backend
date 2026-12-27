@@ -166,8 +166,9 @@ def register_email_auth_api(app):
         body, email = _asked_email()
         password = str(body.get("password") or "")
 
-        # Failures only, per address, per (email, address) and per email alone, checked
-        # before any password: a stranger's guesses never keep the owner out.
+        # Failures only, per address, per (email, address) and per email alone, checked before any
+        # password. Guesses at one email from everywhere close its password for the window, the right
+        # one too; the mailed code still lets the owner in.
         ip = _client_ip()
         limits = ((ip, "email_login"), (f"{email or 'unknown'}|{ip}", "email_login_pair"),
                   (email or "unknown", "email_login_acct"))

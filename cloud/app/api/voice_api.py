@@ -65,7 +65,7 @@ def register_voice_api(app) -> None:
         finally:
             add_voice_seconds(uid, (_wav_seconds(audio) if audio else 0) - taken)
         if not audio:
-            return jsonify({"error": "tts_unavailable"}), 503
+            return jsonify({"error": "tts_unavailable", "message": lang.say("read_aloud_failed")}), 503
 
         return Response(audio, mimetype="audio/wav")
 

@@ -55,7 +55,7 @@ def test_iteration_cap_is_six_model_calls(brain_db):  # noqa: F811
 
 def test_model_down_gives_the_error_sentence(brain_db):  # noqa: F811
     state = _turn(lambda m, t, on_text=None: None, "مرحبا")
-    assert state["final_response"] == lang.PHRASES["error"]["ar"] and state["error"]
+    assert state["final_response"] == lang.PHRASES["no_answer_now"]["ar"] and state["error"]
 
 
 def test_the_final_text_streams_through_the_hooks(brain_db):  # noqa: F811

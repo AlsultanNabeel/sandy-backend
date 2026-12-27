@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -334,8 +333,9 @@ def get_currency(user_id: str) -> str:
 
 
 def is_currency(code: Any) -> bool:
-    """Whether ``code`` can be chosen: three Latin capitals, or "" for none."""
-    return isinstance(code, str) and re.fullmatch(r"([A-Z]{3})?", code) is not None
+    """Whether ``code`` can be chosen: a currency there is (`rates.CODES`), or "" for none."""
+    from app.features.rates import CODES
+    return isinstance(code, str) and (not code or code in CODES)
 
 
 def set_currency(user_id: str, code: str) -> bool:

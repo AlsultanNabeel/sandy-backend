@@ -122,7 +122,7 @@ def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                     # asking for all of it again. Not an error either, or a resend would run it twice.
                     return {"text": "\n".join([*replies, lang.say("after_writes")]), "pending": None,
                             "tools": used}
-                return {"text": lang.say("error"), "pending": None, "tools": used, "error": True}
+                return {"text": lang.say("no_answer_now"), "pending": None, "tools": used, "error": True}
             if not reply.tool_calls:
                 if held is None and not nudged and honesty.promises(reply.text, ctx.worked):
                     nudged = True

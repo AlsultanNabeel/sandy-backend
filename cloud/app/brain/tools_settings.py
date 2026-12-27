@@ -63,6 +63,8 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     reply_model = args.get("reply_model")
     reply_length = args.get("reply_length")
     currency = args.get("currency")
+    if not str(currency or "").strip():
+        currency = None         # an empty one is a field left empty, not «none»
     if all(v is None for v in (dialect, budget, currency, on_robot, reply_model, reply_length)):
         return refused("nothing_to_change", reply=lang.say("notify_nothing"))
     if on_robot is not None and not isinstance(on_robot, bool):

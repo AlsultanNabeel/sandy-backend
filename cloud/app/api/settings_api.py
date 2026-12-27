@@ -34,9 +34,10 @@ def register_settings_api(app):
     @require_auth
     def api_notification_settings_save(claims):
         try:
-            changes = notify_prefs.clean(request.get_json(silent=True) or {})
-        except ValueError:
-            return jsonify({"error": "invalid_time", "message": lang.say("time_format")}), 400
+            changes = notify_prefs.clean(request.get_json(silent=True) or {}, claims.get("user_id") or "")
+        except ValueError as exc:
+            why = str(exc)
+            return jsonify({"error": "invalid_time" if why == "time_format" else why, "message": lang.say(why)}), 400
         return jsonify(notify_prefs.save(claims.get("user_id") or "", changes)), 200
 
     def _robot_voice(user_id: str):

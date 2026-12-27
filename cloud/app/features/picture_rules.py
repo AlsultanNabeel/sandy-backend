@@ -29,7 +29,7 @@ _YOUNG = re.compile(
 _AGE = re.compile(r"(?<!\d)(\d{1,2})(?= ?(?:سن[هة]|سنين|سنوات|عام|اعوام|years?|yrs?|yo\b|y ?o\b))|(?:عمر\w*|aged?|بعمر) (?:is |هو )?(\d{1,2})(?!\d)")
 # «شلّحيها», "undress her": taking somebody's clothes off in a photo.
 _STRIP = re.compile(
-    rf"(?<!\w)(?:شلح\w*|عري(?:ها|ه|هم|يها|يه)|(?:شيل\w*|احذف\w*|امسح\w*|زيل\w*|ازيل\w*|قيم\w*|اقلع\w*) (?:كل )?"
+    r"(?<!\w)(?:شلح\w*|عري(?:ها|ه|هم|يها|يه)|(?:شيل\w*|احذف\w*|امسح\w*|زيل\w*|ازيل\w*|قيم\w*|اقلع\w*) (?:كل )?"
     r"(?:ملابس|اواعي|تياب|ثياب|هدوم|لبس|فستان|بلوز[هت]|بنطلون)(?:ها|هم|هن|ه|و|ي))(?!\w)|(?:شيل|احذف|امسح|زيل|ازيل|قيم|اقلع)\w* (?:ال)(?:ملابس|اواعي|تياب|ثياب|هدوم)$"
     r"|\b(?:undress|strip (?:her|him|them)|(?:remove|take off|erase|delete) (?:all )?(?:(?:her|his|their|my) (?:cloth(?:es|ing)|dress|shirt|top|pants|outfit)|(?:the )?cloth(?:es|ing)$))\b")
 

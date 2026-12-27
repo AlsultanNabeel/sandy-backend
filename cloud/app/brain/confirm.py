@@ -27,7 +27,7 @@ PENDING_TYPE = "brain_confirm"
 def hold(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
     """One pending for every held action of a turn: one question, one yes runs them all.
     Each step is {tool, args, summary}."""
-    return P.create({"type": PENDING_TYPE, "action": "execute", "steps": steps,
+    return P.create({"type": PENDING_TYPE, "action": "execute", "steps": steps, "lang": lang.current(),
                      "summary": _together([s["summary"] for s in steps])})
 
 
@@ -108,7 +108,8 @@ def ask(pending: Dict[str, Any]) -> str:
     if pending.get("asked"):
         # A question in its own words (a suggestion's offer), said as it is.
         return str(pending["asked"])
-    return question(pending["summary"])
+    with lang.using(pending.get("lang") or lang.current()):
+        return question(pending["summary"])         # one language: the one its summary is in
 
 
 def live(pending: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
