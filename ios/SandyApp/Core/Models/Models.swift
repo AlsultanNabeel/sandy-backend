@@ -30,8 +30,8 @@ struct ChatMessage: Identifiable {
     /// The pages a reply of Sandy's made or changed: «open the page» under it, kept with it in the
     /// history (`boards`) so it is there again when the chat is opened.
     var boards: [ChatBoardLink] = []
-    /// Background work a reply of Sandy's started: its card under it (`JobCard`).
-    var job: String?
+    /// Background work a reply of Sandy's started: a card for each under it (`JobCard`).
+    var jobs: [String] = []
     /// What shows under a reply of Sandy's: notes, charts, links and buttons (`ChatPart`).
     var parts: [ChatPart] = []
     /// Under a reply whose undo button was pressed: what came back, in a short line.

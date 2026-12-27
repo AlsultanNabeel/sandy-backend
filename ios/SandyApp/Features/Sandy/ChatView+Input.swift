@@ -143,7 +143,7 @@ extension ChatView {
         // Equatable row: a streamed chunk re-renders only the growing bubble.
         ChatBubbleRow(isUser: m.role == "user", text: m.role == "user" ? m.text : m.parts.shownText(m.text),
                       failed: m.failed, attachments: m.attachments,
-                      liveJob: m.liveJob, boards: m.boards, job: m.job,
+                      liveJob: m.liveJob, boards: m.boards, jobs: m.jobs,
                       newest: m.id == store.messages.last?.id)
             .equatable()
             .contextMenu { menu(for: m) }

@@ -223,14 +223,14 @@ final class HubTests: XCTestCase {
         XCTAssertTrue(job.settled)
     }
 
-    func testTheStreamCarriesTheLineAndTheJob() async throws {
+    func testTheStreamCarriesTheLineAndTheJobs() async throws {
         StubNetwork.install { _ in
             (200, Data("""
             data: {"step": "web_search", "line": "عم دوّر على أسعار آيفون…"}
 
             data: {"step": "list_add"}
 
-            data: {"reply": "بخبّرك", "job": "j1", "done": true}
+            data: {"reply": "بخبّرك", "jobs": ["j1", "j2"], "job": "j2", "done": true}
 
             """.utf8))
         }
@@ -240,7 +240,7 @@ final class HubTests: XCTestCase {
         }, onChunk: { _ in })
         XCTAssertEqual(steps.first, "عم دوّر على أسعار آيفون…")
         XCTAssertEqual(steps.last, ChatStep.label("list_add"))
-        XCTAssertEqual(reply.job, "j1")
+        XCTAssertEqual(reply.jobs, ["j1", "j2"], "a card for each, so each can be stopped")
     }
 
     func testEachLineStaysLongEnoughToRead() async throws {

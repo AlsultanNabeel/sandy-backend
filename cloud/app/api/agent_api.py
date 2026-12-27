@@ -141,9 +141,11 @@ def register_agent_api(app, *, mongo_db=None):
         if state.get("radio"):
             # The radio's change: the app's player does it (`tools_radio.payload`).
             result["radio"] = state["radio"]
-        if state.get("job"):
-            # Background work it started: the app's job line under the reply (`GET /api/jobs/<id>`).
-            result["job"] = state["job"]
+        if state.get("jobs"):
+            # Background work it started: a card for each under the reply (`GET /api/jobs/<id>`).
+            # `job` is the last one, for an app from before one reply could start two.
+            result["jobs"] = state["jobs"]
+            result["job"] = state["jobs"][-1]
         if state.get("parts"):
             # Charts, warnings, links and buttons under the reply (`brain/parts.py`, the
             # `chat_parts` switch); absent otherwise, so an app that does not know them is as before.

@@ -47,7 +47,7 @@ struct ChatReply {
     let liveJob: String?
     var boards: [ChatBoardLink] = []
     /// Background work the reply started (`work_later`).
-    var job: String?
+    var jobs: [String] = []
     /// The radio's change (`radio_play`, `radio_control`): the phone's player does it.
     var radio: RadioCommand?
     /// What shows under the words: notes, charts, links and buttons (`parts`).
@@ -235,9 +235,9 @@ extension APIClient {
                 boards.append(ChatBoardLink(id: id, title: page["title"] as? String ?? ""))
             }
         }
-        // Background work it started: the job's card under the reply (`JobCard`).
-        let job = (obj["job"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, job: job,
+        // Background work it started: a card for each under the reply (`JobCard`).
+        let jobs = (obj["jobs"] as? [String] ?? []).filter { !$0.isEmpty }
+        return ChatReply(reply: finalReply, made: made, undo: undo, liveJob: liveJob, boards: boards, jobs: jobs,
                          radio: RadioCommand.from(obj["radio"]), parts: ChatPart.list(obj["parts"]),
                          robotVoice: RobotVoiceHeard.from(obj["robot_voice"]),
                          allowanceLine: AllowanceNotice.line(obj["allowance"]))

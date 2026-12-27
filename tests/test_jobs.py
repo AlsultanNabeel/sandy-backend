@@ -259,16 +259,19 @@ def test_off_without_the_switch(on, monkeypatch):
     assert not _start()["ok"]
 
 
-def test_the_turn_names_its_job_for_the_line_under_the_reply(on, monkeypatch):
-    """The chat's reply carries the job it started (`state["job"]`, the stream's `done`), so the app
-    can show the job's line under it and follow it (`GET /api/jobs/<id>`)."""
+def test_the_turn_names_each_job_for_its_card_under_the_reply(on, monkeypatch):
+    """The chat's reply carries every job it started (`state["jobs"]`, the stream's `done`), so the
+    app can show a card for each and follow or stop it (`GET /api/jobs/<id>`)."""
     from app.brain import loop
     monkeypatch.setattr(background, "call", Model())
-    model = ScriptedModel(tools_reply(call("work_later", request="قارنيلي أسعار آيفون", title="المقارنة")),
-                          text_reply("بشتغل عليها وبخبّرك"))
+    model = ScriptedModel(tools_reply(call("work_later", request="قارنيلي أسعار آيفون", title="المقارنة"),
+                                      call("work_later", request="دوّريلي على فنادق", title="الفنادق")),
+                          text_reply("بشتغل عليهم وبخبّرك"))
     with active_user_profile_context(A):
-        state = loop.run_turn("قارنيلي أسعار آيفون بتلات مواقع", user_id="userA", chat_id="userA", complete=model)
-    assert state["job"] and _wait(state["job"])["status"] == jobs.DONE
+        state = loop.run_turn("قارنيلي أسعار آيفون ودوّريلي على فنادق", user_id="userA", chat_id="userA",
+                              complete=model)
+    assert len(set(state["jobs"])) == 2
+    assert [_wait(job)["title"] for job in state["jobs"]] == ["المقارنة", "الفنادق"]
 
 
 
