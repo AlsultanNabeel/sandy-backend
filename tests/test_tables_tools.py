@@ -361,3 +361,16 @@ def _rows_all():
     with active_user_profile_context(A):
         t = tables.all_tables()[0]
         return table_query.select(t, {})["rows"]
+
+
+def test_a_row_added_beside_one_of_its_name_tells_of_it(brain_db, on):  # noqa: F811
+    _run("table_create", name="المخزن", fields=[{"name": "الصنف", "type": "text"}, {"name": "الكمية", "type": "number"},
+                                                {"name": "التاريخ", "type": "date"}])
+
+    def row(name, amount, day):
+        return [[{"field": "الصنف", "value": name}, {"field": "الكمية", "value": amount},
+                 {"field": "التاريخ", "value": day}]]
+
+    assert "same_name" not in _run("table_rows_add", table="المخزن", rows=row("موز", "20", "yesterday"))
+    more = _run("table_rows_add", table="المخزن", rows=row("موز", "10", "today"))
+    assert more["ok"] and [r["values"]["الكمية"] for r in more["same_name"]] == [20]

@@ -204,3 +204,14 @@ def test_the_account_delete_and_reset_take_his_tables(c, brain_db, wipe):  # noq
     assert brain_db[tables.ROWS].count_documents({}) == 0
     with active_user_profile_context(A):
         assert tables.all_tables() == []
+
+
+def test_a_row_of_a_name_already_there_is_his_new_row(c):
+    _made(c)
+    assert _row(c, "برازيلي", 50, "1" * 32).status_code == 201
+    second = _row(c, "برازيلي", 70, "2" * 32)
+    assert second.status_code == 201 and second.get_json()["row"]["values"]["f2"] == 70
+    # Sent again after a lost answer, it is the one it made.
+    assert _row(c, "برازيلي", 70, "2" * 32).status_code == 200
+    rows = c.get(f"/api/tables/{TID}/rows", headers=_h()).get_json()
+    assert sorted(r["values"]["f2"] for r in rows["rows"]) == [50, 70]

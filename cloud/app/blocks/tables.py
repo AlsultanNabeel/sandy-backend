@@ -456,7 +456,7 @@ def create(name: Any, fields: Any, key_field: Any = None, *, rows: Any = None,
         _base.write("created", TABLES, doc["_id"], coll, created=doc, text=doc["name"],
                     apply=lambda s: coll.insert_one(doc, session=s))
         if first:
-            add_rows(_public(doc), first)
+            add_rows(_public(doc), first, anyway=True)
 
     try:
         _base.together(coll, both)
@@ -695,8 +695,8 @@ def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = 
              anyway: bool = False) -> Dict[str, Any]:
     """Add rows ([{field, value}] each), all or none: {added: [row], existing: [row]}. A row
     named as one already there (its key field), and the same one by `same_one`, is not added
-    twice unless ``anyway`` (he said it is another); an id the app sent again gives back the
-    row it made."""
+    twice unless ``anyway`` (he said it is another), nor is a row equal in everything to one of
+    the same call: both are told in `existing`. An id sent again gives back the row it made."""
     rows = _coll(ROWS)
     if rows is None:
         raise TableError("busy")
@@ -706,19 +706,15 @@ def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = 
     new: List[Dict[str, Any]] = []
     for n, values in enumerate(cleaned):
         given = str(ids[n]) if n < len(ids) and ids[n] else ""
-        again = row(table, given) if given else None
         text = _text_of(values, table["key_field"])
         key = match_key(text)
-        if again is not None:
-            out["existing"].append(again)
+        there = row(table, given) if given else None
+        if there is None and key and not anyway:
+            there = (next((r for r in by_text(table, text) if same_one(table, values, r)), None)
+                     or next((_row_out(d) for d in new if d["values"] == values), None))
+        if there is not None:
+            out["existing"].append(there)
             continue
-        if key and not anyway:
-            there = next((r for r in by_text(table, text) if same_one(table, values, r)), None)
-            if there is not None:
-                out["existing"].append(there)
-                continue
-            if any(d["text_key"] == key and same_one(table, values, d) for d in new):
-                continue
         now = _now()
         new.append({"_id": given or _base.new_id(), "table": table["id"], "values": values,
                     "text": text, "text_key": key, "created_at": now, "updated_at": now})

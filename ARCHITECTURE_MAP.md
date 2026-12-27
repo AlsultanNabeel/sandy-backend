@@ -505,7 +505,8 @@ their fields, `context.tables_block`, so a question about one reads it with `tab
 always, no question; a row named as one already there comes back `existing` only when it is that one,
 `tables.same_one`: rows with a day are things that happened, the same only on the same day (a row's own,
 else the day it was written) with every number within `SAME_AMOUNT` 10%; rows with no day are their name.
-Then she asks «is it the same one?» and `anyway` adds it when he says it is another; owner's rule, 9 Dec
+Rows of one call are dropped for no name they share, only an exact repeat, told in `existing`; the first rows of
+a new table and a row he types in the app are always added. Then she asks «is it the same one?» and `anyway` adds it when he says it is another; owner's rule, 9 Dec
 2026, after «صرفت ٢٥ جنيه» changed yesterday's 75 pharmacy row; `TABLES_RULE` says the same),
 `table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`, a blank one set to 0 first in the same write: the model never adds),
 `table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's; an

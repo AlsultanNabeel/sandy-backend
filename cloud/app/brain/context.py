@@ -84,7 +84,7 @@ TABLES_RULE = """
   قائمة → table_create (مع حقل حد أدنى إذا بدها تنبّه) و task_create بنفس الرد هلّق،
   والفحص table_query على الجدول الجديد باسمه. No table and no list by that name: call both now in
   this reply, never ask which stock or what to track.
-- «زيدي عشرة كيلو برازيلي» → table_rows_update مع add (+10)؛ «صار عندي ٢٢» → set. «شو قرب يخلص؟» →
+- «زيدي عشرة كيلو برازيلي»، «اجانا كمان ١٠ كيلو موز» والموز بالجدول → table_rows_update مع add (+10)؛ «صار عندي ٢٢» → set. «شو قرب يخلص؟» →
   table_query مع where {field: الكمية, op: lte, than_field: الحد الأدنى}. المجموع والمعدّل والعدد
   من table_query مع aggregate، never add them up yourself.
 - سؤال جوابه بجدول من جداوله تحت (موعد تسليم، زبون، صنف، كمية…) → table_query على هالجدول، مش recall

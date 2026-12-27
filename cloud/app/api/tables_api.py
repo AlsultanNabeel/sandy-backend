@@ -174,7 +174,7 @@ def register_tables_api(app):
     def api_table_row_add(claims, table_id):
         t = _table(table_id)
         body = _body()
-        done = tables.add_rows(t, [body.get("values") or {}], ids=[_client_id(body)])
+        done = tables.add_rows(t, [body.get("values") or {}], ids=[_client_id(body)], anyway=True)
         made = (done["added"] or done["existing"])[0]
         return jsonify({"row": _json(made)}), 201 if done["added"] else 200
 

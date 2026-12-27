@@ -77,8 +77,9 @@ SCHEMAS: List[Dict[str, Any]] = [
      "description": ("ضيفي صفوف لجدول (لحد ٥٠). صف جديد دايماً بلا سؤال، حتى لو في صف بنفس الاسم؛ "
                      "الأداة بتقول existing بس لصف هو نفسه (بجدول فيه تاريخ: نفس اليوم وتقريباً نفس "
                      "المبلغ)، وساعتها اسأليه «نفسه؟» "
-                     "ولما يقول لأ ناديها كمان مرة مع anyway. ما تعدّلي صف قديم مكان صف جديد (add a new row "
-                     "without asking; only a row the tool calls existing, in a dated table one of the same day and "
+                     "ولما يقول لأ ناديها كمان مرة مع anyway. ما تعدّلي صف قديم مكان صف جديد، إلا كمية زادت أو نقصت من إشي موجود "
+                     "عنده («اجانا كمان ١٠ كيلو موز»): table_rows_update مع add (add a new row "
+                     "without asking; more of a thing he keeps is table_rows_update add; only a row the tool calls existing, in a dated table one of the same day and "
                      "about the same amount, is asked about; never edit an old row instead of adding)."),
      "parameters": {"type": "object", "properties": {
          "table": _TABLE, "rows": {"type": "array", "items": _PAIRS},
@@ -260,6 +261,12 @@ def _add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         said.append(lang.say("table_rows_exist", names=_names(done["existing"]), table=t["name"]))
     out = {"ok": bool(done["added"]), "table": t["id"], "changed": len(done["added"]),
            "added": [r["id"] for r in done["added"]], "reply": "\n".join(said)}
+    mine = {r["id"] for r in done["added"]}
+    before = [r for text in {r["text"] for r in done["added"]} for r in tables.by_text(t, text) if r["id"] not in mine]
+    if before:
+        out["same_name"] = [{"id": r["id"], "values": table_query.named(t, r["values"])} for r in before[:5]]
+        out["note"] = ("rows of the same name were there before. If he said more of a thing he keeps came or went, "
+                       "say in your reply that a row of it is there and offer to add to it instead")
     if done["existing"]:
         out["existing"] = [{"id": r["id"], "text": r["text"]} for r in done["existing"]]
         if not done["added"]:
