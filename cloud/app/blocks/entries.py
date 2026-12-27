@@ -161,6 +161,15 @@ def not_in(currency: str) -> List[Dict[str, Any]]:
     return [_base.out(d) for d in rows.sort("at", -1)]
 
 
+def name_currency(currency: str) -> None:
+    """Every expense whose amount names no currency is in ``currency``: said on the row, so it is still
+    known once he counts in another."""
+    coll = _base.coll(_base.ENTRIES)
+    if coll is not None:
+        coll.update_many({"kind": "expense", "data.amount": {"$type": "number"}, "data.currency": {"$in": [None, ""]}},
+                         {"$set": {"data.currency": currency}})
+
+
 def revalue(entry_id: str, old: Mapping[str, Any], new: Mapping[str, Any], fields: Iterable[str]) -> bool:
     """``fields`` of an expense's data from ``old`` to ``new``, only while they are still ``old``'s:
     what he changed meanwhile stands. Its other fields are not touched, and undo does not list it."""

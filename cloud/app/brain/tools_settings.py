@@ -74,8 +74,7 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if dialect is not None and dialect not in DIALECT_PRESETS:
         names = lang.say("sep").join(p["label"] for p in DIALECT_PRESETS.values())
         return refused("bad_dialect", reply=lang.say("settings_bad_dialect", names=names))
-    if budget is not None and (isinstance(budget, bool) or not isinstance(budget, (int, float))
-                               or budget < 0):
+    if budget is not None and not money.sound(budget) and money.number(budget) != 0:
         return refused("bad_amount", reply=lang.say("settings_bad_budget"))
     if currency is not None:
         currency = str(currency).strip().upper()

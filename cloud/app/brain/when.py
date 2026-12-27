@@ -425,6 +425,9 @@ def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
         return behind
     if _AFTER_TOMORROW.search(spaced):
         return today + timedelta(days=2)
+    ago = _ago(spaced, today)
+    if ago is not None:
+        return ago
     said = calendar_date.find(spaced)
     if said is not None:
         return calendar_date.nearest(said, today)
@@ -433,6 +436,57 @@ def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
         return clock.astimezone(USER_TZ).date()
     iso = parse_date_from_text(normalize_user_message(raw))
     return datetime.fromisoformat(iso).date() if iso else None
+
+
+# «قبل 3 ايام», «من يومين», "3 days ago"; «قبل يومين من العيد» counts from another day.
+_SAID_COUNT = {"تلات": 3, "ثلاث": 3, "تلت": 3, "اربع": 4, "خمس": 5, "ست": 6, "سبع": 7, "تمان": 8, "تمن": 8,
+               "تسع": 9, "عشر": 10, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+_COUNTED = re.compile(rf"(\d{{1,3}}|{'|'.join(_SAID_COUNT)})ة?\s+").pattern
+_AGO = re.compile(rf"(?<!\w)(?:قبل|من)\s+(?:{_COUNTED})?([اأ]?يام|يوم|يومين|[اأ]سبوع|[اأ]سبوعين|[اأ]سابيع)(?!\w)(?!\s+من(?!\w))"
+                  rf"|\b{_COUNTED}(days?|weeks?)\s+ago\b")
+
+
+def _ago(t: str, today: date) -> Optional[date]:
+    m = _AGO.search(t)
+    if not m:
+        return None
+    count, unit = m[1] or m[3], m[2] or m[4]
+    n = 2 if unit.endswith("ين") else 1 if not count else int(count) if count.isdigit() else _SAID_COUNT[count]
+    return today - timedelta(days=n * (7 if "سب" in unit or "ساب" in unit or unit.startswith("week") else 1))
+
+
+def past_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
+    """The day something that happened was on, today or before: «مبارح», «الخميس», «قبل 3 ايام», «يوم
+    23», «20/12», ISO. None when it is unread, or a day to come."""
+    now = (now or datetime.now(USER_TZ)).astimezone(USER_TZ)
+    today, t = now.date(), _spaced(text)
+    if _is_iso(t.strip()):
+        day = parse_day(text, now)
+        return day if day and day <= today else None
+    behind = _behind(t, now) or _ago(t, today)
+    if behind is not None:
+        return behind
+    said, of_month = calendar_date.find(t), _MONTH_DAY.search(t)
+    if said is None and of_month:
+        said = calendar_date.Said("", int(of_month[1] or of_month[2]))
+    if said is not None:
+        return calendar_date.past(said, today)
+    weekday = find_day_in_text(t)
+    if weekday is not None and not _COMING.search(t):
+        return today - timedelta(days=(today.weekday() - weekday) % 7)
+    return today if set(t.split()) & _TODAY else None
+
+
+def day_told(text: str, now: Optional[datetime] = None) -> Optional[date]:
+    """The one past day a whole line of his is about («مبارح دفعت خمسين»); None when it names none,
+    or another day beside it."""
+    now = (now or datetime.now(USER_TZ)).astimezone(USER_TZ)
+    t = re.sub(r"(?<!\w)و(?=اليوم|[اأ]?مبارح|[اأ]مس|[اأ]ول\s|بكر|قبل\s)", " ", _spaced(text))
+    if _BEFORE_YESTERDAY.search(t) and _YESTERDAY.search(_BEFORE_YESTERDAY.sub(" ", t)):
+        return None
+    if set(re.sub(r"[^\w\s]", " ", t).split()) & (_TODAY | _TOMORROW):
+        return None
+    return _behind(t, now) or _ago(t, now.date())
 
 
 def parse_bound(text: str, *, end: bool = False) -> Optional[datetime]:

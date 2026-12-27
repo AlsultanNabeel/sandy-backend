@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from datetime import date, datetime, time, timedelta
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.blocks import _base, changes, entries, items, schedules
 from app.blocks.kinds import LIST, LOG, KindError, get_kind
@@ -52,10 +52,20 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if kind == "mood":
         return _mood(args, ctx)
     data, first = _known_data(LOG, kind, args.get("data")), ""
+    day, wrong = _day_said(args)
+    if wrong:
+        return wrong
+    if day is None and kind in ("expense", "health"):
+        # He named it, and the call left it out: the row's own words, else his line when it is of one day.
+        day = W.day_told(text) or W.day_told(ctx.message or ctx.heard)
+    at = _moment(day) if day else None
     if kind == "expense":
         # Only the code links a purchase to its items, and works out its value.
         data = {k: v for k, v in data.items() if k in ("amount", "currency", "category", "note")}
-        priced, first = currency.priced(data, ctx)
+        wrong = currency.unclear(data, ctx)
+        if wrong:
+            return wrong
+        priced, first = currency.priced(data, ctx, day)
         if priced is None:
             return currency.ask(ctx.user_id)
         data = priced
@@ -63,17 +73,40 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if bought:
             data["item_ids"] = bought
     try:
-        eid = entries.add(kind, text, data or None, source=ctx.source)
+        eid = entries.add(kind, text, data or None, at=at, source=ctx.source)
     except KindError as exc:
         return refused(str(exc))
     if not eid:
         return refused("not saved")
-    out = {"ok": True, "id": eid, "reply": lang.say("logged", text=text)}
+    said, on = {}, ""
+    if day and day != money.day_of():
+        said, on = {"day": W.said_day(day)}, "_on"
+    out = {"ok": True, "id": eid, "at": W.iso(at or W.now_utc()), "reply": lang.say(f"logged{on}", text=text, **said)}
     categorize_later(eid, kind, text, args.get("data"))
     if kind == "expense":
-        currency.tell(out, data, first, lang.say("money_logged", text=text, money="{money}"))
+        currency.tell(out, data, first, lang.say(f"money_logged{on}", text=text, money="{money}", **said))
+        currency.guessed(out, (args.get("data") or {}).get("currency"), data)
         budget.after_expense(ctx, out)
     return out
+
+
+def _day_said(args: Dict[str, Any]) -> Tuple[Optional[date], Optional[Dict[str, Any]]]:
+    """(the day `day` says a log row was on, what to answer when it says none that has come)."""
+    if not args.get("day"):
+        return None, None
+    day = W.past_day(str(args["day"]))
+    return (day, None) if day else (None, refused(
+        "nothing saved: could not read the day, or it is still to come; day is when it happened, in his words "
+        "(«مبارح», «قبل 3 ايام») or YYYY-MM-DD", day=args["day"]))
+
+
+def _moment(day: date, was: Optional[datetime] = None) -> datetime:
+    """When a log row of ``day`` is kept at: at the hour it had, at noon with none, now for today."""
+    now = datetime.now(USER_TZ)
+    hour = W.aware_utc(was).astimezone(USER_TZ).time() if was else time(12)
+    if day == now.date() and was is None:
+        return now
+    return min(datetime.combine(day, hour, tzinfo=USER_TZ), now)
 
 
 # An expense and the list item it paid for are one purchase («اشتريت خبز بخمسة»: a tick and
@@ -194,15 +227,23 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return picked
     rows = picked["rows"]
     amount = args.get("amount")
+    if args.get("text") is not None and not str(args["text"]).strip():
+        return refused("text is empty; to remove the row call log_delete")
+    day, wrong = _day_said(args)
+    if wrong:
+        return wrong
     before, fixed = [entries.get(r["id"]) for r in rows], {}
     for r in rows:
         current = entries.get(r["id"]) or {}
         data = dict(current.get("data") or {})
         extra = _known_data(LOG, str(current.get("kind") or kind or ""), args.get("data"))
-        if _number(amount) is not None:
+        if amount is not None:
             extra["amount"] = amount
         if current.get("kind") == "expense":
-            fixed = currency.corrected(current, extra, ctx)
+            wrong = currency.unclear(extra, ctx)
+            if wrong:
+                return wrong
+            fixed = currency.corrected(current, extra, ctx, day)
             data = {k: v for k, v in data.items() if not fixed or k not in money.FIELDS}
             extra = {**{k: v for k, v in extra.items() if k not in money.FIELDS}, **fixed}
         if extra:
@@ -213,13 +254,17 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if text is not None and (current.get("data") or {}).get("encrypted"):
             text, embed = encrypt_field(str(text)), False
         try:
-            entries.update(r["id"], text=text, data=data, embed=embed)
+            entries.update(r["id"], text=text, data=data, embed=embed,
+                           at=_moment(day, current.get("at")) if day else None)
         except KindError as exc:
             return refused(str(exc))
     if _same([b for b in before if b], entries.get):
         return refused("nothing changed", reply=lang.say("nothing_changed"))
     takeback.corrected(ctx, rows)
-    out = {"ok": True, "changed": len(rows), "reply": lang.say("edited", names=_names(rows))}
+    said = lang.say("edited", names=_names(rows))
+    if day:
+        said = lang.say("edited_to", names=_names(rows), time=W.said_day(day))
+    out = {"ok": True, "changed": len(rows), "reply": said}
     if len(rows) == 1:
         currency.tell(out, fixed, "", out["reply"] + ": {money}")
     return out

@@ -87,6 +87,7 @@ LOG_DATA = {"type": "object", "description": "حقول إضافية حسب ال�
     "category": {**_S, "description": "تصنيف المصروف: food transport shopping bills fun health other"},
     "mood": {**_S, "description": "للمزاج: stressed frustrated sad angry happy excited"},
     "book": _S, "pages": _I}}
+DAY = {**_S, "description": "أي يوم صار، بس لو مش اليوم: كلامه («مبارح»، «الخميس»، «قبل 3 ايام») أو YYYY-MM-DD"}
 LIST_DATA = {"type": "object", "description": "حقول إضافية حسب القائمة (اختياري)", "properties": {
     "days": {"type": "array", "items": _I, "description": "أيام العادة: 1 الأحد … 7 السبت"},
     "time": {**_S, "description": "وقت العادة HH:MM"},
@@ -106,7 +107,7 @@ def _schemas() -> List[Dict[str, Any]]:
                 "list»)؛ بيستنى تأكيده")}}
     return [
         {"name": "remember", "description": "سجّلي إشي صار أو معلومة عن المستخدم بالسجلّ.",
-         "parameters": _obj({"kind": _enum(LOG, "النوع"), "text": _S, "data": LOG_DATA},
+         "parameters": _obj({"kind": _enum(LOG, "النوع"), "text": _S, "day": DAY, "data": LOG_DATA},
                             ["kind", "text"])},
         {"name": "recall", "description": "دوّري بالسجلّ والقوائم والتذكيرات ورجّعي صفوف مختصرة.",
          "parameters": _obj({"query": _S,
@@ -145,7 +146,9 @@ def _schemas() -> List[Dict[str, Any]]:
                          "واحد من النوع. التصحيح («لا قصدي ستين مش خمسين»، «no, I meant 60 not 50») "
                          "log_update وحدة بس، وما تحذفي السطر اللي صحّحتيه."),
          "parameters": _obj({**target, "kind": {**_S, "description": "نوع السجلّ (اختياري)"},
-                             "text": _S, "amount": {"type": "number"}, "data": LOG_DATA}, [])},
+                             "text": _S, "amount": {"type": "number"},
+                             "day": {**DAY, "description": "انقليه ليوم تاني («كان قبل 3 ايام»): كلامه أو YYYY-MM-DD"},
+                             "data": LOG_DATA}, [])},
         {"name": "log_delete",
          "description": "احذفي إشي من السجلّ («احذفي آخر مصروف»، «انسي إني…»)؛ بلا id ولا نص: آخر واحد من النوع.",
          "parameters": _obj({**gone, "kind": {**_S, "description": "نوع السجلّ"}}, [])},
