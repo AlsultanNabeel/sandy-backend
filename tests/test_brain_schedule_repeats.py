@@ -11,7 +11,6 @@ from app.blocks import schedules
 from app.brain import lang, tools
 from app.brain import when as W
 from app.brain.ctx import TurnCtx
-from app.utils import ltm_crypto
 from app.utils.time import USER_TZ
 from app.utils.user_profiles import active_user_profile_context
 
