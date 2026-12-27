@@ -62,7 +62,8 @@ def world(brain_db, monkeypatch):  # noqa: F811
     push_tokens_store.init_push_tokens_store(brain_db)
     monkeypatch.setattr(email_auth_api, "generate_password_hash", lambda p: "h:" + p)
     monkeypatch.setattr(email_auth_api, "check_password_hash", lambda h, p: h == "h:" + p)
-    monkeypatch.setattr(email_auth_api, "submit_background", lambda fn, *a, _label="": fn(*a))
+    for pool in ("submit_soon", "submit_background"):
+        monkeypatch.setattr(email_auth_api, pool, lambda fn, *a, _label="": fn(*a))
     monkeypatch.setattr(mail, "ready", lambda: True)
     monkeypatch.setattr(mail, "answers", lambda: True)
     monkeypatch.setattr(mail, "_post", lambda to, subject, body, html="": w.sent.append((to, subject, body)))

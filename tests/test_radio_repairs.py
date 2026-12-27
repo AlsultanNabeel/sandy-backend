@@ -93,13 +93,13 @@ def test_a_row_that_cannot_be_read_at_the_start_is_tried_again_not_nothing(radio
 def test_a_radio_its_robot_dropped_is_stopped_on_the_row_too(on):  # noqa: F811
     _robot(on)
     _run("radio_play", mood="news", where="robot")
-    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs(None)
     assert _now_of(on)["state"] == R.PLAYING                     # just asked for
     _hours_ago(on, **{"now.relay_at": datetime.now(timezone.utc)})
-    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs(None)
     assert _now_of(on)["state"] == R.PLAYING                     # its stream runs
     _hours_ago(on, **{"now.relay_at": datetime.now(timezone.utc) - timedelta(seconds=R.GONE_S + 5)})
-    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs(None)
     assert _now_of(on)["state"] == R.STOPPED
 
 

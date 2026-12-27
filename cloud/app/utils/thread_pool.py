@@ -1,7 +1,8 @@
 """Thread pools; every job carries the caller's context (tenant).
 
-Two pools, never one for both (CONVENTIONS C3b): the shared background pool for
-fire-and-forget work, and the fan-out pool for the reads a request waits on.
+Never one pool for both (CONVENTIONS C3b): the shared background pool for fire-and-forget work,
+a small one for what someone waits for (`submit_soon`), and the fan-out pool for the reads a
+request waits on.
 """
 
 import contextvars
@@ -19,9 +20,12 @@ logger = logging.getLogger(__name__)
 
 _WORKER_PREFIX = "SandyWorker"
 sandy_executor = ThreadPoolExecutor(max_workers=10, thread_name_prefix=_WORKER_PREFIX)
+# What someone is waiting for right now (a sign-in code, her voice on the robot): few and quick,
+# so a burst on the shared pool (an album of photos to describe) never stands before it.
+_soon = ThreadPoolExecutor(max_workers=10, thread_name_prefix="SandySoon")
 
-# The request path's own: a turn's independent reads at once. As many as gunicorn's threads
-# (Procfile), so turns do not wait on each other for long.
+# The request path's own: a turn's independent reads at once, two or three for each answer that
+# may run (`api/answer_places.SERVER_MAX`), so turns do not wait on each other for long.
 _fanout = ThreadPoolExecutor(max_workers=32, thread_name_prefix="SandyFanout")
 # For one of those jobs that has its own independent reads (the call's day brief): a pool of
 # its own, so a job never waits on the pool it runs on. Its jobs never fan out again.
@@ -35,7 +39,16 @@ def submit_background(fn, *args, _label: str | None = None, **kwargs):
     see the tenant (a bare worker would silently read and write nothing). What the
     request kept of its reads is not carried: the job may run long after it.
     """
-    label = _label or getattr(fn, "__name__", "task")
+    return sandy_executor.submit(contextvars.copy_context().run, _logged(fn, args, kwargs, _label))
+
+
+def submit_soon(fn, *args, _label: str | None = None, **kwargs):
+    """`submit_background` for the little that someone is waiting for (`_soon`)."""
+    return _soon.submit(contextvars.copy_context().run, _logged(fn, args, kwargs, _label))
+
+
+def _logged(fn, args, kwargs, label: str | None) -> Callable[[], Any]:
+    label = label or getattr(fn, "__name__", "task")
 
     def _runner():
         request_cache.detach()
@@ -43,8 +56,7 @@ def submit_background(fn, *args, _label: str | None = None, **kwargs):
             return fn(*args, **kwargs)
         except Exception:
             logger.exception("[background] %s failed", label)
-
-    return sandy_executor.submit(contextvars.copy_context().run, _runner)
+    return _runner
 
 
 # Work asked for later (a burst of writes to settle first): one waiting thread holds it all, so no

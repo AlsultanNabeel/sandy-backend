@@ -80,6 +80,8 @@ async def _shut(row: Dict[str, Any]) -> None:
 
 # A fill that has not beaten for this long has no holder any more (its worker died).
 STALE_S = 120
+# One closed longer ago than this is not told any more: he has moved on.
+UNTOLD = timedelta(hours=1)
 
 
 def _cut(db, job_id: str, statuses: tuple, reason: str) -> bool:
@@ -100,7 +102,7 @@ def _cut(db, job_id: str, statuses: tuple, reason: str) -> bool:
 def sweep() -> int:
     """Every session no one holds any more, closed and billed on its account (every minute,
     `schedule_runner`): a fill or a handed page whose holder stopped beating, a fill that ended
-    without closing. How many were closed."""
+    without closing. How many were looked at."""
     from app.features import browser_told
     from app.features import trace_store
     db = get_db()
@@ -109,9 +111,11 @@ def sweep() -> int:
     now = _now()
     stale = now - timedelta(seconds=STALE_S)
     try:
-        rows = list(db[COLLECTION].find({"closed_at": None, "$or": [
-            {"status": {"$in": [*_HOLDING, HANDED]}, "beat_at": {"$lt": stale}},
-            {"status": {"$in": [DONE, FAILED, STOPPED]}, "updated_at": {"$lt": stale}}]}).limit(100))
+        rows = list(db[COLLECTION].find({"$or": [
+            {"status": {"$in": [*_HOLDING, HANDED]}, "closed_at": None, "beat_at": {"$lt": stale}},
+            # Closed just now, its end never written: he still has to be told.
+            {"status": {"$in": list(_HOLDING)}, "closed_at": {"$gte": now - UNTOLD, "$lt": stale}, "beat_at": {"$lt": stale}},
+            {"status": {"$in": [DONE, FAILED, STOPPED]}, "closed_at": None, "updated_at": {"$lt": stale}}]}).limit(100))
     except PyMongoError:
         logger.warning("[browser] the sweep could not read", exc_info=True)
         return 0

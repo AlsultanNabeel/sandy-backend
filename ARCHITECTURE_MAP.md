@@ -83,7 +83,7 @@ staging `apns.is_configured()` is false whatever is set, and every Sentry event 
 `Procfile` runs one process:
 
 ```
-web: gunicorn --chdir cloud wsgi:app --workers 1 --threads 32 --timeout 120 --graceful-timeout 25 --log-file -
+web: gunicorn --chdir cloud wsgi:app --workers 1 --threads 48 --timeout 120 --graceful-timeout 25 --log-file -
 ```
 
 On the stop signal (`utils/stopping.py`) the worker waits for the chat turns still writing what comes
@@ -91,9 +91,14 @@ after their reply (`in_a_turn`; the hook is `gunicorn.conf.py`, 21 s from the si
 her finish for 6 s at most, tells its device `restart` (the app: `live_error` with `why`), and keeps
 its session for the call back.
 
-One worker × thirty-two threads = thirty-two concurrent requests (two workers × sixteen until
+One worker × forty-eight threads = forty-eight concurrent requests (two workers × sixteen until
 15 Dec 2026: each loaded the same models and the two ran the 512 MB dyno at 600 MB and over, R14).
-Of the thirty-two, sockets may hold twenty: eight robots' links (`control_ws.LINKS_MAX`) and two more for robots nobody paired (`LIMITED_MAX`, ten minutes each), six calls (one of them for unpaired robots, `_unpaired_call`; an enrolment takes a call's place, five minutes, one an account), four radio sockets (a robot's new one ends the one before). The browser's own machines take two each, six at most, when they are on (§2.4g). These are the whole server's, not an account's: past about eight robots at once the sockets need a server of their own. A socket that does not answer a ping in 25 s is closed (`_PING_S`).
+Of the forty-eight, sockets may hold twenty: eight robots' links (`control_ws.LINKS_MAX`) and two more for robots nobody paired (`LIMITED_MAX`, ten minutes each), six calls (one of them for unpaired robots, `_unpaired_call`; an enrolment takes a call's place, five minutes, one an account), four radio sockets (a robot's new one ends the one before). The browser's own machines take two each, six at most, when they are on (§2.4g). These are the whole server's, not an account's: past about eight robots at once the sockets need a server of their own. A socket that does not answer a ping in 25 s is closed (`_PING_S`).
+Answers that take long hold at most fourteen (`api/answer_places.py`): a chat reply, streamed or whole, a
+resend waiting for its first send's reply, a picture, a summary; six of them one account's. A stream keeps
+its place until both its turn and its line are over, and a line sent again takes over from the one that
+dropped. Past a limit he is told in a sentence (429, `busy`, `Retry-After`), before anything is paid
+for, and the app keeps his line with «try again». So eight threads at least are always left for the rest.
 Each call holds a thread for its whole length. **There is no worker
 dyno and no job queue.** Long work (a chat turn with tools, image generation) runs
 inside the request under a 120-second cap. If you add anything slower than that,
@@ -2251,6 +2256,11 @@ A recurring row that fails stays armed for its next time with `last_error`.
 
 His tasks run in a job of their own (`schedule_runner.run_due_tasks`, `TASK_ONLY`), one tick at a
 time: a task may take minutes, and the reminders, focus rings and scenes do not wait for it.
+Within a tick the accounts go side by side (`services/crew.py`: six workers for the reminders, four for
+the minute, two for the tasks, two for the focus phases), and it goes on after a few seconds while a slow account finishes, so
+one whose push, robot or task is slow keeps no other's waiting. An account has one round of a crew at
+a time. A row's claim counts from the moment it is taken. What no one waits for (held mail, the night's
+scan, the sweeps, her idle moves) is a job of its own (`run_upkeep`).
 
 The daily nudge push itself still runs on its own scheduler
 (`services/nudge_scheduler.py`: every quarter hour, to each user whose own clock is in the
@@ -3118,7 +3128,7 @@ one object a frame, at most 64 KB in; the board reassembles up to 32 KB.
 the same `auth_ok` (with `device_key` inside the enrolment window) or `error`, and `limited:
 true` for a board nobody paired. An account's token is refused here. The link is bound to the
 id the hello proved, never to anything a later frame says. `LINKS_MAX` (8) links, each holding
-one of the worker's 32 threads; past that `error server_busy`.
+one of the worker's 48 threads; past that `error server_busy`.
 
 | Frame | From | Meaning |
 |---|---|---|
@@ -4548,6 +4558,8 @@ From `CONVENTIONS.md` and the owner's standing instructions:
 - All fire-and-forget work goes through `utils/thread_pool.submit_background`. Work asked for later
   (a burst of writes to settle first) goes through `submit_later`, one waiting thread for all of
   it: no worker of the pool (ten) ever sleeps on a wait (`tests/test_background_never_sleeps.py`).
+  What someone is waiting for (a sign-in code, her voice on the robot) goes through `submit_soon`, a
+  small pool no burst of the shared one stands before.
   Raw `threading.Thread` is not allowed for it (exempt: long-lived singletons such as the
   speaker-model warm-up, and work the request waits on).
 - Docs and commit messages in English. Conversation with the owner in Arabic.

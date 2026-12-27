@@ -248,8 +248,9 @@ def _run(job_id: str, user_id: str) -> None:
 def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
     from app.features import browser_told
     from app.brain import browser_gate
+    from app.errors import SandyError
     from app.features import trace_store
-    from app.integrations.steel_client import SteelError
+    from openai import OpenAIError
     with trace_store.background(user_id, "browser_fill", keep=True):
         try:
             # Its session is closed in there, before the gate comes off it.
@@ -258,7 +259,7 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
             outcome = {"status": FAILED, "reason": "gate", "error": _fault(exc)}
         # A browser call past `browser_cdp.CALL_S` (asyncio.TimeoutError, an OSError) is a fault,
         # never the fill's own time, which `_drive` tells itself.
-        except (SteelError, OSError, RuntimeError, ValueError, KeyError) as exc:
+        except (*browser_gate._WIRE_ERRORS, AttributeError, LookupError, PyMongoError, OpenAIError, SandyError) as exc:
             logger.warning("[browser] a fill failed: %s", type(exc).__name__)
             outcome = {"status": FAILED, "reason": "broke", "error": _fault(exc)}
         _save(job_id, **_ending(job_id, outcome))

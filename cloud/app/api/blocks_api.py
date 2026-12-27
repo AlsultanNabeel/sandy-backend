@@ -28,6 +28,7 @@ from typing import Any, Dict, Mapping, Optional
 from flask import jsonify, request
 from pymongo.errors import DuplicateKeyError
 
+from app.api import answer_places
 from app.api._common import iso
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.api.auth_handlers import require_auth, require_tenant
@@ -657,6 +658,7 @@ def register_blocks_api(app):
     # ── summary ──────────────────────────────────────────────────────────────
     @app.route("/api/summary", methods=["POST"])
     @require_tenant
+    @answer_places.made
     @_answers_invalid
     def api_summary(claims):
         body = _body()

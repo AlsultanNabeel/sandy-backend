@@ -214,11 +214,17 @@ def generate_tags(image_bytes: bytes, user_id: str) -> Tuple[str, List[str]]:
         return "", []
 
 
+# The short side a photo is named at.
+TAG_SIDE = 768
+
+
 def tag_in_background(photo_id: Any, image_bytes: bytes) -> None:
     """Caption + tag the photo off the request path (the chosen album is already a tag)."""
     from app.utils.user_profiles import current_user_id
 
     uid = current_user_id()
+    # Made before it waits its turn: an album sent at once would hold every photo whole.
+    image_bytes = smaller(image_bytes, TAG_SIDE)
 
     def _bg():
         try:

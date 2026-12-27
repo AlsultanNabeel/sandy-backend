@@ -34,7 +34,7 @@ def home(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setattr(R, "open_on_robot", lambda node_id: opened.append(node_id) or True)
     brain_db.opened = opened
     # Asked in the background (`_ask_to_open`): here, at once.
-    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+    monkeypatch.setattr("app.utils.thread_pool.submit_soon",
                         lambda fn, *a, _label=None, **k: fn(*a, **k))
     yield brain_db
     V._reset_for_tests()
@@ -84,7 +84,7 @@ def client(monkeypatch, home):
     said = []
     monkeypatch.setattr(V, "say", lambda uid, node, text, number=0: said.append((uid, node, text)) or True)
     # The speech is made in the background; here at once, or a busy pool races the assert.
-    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+    monkeypatch.setattr("app.utils.thread_pool.submit_soon",
                         lambda fn, *a, _label=None, **k: fn(*a, **k))
     monkeypatch.setattr("app.api.metering.voice_seconds_left", lambda uid: 60.0)
     home.said = said

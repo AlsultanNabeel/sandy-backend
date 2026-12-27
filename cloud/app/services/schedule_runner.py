@@ -49,6 +49,7 @@ from app.blocks import _base, schedules
 from app.features import notify_prefs, push_tokens_store
 from app.brain import lang
 from app.services import apns
+from app.services.crew import Crew
 from app.utils import stopping
 from app.utils.time import USER_TZ, as_utc, zone_for
 from app.utils.user_profiles import active_user_profile_context, as_user
@@ -73,6 +74,12 @@ REMINDER_TICK_S = 5
 REMINDER_ONLY = ("reminder",)
 TASK_ONLY = ("task",)
 QUICK = tuple(k for k in RUNNABLE if k not in TASK_ONLY)
+FOCUS = ("focus",)          # not rows: the phases that are over (`_move_focus`)
+UPKEEP = ("upkeep",)        # nor these: the steps of `run_upkeep`, each by its name
+# Who does each tick's work, accounts side by side (`crew`): no account waits on another's slow
+# push, robot or task. The reminders' tick goes on soonest, being the one he hears the clock by.
+CREWS = {REMINDER_ONLY: Crew("reminders", 6, 3), QUICK: Crew("schedules", 4, 20), TASK_ONLY: Crew("tasks", 2, 20),
+         FOCUS: Crew("focus", 2, 20), UPKEEP: Crew("upkeep", 2, 50)}
 # How long a reminder stays on her face. A `text:` line has no expiry on the board, so the
 # server takes it down; only if it is still the last thing put on that screen.
 FACE_HOLD_S = 30
@@ -465,10 +472,12 @@ def _run_due(uid: str, now: Optional[datetime], kinds: Tuple[str, ...]) -> Dict[
     now = now or datetime.now(timezone.utc)
     coll = _base.coll(_base.SCHEDULES)
     counts = {"fired": 0, "failed": 0}
+    began = time.monotonic()
     if coll is None:
         return counts
     for doc in list(coll.find(_due_query(now, kinds)).sort("fire_at", 1).limit(MAX_PER_TICK)):
-        lease = _claim(coll, doc, now)
+        # Held from now, not from the round's start: the rows before it may have taken minutes.
+        lease = _claim(coll, doc, now + timedelta(seconds=round(time.monotonic() - began)))
         if lease is None:
             if int(doc.get("fire_tries") or 0) >= MAX_FIRE_TRIES:
                 counts["failed"] += 1
@@ -499,30 +508,30 @@ def run_due_tasks(mongo_db) -> int:
 
 def run_all_due(mongo_db) -> int:
     """One tick over every tenant with something due but its tasks (`run_due_tasks`); returns how
-    many fired. Then what the channels hold for a task's results goes, for each account it may
-    (`notify.flush`)."""
+    many fired. Then the focus phases that are over: he is waiting for their bell."""
     total = _fire_tenants(mongo_db, None, QUICK)
-    _flush_held(mongo_db)
-    _scan_routines(mongo_db)
-    _finish_listening(mongo_db)
-    _sweep_jobs()
     _move_focus(mongo_db)
-    _idle_life(mongo_db)
-    _night_updates(mongo_db)
     _ticked["schedules"] = time.monotonic()
     return total
 
 
+def run_upkeep(mongo_db) -> None:
+    """The minute's work no one waits for, a job of its own, so a slow mail service or model holds
+    no scene or bell: what the channels hold for a task's results goes, for each account it may
+    (`notify.flush`), the night's scan, what a restart cut off, her idle moves, the night's updates.
+    One that is slow or fails keeps none of the others."""
+    steps = {"mail": _flush_held, "routines": _scan_routines, "listening": _finish_listening,
+             "jobs": _sweep_jobs, "idle": _idle_life, "updates": _night_updates}
+    CREWS[UPKEEP].round(steps, lambda name: steps[name](mongo_db) or 0)
+
+
 def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> int:
-    """Every tenant with a due row of ``kinds``, each in its own scope; how many fired."""
-    total = 0
-    for uid in users_with_due(mongo_db, now, kinds):
-        try:
-            with active_user_profile_context(as_user(uid)):
-                total += run_due(uid, now, kinds)["fired"]
-        except Exception as exc:  # noqa: BLE001 — one tenant never stops the tick
-            logger.warning("[schedules] user %s failed: %s", uid, exc)
-    return total
+    """Every tenant with a due row of ``kinds``, each in its own scope; how many fired in the
+    tick's own time (`crew`)."""
+    def due(uid: str) -> int:
+        with active_user_profile_context(as_user(uid)):
+            return run_due(uid, now, kinds)["fired"]
+    return CREWS[kinds].round(users_with_due(mongo_db, now, kinds), due)
 
 
 def run_due_reminders(mongo_db, now: Optional[datetime] = None) -> int:
@@ -535,12 +544,13 @@ def run_due_reminders(mongo_db, now: Optional[datetime] = None) -> int:
 
 def health() -> Dict[str, Any]:
     """Whether this process still rings his reminders: ``{"ok", "age_s"}``, the seconds since each
-    tick last went through. Empty where another worker holds the job."""
+    tick last went through, or an account's due work has waited for a worker. Empty where another worker holds the job."""
     from app.utils.process_leader import leads
     if not leads("schedulers"):
         return {}
     now = time.monotonic()
-    age = {name: int(now - at) for name, at in _ticked.items()}
+    waits = {crew.name: crew.longest_wait_s() for crew in CREWS.values()}
+    age = {name: int(max(now - at, waits.get(name, 0))) for name, at in _ticked.items()}
     return {"ok": _started and all(age.get(n, STALE_AFTER_S[n] + 1) <= STALE_AFTER_S[n] for n in STALE_AFTER_S),
             "age_s": age}
 
@@ -554,11 +564,7 @@ def _move_focus(mongo_db) -> None:
     except PyMongoError as exc:  # the scan never stops the tick
         logger.warning("[schedules] focus scan failed: %s", exc)
         return
-    for uid in owners:
-        try:
-            focus_store.advance(uid)
-        except PyMongoError as exc:  # one account never stops the tick
-            logger.warning("[schedules] focus for %s failed: %s", uid, exc)
+    CREWS[FOCUS].round(owners, lambda uid: focus_store.advance(uid) or 0)
 
 
 def _idle_life(mongo_db) -> None:
@@ -573,7 +579,7 @@ def _night_updates(mongo_db) -> None:
     ota_night.tick(mongo_db)
 
 
-def _sweep_jobs() -> None:
+def _sweep_jobs(_mongo_db) -> None:
     """Background jobs a restart cut off, ended and told (`features/jobs.sweep`), what waited to
     be said on a call it cut (`inbox.sweep`), and a radio its robot dropped (`radio_store.sweep`)."""
     from app.api.voice_ws import inbox
@@ -630,6 +636,10 @@ def start_schedule_runner(mongo_db) -> bool:
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
         _scheduler.add_job(
+            run_upkeep, "interval", minutes=1, args=[mongo_db], id="upkeep", replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=120,
+        )
+        _scheduler.add_job(
             run_due_tasks, "interval", minutes=1, args=[mongo_db],
             id="tasks", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
@@ -674,4 +684,6 @@ def stop() -> None:
     global _started, _scheduler
     if _scheduler is not None and _scheduler.running:
         _scheduler.shutdown(wait=False)
+    for crew in CREWS.values():
+        crew.stop()
     _started, _scheduler = False, None

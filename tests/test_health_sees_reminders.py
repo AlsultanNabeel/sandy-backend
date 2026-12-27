@@ -36,7 +36,7 @@ def _tick(monkeypatch):
     monkeypatch.setattr(schedule_runner, "_fire_tenants", lambda *a: 0)
     for name in ("_flush_held", "_scan_routines", "_finish_listening", "_move_focus", "_idle_life"):
         monkeypatch.setattr(schedule_runner, name, lambda db: None)
-    monkeypatch.setattr(schedule_runner, "_sweep_jobs", lambda: None)
+    monkeypatch.setattr(schedule_runner, "_sweep_jobs", lambda db: None)
     schedule_runner.run_due_reminders(None)
     schedule_runner.run_due_tasks(None)
     schedule_runner.run_all_due(None)

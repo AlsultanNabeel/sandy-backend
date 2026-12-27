@@ -157,12 +157,12 @@ def test_the_minute_runner_hands_the_channels_what_they_hold(post, monkeypatch):
     post.clock[0] += timedelta(minutes=10)
     _deliver(tid, "second")
     post.clock[0] += timedelta(minutes=51)
-    schedule_runner.run_all_due(post.db)
+    schedule_runner.run_upkeep(post.db)
     assert len(post.sent) == 2 and "second" in post.sent[1].body
     monkeypatch.setenv("SANDY_FLAGS", "{}")
     _deliver(tid, "third")
     post.clock[0] += timedelta(hours=2)
-    schedule_runner.run_all_due(post.db)
+    schedule_runner.run_upkeep(post.db)
     assert len(post.sent) == 2                          # the switch off: nothing goes
 
 
