@@ -13,7 +13,7 @@ from app.brain.persona import build_effective_persona, dialect_line
 from app.brain.context_memory import entry_line, looked_up_ahead, memory_lookup, worth_looking_up
 from app.brain.context_state import state_block
 from app.brain.prompt_lines import key_of, one_line, plain, when_of
-from app.brain.prompt_rules import (BOARDS_RULE, BROWSER_RULE, CHAT_CHANNEL, COMPARE_RULE, JOBS_RULE,
+from app.brain.prompt_rules import (BOARDS_RULE, BROWSER_RULE, CHAT_CHANNEL, COMPARE_RULE, FOR_OTHERS_RULE, JOBS_RULE,
                                     LEARNING_RULE, LISTEN_RULE, LOOKUP_LINE_RULE, PEOPLE_RULE,
                                     RADIO_RULE, RULES, SCENES_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE)
 from app.blocks import entries
@@ -214,8 +214,10 @@ def reply_language(message: str) -> str:
     return ("This message is in English: write your whole reply in English only, "
             "with no Arabic word in it — not even a term of endearment («يا عيوني», "
             "«حبيبي»): say it in English («dear») or leave it out. The tools' words reach "
-            "you in Arabic sometimes; say them in English." if english else
-            "هالرسالة بالعربي: ردّك كله بالعربي بلهجتك، بدون ولا كلمة إنجليزي.")
+            "you in Arabic sometimes; say them in English. Only a text he asks for in another "
+            "language (a translation, a message to someone) is in that one." if english else
+            "هالرسالة بالعربي: ردّك كله بالعربي بلهجتك، بدون ولا كلمة إنجليزي. بس نص طلبه هو بلغة تانية "
+            "(ترجمة، رسالة لحدا) بينكتب بهاللغة.")
 
 
 def build_system(user_id: str, message: str,
@@ -279,6 +281,7 @@ def build_system(user_id: str, message: str,
              RADIO_RULE if user_id and tools_radio.offered(user_id) else "",
              services.result(),
              CHAT_CHANNEL,
+             FOR_OTHERS_RULE,
              LOOKUP_LINE_RULE,
              reply_length.rule(user_id)]
     remembered = len(parts)

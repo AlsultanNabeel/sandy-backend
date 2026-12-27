@@ -173,9 +173,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
         # In the message's language (`language_guard`); the held question is ours, already in it.
         body = _without(question, text)
         with turn_timing.step("lang_guard"):
-            rewritten = language_guard.ensure(body, complete,
-                                              language_guard.names_of(message, ctx.results,
-                                                                      lang.named()))
+            rewritten = body if language_guard.asked_other(message, history) else language_guard.ensure(
+                body, complete, language_guard.names_of(message, ctx.results, lang.named()))
         if rewritten != body:
             # The rewrite is the model's words too: what it says was done is checked again.
             body = _without(question, _stood(honesty.correct(_joined(rewritten, question), ctx.worked,

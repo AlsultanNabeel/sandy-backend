@@ -6,6 +6,10 @@ here: an English turn's reply may hold no Arabic word, an Arabic turn's may not 
 English words; names (quoted, the message's own, the tools' and their phrases'), links and numbers aside. One that breaks it is rewritten once by the model in the
 right language; if that fails, the reply goes out as it was.
 
+A text he asked for in another language («ترجميلي للإنجليزي», «اكتبي إيميل بالإنجليزي») is not a
+slip: such a reply is left as it is, and so is what goes on from it (`asked_other`). Until 27 Dec
+2026 the English sentence he wanted for a client came back to him translated into Arabic.
+
 The streamed reply is read the same way as it grows (`streamed`): a piece in the wrong
 language is never sent, so the screen keeps the last right one until the final reply, the
 rewrite, takes its place. No model call: the same reading, on each piece.
@@ -42,6 +46,28 @@ _REWRITE = {
               "والأرقام والإيموجي زي ما هي؛ ما تزيدي ولا تشيلي إشي. جاوبي بالترجمة لحالها."),
 }
 _HEAD = {lang.EN: "The reply to translate:", lang.AR: "الرد اللي بدّه ترجمة:"}
+
+
+# A language named by his message. It only leaves a reply unread here: what is written, and in which
+# language, stays the model's reading of what he asked (C8).
+_NAMED = {
+    lang.AR: re.compile(r"(?:[إاأ]ن[جكق]?لي?زي|فرنساوي|فرنسي|[أاإ]لماني|تركي|[إاأ]سباني|[إاأ]يطالي|روسي|صيني|عبري|"
+                        r"عبراني)[ةه]?(?![ء-ي])"
+                        r"|\b(?:english|french|german|turkish|spanish|italian|russian|chinese|hebrew)\b", re.I),
+    lang.EN: re.compile(r"\barabic\b|عربي", re.I),
+}
+
+
+def asked_other(message: str, history: Iterable[Dict[str, Any]] = ()) -> bool:
+    """Whether a text in another language than the turn's is what he wants: his message names one,
+    or it goes on («أقصر شوي») from a reply of hers that was in another for that reason."""
+    language = lang.current()
+    if _NAMED[language].search(message or ""):
+        return True
+    turns = [m for m in history or [] if str(m.get("content") or "").strip()]
+    if len(turns) < 2 or (turns[-2].get("role"), turns[-1].get("role")) != ("user", "assistant"):
+        return False
+    return wrong_language(str(turns[-1]["content"]), language, names_of(str(turns[-2]["content"]), []))
 
 
 def names_of(message: str, results: Iterable[Tuple[str, Dict[str, Any]]],
@@ -102,6 +128,8 @@ def streamed(on_chunk: Callable[[str], None], message: str) -> Callable[[str], N
     in the turn's language, read when each arrives (the turn sets it, `lang.using`); his
     message's own words in the other script are names. A wrong one is held back: the reply
     the turn ends with, rewritten in his language, is what shows next."""
+    if asked_other(message):
+        return on_chunk
     names = names_of(message, [])
 
     def gate(text: str) -> None:

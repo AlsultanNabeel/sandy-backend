@@ -244,7 +244,7 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    `language_guard.names_of`, and links, numbers and
    Capitalised names in an Arabic reply) is translated once by the model (handed over as text
    to translate: asked to «rewrite» it, the model answered in Arabic), and the rewrite goes
-   through the honesty check again (3b); if the rewrite fails the reply goes out as it was. The stream is held to it as it grows (`language_guard.streamed`, wrapped around the route's `on_chunk`): a cumulative piece in the wrong language, his message's own other-script words aside, is not sent, so he never sees it; the `done` event carries the rewrite. Outside a reply (pushes, the daily nudge, limits, a route's own message)
+   through the honesty check again (3b); if the rewrite fails the reply goes out as it was. A text he asks for in another language («ترجميلي للإنجليزي») is not a slip: a message that names one, and one that goes on from such a reply, is not read (`language_guard.asked_other`, since 27 Dec 2026). The stream is held to it as it grows (`language_guard.streamed`, wrapped around the route's `on_chunk`): a cumulative piece in the wrong language, his message's own other-script words aside, is not sent, so he never sees it; the `done` event carries the rewrite. Outside a reply (pushes, the daily nudge, limits, a route's own message)
    the user's own language is used: `sandy_users.language`, which the app sends as `X-Lang`
    (`lang.note` in `require_auth`). Every route's message and
    error, a row's own words (a sealed message, a new chat's title) and the call's own lines

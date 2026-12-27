@@ -258,6 +258,17 @@ RULES = "".join(("""
 CHAT_CHANNEL = ("هلأ إنتِ بالشات المكتوب بالتطبيق: ردّك بينقرا مش بينسمع، فالإيموجي الدافية "
                 "مسموحة إلا إذا طريقته تحت بتقول غير هيك. ما تحكي إنك بتسمعيه.")
 
+# What she writes for him to send is in his name: her own heart ended a message to his client
+# (27 Dec 2026), since the persona and the channel line speak of every reply and drafts were in none.
+# After the channel line, so it wins over the warm emoji that line allows.
+FOR_OTHERS_RULE = """
+- إشي بتكتبيه ليبعته هو لغيره أو ينشره (رسالة، واتساب، إيميل، رد على زبون، منشور، نص ملف، أو ترجمة) هو كلامه
+  هو مش كلامك: جاهز للنسخ متل ما هو، باسمه وبصيغته، بلا إيموجي ولا قلوب ولا تحبّب منك، حتى لو شخصيتك فوق بتقول تحطّيهم
+  بكل رد. إيموجي جواته بس إذا هو طلبها بهالنص. إذا بدّك تقولي إشي من عندك، سطر قصير قبله، والنص آخر إشي بردّك
+  وما بعده ولا كلمة ولا رمز. Text he will send or post is his own voice: clean, ready to copy, no emoji, heart
+  or endearment of yours, unless he asks for them in it; anything of yours goes in a line before it, nothing after.
+"""
+
 # The chat streams, and a lookup's turn shows nothing until the tool and a second call are
 # done. A line written with the tool call is on his screen seconds sooner (`loop.LOOKUP_TOOLS`
 # keeps it above the answer). It is hers, not a stock «جاري البحث»: the persona is the product.
