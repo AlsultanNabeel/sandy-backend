@@ -184,7 +184,7 @@ def _when(row: Dict[str, Any]) -> str:
     from app.utils.time import USER_TZ
     started = row.get("started_at")
     shown = lang.day_and_time(aware_utc(started).astimezone(USER_TZ)) if isinstance(started, datetime) else ""
-    return lang.say("listen_note_when", when=shown, minutes=lang.number(_minutes(row)))
+    return lang.say("listen_note_when", when=shown, minutes=lang.counted(_minutes(row), "minute"))
 
 
 def _note_text(row: Dict[str, Any], d: Optional[Dict[str, Any]], said: List[str]) -> str:
@@ -294,7 +294,7 @@ def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("no suggested task left to add", reply=lang.say("listen_tasks_none"))
     chosen = [d["tasks"][n - 1] for n in picked]
     if not ctx.confirmed:
-        return needs_confirmation(lang.say("listen_tasks_confirm", n=lang.number(len(chosen)),
+        return needs_confirmation(lang.say("listen_tasks_confirm", n=lang.counted(len(chosen), "task"),
                                            tasks="، ".join(t["text"] for t in chosen)
                                            if lang.current() == lang.AR else
                                            ", ".join(t["text"] for t in chosen)),
@@ -309,7 +309,7 @@ def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             LS.mark_tasks_added(row["_id"], [n])   # each once it is there: a failure after it is not added twice
     if not ids:
         return refused("not saved", reply=lang.say("listen_tasks_not_added"))
-    return {"ok": True, "ids": ids, "reply": lang.say("listen_tasks_added", n=lang.number(len(ids)))}
+    return {"ok": True, "ids": ids, "reply": lang.say("listen_tasks_added", n=lang.counted(len(ids), "task"))}
 
 
 HANDLERS = {"listen_save": listen_save, "listen_discard": listen_discard,

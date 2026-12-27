@@ -27,7 +27,7 @@ PENDING_TYPE = "brain_confirm"
 def hold(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
     """One pending for every held action of a turn: one question, one yes runs them all.
     Each step is {tool, args, summary}."""
-    return P.create({"type": PENDING_TYPE, "action": "execute", "steps": steps,
+    return P.create({"type": PENDING_TYPE, "action": "execute", "steps": steps, "lang": lang.current(),
                      "summary": _together([s["summary"] for s in steps])})
 
 
@@ -108,7 +108,8 @@ def ask(pending: Dict[str, Any]) -> str:
     if pending.get("asked"):
         # A question in its own words (a suggestion's offer), said as it is.
         return str(pending["asked"])
-    return question(pending["summary"])
+    with lang.using(pending.get("lang") or lang.current()):
+        return question(pending["summary"])         # one language: the one its summary is in
 
 
 def live(pending: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -123,6 +124,20 @@ def asked_once(held: Dict[str, Any]) -> bool:
     (`browser_ask.HOLD_S`), whatever he says meanwhile that is no answer."""
     steps = held.get("steps") or []
     return bool(steps) and all(s.get("tool") == "page_fill" for s in steps)
+
+
+def instead(held: Optional[Dict[str, Any]], asked: Optional[Dict[str, Any]]) -> bool:
+    """Whether ``asked``, what a later message of his now waits for, takes the place of ``held``,
+    asked before it: he was asked about a delete and said to move it instead, and the yes after
+    that is the move's. A fill's question alone keeps its place until its own time is up."""
+    return bool(held and asked) and not asked_once(held)
+
+
+def gone_line(held: Dict[str, Any], asked: Dict[str, Any]) -> str:
+    """What he is told of the question whose place ``asked`` took; nothing for a «which one?», nor
+    for the very same action asked again."""
+    calls = [[(s["tool"], s["args"]) for s in p.get("steps") or []] for p in (held, asked)]
+    return dropped(held["summary"]) if held.get("summary") and calls[0] != calls[1] else ""
 
 
 def asked_again(held: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -143,7 +158,7 @@ _AFFIRM = {
     "alright", "absolutely", "definitely", "correct", "right", "fine", "proceed",
 }
 # Only as the whole reply: «اي واحدة؟» is a question, not a yes.
-_AFFIRM_ALONE = {"اي", "ايه", "y"}
+_AFFIRM_ALONE = {"اي", "ايه", "y", "يلا", "يلا يلا", "طيب يلا"}
 _CANCEL = {"لا", "لاء", "الغاء", "مش", "بطل", "بلاش", "انسي", "انسيها", "انساها",
            "وقف", "وقفي", "no", "cancel", "nope", "dont", "don", "stop", "nah", "n", "wait",
            "nevermind"}
@@ -154,7 +169,7 @@ _FILLER = {"متاكد", "متاكده", "ساندي", "يا", "يلا", "طيب
            "please", "هلا", "هلق", "الان", "حبيبتي", "والله", "sandy", "hey", "just", "it",
            "them", "that", "this", "those", "these", "thanks", "thank", "you", "then",
            # What people hang on a yes and mean nothing more by.
-           "شكرا", "كتير", "يسلمو", "مشكوره", "سمحتي", "فضلك", "من", "رجاء", "انا", "وبس", "كلهم", "كلها", "كلهن",
+           "شكرا", "كتير", "ياه", "ياها", "ياهم", "يسلمو", "مشكوره", "سمحتي", "فضلك", "من", "رجاء", "انا", "وبس", "كلهم", "كلها", "كلهن",
            "بالزبط", "بالضبط", "i", "m", "am", "s", "100", "all", "of", "everything", "certain", "positive",
            "exactly", "perfect", "great", "good"}
 # Whole phrases that are a yes («مش مشكلة احذفي»), read before the words.
@@ -164,9 +179,9 @@ _YES_PHRASES = ("مش مشكله", "ما في مشكله", "مافي مشكله"
 # Whole phrases that are a no («never mind»), read before the words as well.
 _NO_PHRASES = ("never mind", "no thanks", "no thank you", "leave it", "forget it", "keep it",
                "hold on")
-# The held action's own verbs, by the verb its question opens with.
-_VERBS = {"تحذف": ("احذف", "امسح", "شيل"), "تلغي": ("الغ",),
-          "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel",),
+# What else his yes may say for the verb the question opens with, beside that verb itself (`_own`).
+_VERBS = {"تحذف": ("احذف", "امسح", "شيل"), "تلغي": ("الغ", "احذف", "امسح", "شيل", "وقف"),
+          "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel", "delete", "remove", "stop"),
           "remove": ("delete", "remove", "erase", "clear"), "ضيف": ("ضيف", "حط"), "add": ("add",),
           # A form's own (`lang` «fill_summary»).
           "احذف": ("احذف", "امسح", "شيل"), "اضيف": ("ضيف", "حط"), "افصل": ("افصل",), "disconnect": ("disconnect",),
@@ -202,10 +217,24 @@ def _verbs(held: Optional[Dict[str, Any]]) -> Tuple[str, ...]:
     return _VERBS.get(first, ()) + _ANY_VERB
 
 
-def _is_verb(word: str, roots: Tuple[str, ...]) -> bool:
+def _own(held: Optional[Dict[str, Any]]) -> Optional["re.Pattern[str]"]:
+    """The verb a question opens with, as he says it back: «أسجّل فاتورة» takes «سجليها» and
+    «اسجليها», «أنشر» «انشريه», "log it" "log". What it may carry is an ending of the order, never
+    any word that only begins alike («نشرة الأخبار»)."""
+    summary = _norm_answer(str((held or {}).get("summary") or ""))
+    first = summary.split()[0] if summary else ""
+    if len(first) < 3:
+        return None
+    if first.isascii():
+        return re.compile(re.escape(first) + r"\Z")
+    root = re.escape(first[1:] if first[0] in "اتن" and len(first) > 3 else first)
+    return re.compile(rf"[ات]?{root}[يو]?ا?(?:ل(?:ي|ك|ه|ها|هم|نا))?(?:يا)?(?:ه|ها|هم|هن|ني)?\Z")
+
+
+def _is_verb(word: str, roots: Tuple[str, ...], own: Optional["re.Pattern[str]"] = None) -> bool:
     """«احذفيها»، «امسحهم», and «تحذفها» as in «لا تحذفها»."""
     w = word[1:] if word.startswith("و") and len(word) > 3 else word
-    return any(w.startswith(r) or w.startswith("ت" + r[1:]) for r in roots)
+    return any(w.startswith(r) or w.startswith("ت" + r[1:]) for r in roots) or bool(own and own.match(w))
 
 
 def _bare(word: str) -> str:
@@ -244,11 +273,11 @@ def read(text: str, held: Optional[Dict[str, Any]] = None) -> Tuple[str, bool]:
         v = re.sub(rf"(^| ){phrase}(?= |$)", r"\1لا", v)
     for phrase in _YES_PHRASES:
         v = re.sub(rf"(^| ){phrase}(?= |$)", r"\1اه", v)
-    words, roots = v.split(), _verbs(held)
+    words, roots, own = v.split(), _verbs(held), _own(held)
     yes = no = soft = affirmed = verb = False
     end = len(words)
     for i, w in enumerate(words):
-        if _is_verb(w, roots):
+        if _is_verb(w, roots, own):
             negated = i > 0 and words[i - 1] in _NEGATORS
             no, yes, verb = no or negated, yes or not negated, True
         elif w in _AFFIRM:

@@ -45,9 +45,9 @@ def notifications(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if action != "set":
         return refused(f"unknown action {action!r}")
     try:
-        changes = notify_prefs.clean({k: args[k] for k in FIELDS if k in args})
-    except ValueError:
-        return refused("bad_clock", reply=lang.say("time_format"))
+        changes = notify_prefs.clean({k: args[k] for k in FIELDS if k in args}, ctx.user_id)
+    except ValueError as exc:
+        return refused("bad_clock" if str(exc) == "time_format" else str(exc), reply=lang.say(str(exc)))
     if not changes:
         return refused("nothing_to_change", reply=lang.say("notify_nothing"))
     return {"ok": True, "changed": sorted(changes), **notify_prefs.save(ctx.user_id, changes)}

@@ -37,6 +37,7 @@ def test_a_new_account_opens_only_on_an_address_he_lets_in(client, brain_db, mon
     monkeypatch.setattr(config, "SANDY_SIGNUP", signup)
     monkeypatch.setattr(config, "SANDY_OWNER_EMAILS", "boss@example.com")
     monkeypatch.setattr(email_auth_api.email_codes, "ready", lambda: True)
+    monkeypatch.setattr(email_auth_api.email_codes, "can_leave", lambda: True)
     monkeypatch.setattr(email_auth_api.email_codes, "send", lambda *a: True)
     monkeypatch.setattr(email_auth_api.email_codes, "take", lambda *a: True)
 
@@ -168,6 +169,7 @@ def test_confirmation_mails_asked_at_once_stay_within_the_day_and_a_failed_one_i
     brain_db.sandy_users.insert_one({"_id": "userA"})
     sent = []
     monkeypatch.setattr(mail, "ready", lambda: True)
+    monkeypatch.setattr(mail, "answers", lambda: True)
 
     def fails(*a):
         raise OSError("down")

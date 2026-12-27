@@ -9,9 +9,9 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
-from brain_fakes import A, B, ScriptedModel, brain_db, chat_lines, text_reply  # noqa: F401
+from brain_fakes import A, B, ScriptedModel, brain_db, chat_lines, call, text_reply, tools_reply  # noqa: F401
 
-from app.brain import loop, parts
+from app.brain import loop, parts, tools
 from app.features import hub, jobs
 from app.utils.user_profiles import active_user_profile_context
 
@@ -41,19 +41,27 @@ Source: https://example.com/review
 """
 
 
-def _turn(uid, reply, message):
+def _turn(uid, reply, message, searched=False):
+    steps = [tools_reply(call("web_search", query="x"))] if searched else []
     with active_user_profile_context(PROFILES[uid]):
         return loop.run_turn(message, user_id=uid, chat_id=uid,
-                             complete=ScriptedModel(text_reply(reply)))
+                             complete=ScriptedModel(*steps, text_reply(reply)))
+
+
+@pytest.fixture
+def search(monkeypatch):
+    """What her search gave: the pages she may name as sources."""
+    monkeypatch.setitem(tools.HANDLERS, "web_search", lambda args, ctx: {"ok": True, "reply": (
+        "https://openai.com/pricing https://www.anthropic.com/pricing https://example.com/review")})
 
 
 def _compares(state):
     return [p for p in state["parts"] if p["type"] == "compare"]
 
 
-def test_her_arabic_table_is_the_compare_card(brain_db, monkeypatch):  # noqa: F811
+def test_her_arabic_table_is_the_compare_card(brain_db, monkeypatch, search):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", json.dumps({parts.SWITCH: ["userA"]}))
-    state = _turn("userA", AR_REPLY, "قارنيلي بين ChatGPT و Claude")
+    state = _turn("userA", AR_REPLY, "قارنيلي بين ChatGPT و Claude", searched=True)
     [card] = _compares(state)
     assert card == {
         "type": "compare", "title": "ChatGPT · Claude",
@@ -68,9 +76,9 @@ def test_her_arabic_table_is_the_compare_card(brain_db, monkeypatch):  # noqa: F
     assert [p for p in state["parts"] if p["type"] == "link"] == []
 
 
-def test_an_english_table_its_heading_is_the_title(brain_db, monkeypatch):  # noqa: F811
+def test_an_english_table_its_heading_is_the_title(brain_db, monkeypatch, search):  # noqa: F811
     monkeypatch.setenv("SANDY_FLAGS", json.dumps({parts.SWITCH: ["userA"]}))
-    [card] = _compares(_turn("userA", EN_REPLY, "iPhone 16 vs Pixel 9?"))
+    [card] = _compares(_turn("userA", EN_REPLY, "iPhone 16 vs Pixel 9?", searched=True))
     assert card["title"] == "Phones side by side"
     assert card["items"] == ["iPhone 16", "Pixel 9"]
     assert card["summary"] == "The Pixel wins on camera, the iPhone on updates."

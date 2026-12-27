@@ -29,7 +29,8 @@ _CLAIMS: Dict[str, Tuple[str, ...]] = {
                "انمسح", "انمسحت"),
     "cancel": ("لغيت", "الغيت", "انلغي", "انلغت"),
     "edit": ("عدلت", "غيرت", "اتعدل", "اتعدلت"),
-    "add": ("ضفت", "اضفت", "انضاف", "انضافت", "سجلت", "حطيت", "حفظت", "انحفظت"),
+    "add": ("ضفت", "اضفت", "ضيفت", "انضاف", "انضافت", "سجلت", "حطيت", "حفظت", "انحفظت"),
+    "undo": ("تراجعت",),
     "done": ("تم",),
     "switch": ("طفيت", "اطفيت", "شغلت", "ولعت"),
 }
@@ -39,9 +40,22 @@ _CLAIMS_EN: Dict[str, Tuple[str, ...]] = {
     "cancel": ("cancelled", "canceled"),
     "edit": ("changed", "updated", "edited", "renamed", "moved", "rescheduled"),
     "add": ("added", "saved", "created", "scheduled", "logged"),
+    "undo": ("undid", "undone", "reverted"),
     "done": ("done",),
     "switch": ("switched",),
 }
+# Verbs of a write that ordinary talk uses as often («خلصت», «رجعت», "sent"): a claim only in a short
+# reply that opens with one, said of a thing («نقلت البيض», «علّمتها», "I've set quiet hours"). They name
+# no kind (`_ANY`): any tool that worked backs them, so a true receipt is never taken out.
+_LOOSE = ("نقلت", "علمت", "خلصت", "شطبت", "اشرت", "خبيت", "رجعت", "خصمت", "نقصت", "زدت", "بلشت", "سكرت", "وقفت",
+          "ضبطت", "سميت", "بعتت", "بعثت", "ارسلت", "رسمت", "نشرت", "حجزت", "فعلت", "كتمت", "جدولت", "تذكرت", "كتبت", "بعت")
+_LOOSE_ENDINGS = ("ها", "هم", "ه", "لك", "لكم", "لها", "له", "لهم")
+_LOOSE_THINGS = {"كيلو", "حبه", "جلسه", "ساعات", "تنبيهاتي", "تنبيهاتك", "راديو", "انك", "انو", "انه", "عن", "وزنك", "مزاجك", "نومك", "عنك", "عندي"}
+_LOOSE_EN = {"set", "marked", "finished", "started", "sent", "posted", "booked", "noted", "recorded", "stopped", "paused",
+             "restored", "submitted", "ordered", "muted"}
+_LOOSE_CHARS = 240
+# What makes the clause a condition, not a claim: «إذا حذفتها بتروح», "once it's deleted".
+_WHEN = {"اذا", "لو", "لما", "كلما", "متي", "if", "when", "once", "unless", "after", "before"}
 # What says it did not happen, or not yet, when it is the verb's own: «I haven't deleted»,
 # «it will be added», «nothing was removed». Read back from the verb through `_VERB_EN` only,
 # so «don't worry, I've deleted it» is a claim: «don't» is worry's.
@@ -131,26 +145,32 @@ BACKED_BY: Dict[str, Set[str]] = {
                "table_rows_delete", "table_change", "board_delete", "board_change", "person_forget",
                "scene_delete", "photo_change", "photo_group_delete", "photo_group_save", "ir_remote",
                "device_manage", "screen_layout", "schedule_cancel", "task_cancel", "listen_discard",
-               "birthday_set", "browser_logins", "services", "service_act"},
+               "birthday_set", "browser_logins", "services", "service_act", "settings", "notifications",
+               "weekly_summary_set"},
     "cancel": {"schedule_cancel", "undo", "confirm", "weekly_summary_set", "focus", "task_cancel",
                "job_stop", "stop_everything", "coming_home", "radio_control", "list_delete",
-               "rule_delete", "listen_discard", "services", "service_act"},
+               "rule_delete", "listen_discard", "services", "service_act", "settings", "notifications", "idle_moves"},
     "edit": {"list_update", "log_update", "schedule_update", "list_add", "undo", "confirm",
              "skill_update", "skill_rollback", "rule_update", "weekly_summary_set",
              "table_rows_update", "table_change", "table_restore", "table_rows_add",
              "board_change", "board_restore", "person_note", "scene_save", "notifications",
              "photo_change", "photo_group_save", "ir_remote", "device_manage", "settings",
              "screen_layout", "task_update", "fill_change", "birthday_set", "idle_moves",
-             "radio_control", "radio_play", "device_control", "remember", "service_act"},
+             "radio_control", "radio_play", "device_control", "remember", "service_act", "rule_save", "focus",
+             "coming_home", "skill_write"},
     "add": {"list_add", "remember", "schedule", "undo", "skill_write", "skill_update", "rule_save",
             "rule_update", "weekly_summary_set", "table_rows_add", "table_create", "table_change",
             "table_export", "board_create", "board_change", "person_note", "scene_save",
             "ir_remote", "screen_layout", "task_create", "task_update", "work_later", "photo_keep", "receipt_save",
             "photo_group_save", "listen_save", "listen_tasks_add", "birthday_set", "radio_control",
-            "device_manage", "suggestion_accept", "image", "service_act"},
+            "device_manage", "suggestion_accept", "image", "service_act", "settings", "notifications", "focus",
+            "coming_home", "idle_moves", "fill_change", "list_update", "log_update", "schedule_update",
+            "table_rows_update", "photo_change"},
     "switch": {"device_control", "scene_apply", "room_restore", "confirm", "radio_play",
                "radio_control", "focus", "notifications", "robot_update", "idle_moves", "settings",
                "stop_everything", "resume_everything"},
+    "undo": {"undo", "confirm", "table_restore", "board_restore", "skill_rollback", "room_restore", "list_delete",
+             "log_delete", "schedule_cancel", "task_cancel", "service_act"},
 }
 _ANY = "done"
 
@@ -212,6 +232,8 @@ _LEAD = {"تمام", "طيب", "اوكي", "اوك", "اه", "ايوه", "خلص
          "يلا", "ماشي", "حبيبي", "كلو", "كله", "هي", "هيو", "هاي"}
 _HIS = {"انت", "انتي", "انته", "وانت", "وانتي", "انك", "انو", "حضرتك"}
 _WHICH = {"اللي", "يلي", "الي", "واللي"}
+# «اليوم سجّلت وزنك» tells what he logged that day; «سجّلت وزنك» is hers, just now.
+_TOLD = {"اليوم", "الصبح", "المسا", "الظهر", "هالاسبوع", "الاسبوع", "هالشهر", "الشهر"}
 _DAYS = {"اليوم", "الحين", "الان", "الصبح", "المسا"}
 # «تم» with one of these is hers; «تم تأجيله», «تم افتتاحه» say what happened to a thing.
 _WROTE = ("حذف", "مسح", "ازال", "شيل", "اضاف", "حفظ", "تسجيل", "تعديل", "تغيير", "تحديث", "الغا", "ضبط",
@@ -259,12 +281,27 @@ def _hers(words: List[str], i: int) -> bool:
     return not (bare and before and before[-1].startswith("ال") and before[-1] not in _DAYS)
 
 
+def _loose(words: List[str], i: int) -> bool:
+    """Whether a verb of `_LOOSE` at ``i`` says a thing of his was done: first in its clause, and
+    said of something («رجعت عن…», «نقلت البيض», «علّمتها»)."""
+    w = words[i][1:] if words[i][:1] in ("و", "ف") and words[i][1:].startswith(_LOOSE) else words[i]
+    stem = next((v for v in _LOOSE if w.startswith(v)), None)
+    if stem is None or not all(b in _LEAD for b in words[:i]):
+        return False
+    after = words[i + 1] if i + 1 < len(words) else ""
+    if stem == "كتبت":   # «كتبتلك قصيدة» is written in the reply itself
+        return after in _LOOSE_THINGS or after in ("بالسجل", "بدفترك", "بالدفتر")
+    return w[len(stem):] in _LOOSE_ENDINGS or w == stem and (
+        after.startswith("ال") or after in _LOOSE_THINGS or _thing(after) is not None)
+
+
 def claims(text: str) -> Set[str]:
     """The kinds of write the text says happened; a negated one («ما حذفت», «I haven't
     deleted») or one still to come («it will be added») is not a claim. The negation is the
     verb's own: a reassurance before it («لا تقلق، حذفته», «no worries, deleted it») is not. Nor is
     what he or another did, how a thing stands, a day that is past, or a question (`_hers`)."""
     found = set()
+    short = len(str(text or "")) <= _LOOSE_CHARS
     for clause, end in _ended(text):
         words = _norm(clause)
         english = _english(clause)
@@ -273,6 +310,12 @@ def claims(text: str) -> Set[str]:
         asked = end in ("?", "؟")
         for i, w in enumerate(words):
             kind = _kind_of(w) or ("add" if _made_claim(words, i) else None)
+            if w in ("رجعت", "ورجعت") and words[i + 1:i + 2] == ["عن"]:
+                kind = "undo"
+            elif kind is None and short and _loose(words, i):
+                kind = _ANY
+            if _WHEN & set(words[:i]) or "سجلت" in w and _TOLD & set(words[:i]):
+                continue
             if kind and not _negated(words, i, _NOT | _ASK, _VERB) and _hers(words, i) \
                     and not (asked and not _ASK & set(words[i:])):
                 found.add(kind)
@@ -282,6 +325,10 @@ def claims(text: str) -> Set[str]:
                 kind = "switch"
             if w == "made" and _made_claim_en(english, i):
                 kind = "add"
+            if kind is None and short and w in _LOOSE_EN and _HER_EN & set(english[max(0, i - 2):i]):
+                kind = _ANY
+            if _WHEN & set(english[:i]):
+                continue
             if kind and not asked and not _negated(english, i, _NOT_EN, _VERB_EN) and _hers_en(english, i):
                 found.add(kind)
     return found
@@ -291,14 +338,17 @@ def unbacked(text: str, worked: Iterable[str]) -> Set[str]:
     """The claims in ``text`` that no tool in ``worked`` (the names of the tools of the turn
     that worked) backs; «done» is backed by any of them."""
     done = set(worked) - {"self_state"}   # reading what she did is not doing it
-    return {k for k in claims(text) if not (done if k == _ANY else BACKED_BY[k] & done)}
+    said = claims(text)
+    if "summarize" in done:   # a summary tells what was written before («سجّلت وزنك ٨٠»)
+        said -= {"add", "edit"}
+    return {k for k in said if not (done if k == _ANY else BACKED_BY[k] & done)}
 
 
 # A line that says she is about to look or do («خليني أشوف», «هلأ بضيفها», «let me check»), as
 # `_norm` leaves its words: the verb, and what makes it a promise and not a remark («بشوف إنه…»).
 _WILL_DO = re.compile(
     r"(?:ب|ا|با)(شوف|دور|فحص|تاكد|تفقد|جيب|بحث|راجع|طلع|سال|حسب|شيك|لاقي|ضيف|سجل|حط|عمل|طفي|شغل|"
-    r"حذف|شيل|زبط|جهز|ذكر|ولد|رسم|بعت|غير|عدل|لغي)(لك|لكم)?(ها|ه|هم|ياها|ياه)?")
+    r"حذف|شيل|زبط|جهز|ولد|رسم|غير|عدل|لغي|نقل|علم|حفظ|ذكر|بعت|ارسل|رسل|بعث|صحي|نبه|فكر)(لك|لكم|ك|كم)?(ها|ه|هم|ياها|ياه)?")
 _ABOUT_TO = {"خليني", "خلني", "خلينا", "رح", "راح", "عم", "هلا", "هلق", "هسا", "حالا"}
 _WAIT = {"لحظه", "لحظات", "ثانيه", "ثواني", "دقيقه", "استني", "استنا"}
 _PROMISE_EN = re.compile(
@@ -311,10 +361,16 @@ _PROMISE_EN = re.compile(
     r"|\b(?:(?:one|just a|give me a) (?:sec|second|moment|minute)|hold on|hang on)\b", re.I)
 
 
-def promises(text: str) -> bool:
+# What a tool that worked in the turn already keeps: «رح أذكّرك الساعة ٧» after the reminder was set.
+_LATER = {"ذكر", "بعت", "ارسل", "رسل", "بعث", "صحي", "نبه", "فكر"}
+
+
+def promises(text: str, worked: Iterable[str] = ()) -> bool:
     """Whether a sentence of ``text`` says she is about to look something up or do it. With no
     tool called beside it, it is a promise nothing keeps: on 21 Dec 2026 «خليني أشوف» was the
-    whole answer. A question («بدك أشوفلك؟») offers, and is none."""
+    whole answer. A question («بدك أشوفلك؟») offers, and is none. A tool that ``worked`` keeps a promise to
+    remind or to send (`_LATER`)."""
+    kept = _LATER if set(worked) else set()
     for sentence in _sentences(text):
         if re.search(r"[?؟]\s*$", sentence):
             continue
@@ -324,7 +380,7 @@ def promises(text: str) -> bool:
                 return True
             for i, w in enumerate(words):
                 verb = _WILL_DO.fullmatch(w)
-                if verb and (_ABOUT_TO & set(words[max(0, i - 2):i]) or
+                if verb and verb.group(1) not in kept and (_ABOUT_TO & set(words[max(0, i - 2):i]) or
                              (w[0] == "ب" and verb.group(2))):
                     return True
             if _PROMISE_EN.search(clause.replace("’", "'")):
@@ -333,7 +389,21 @@ def promises(text: str) -> bool:
 
 
 def _sentences(text: str) -> List[str]:
-    return [s for s in re.split(r"(?<=[.!؟?\n])", text) if s.strip()]
+    """Its sentences, the marks and the line break that end each kept on it. The dot of «1.» or of
+    «3.5» ends none."""
+    parts = re.split(r"(?<=[!؟?\n])|(?<=\.)(?<!^\d\.)(?<!\n\d\.)(?!\d)", text)
+    return [s for s in parts if s.strip()]
+
+
+def _kept(text: str, worked: List[str]) -> str:
+    """``text`` without its sentences that claim an unbacked write; the lines stay lines."""
+    out: List[str] = []
+    for s in _sentences(text):
+        if not unbacked(s, worked):
+            out.append(s)
+        elif s.endswith("\n") and out and not out[-1].endswith("\n"):
+            out.append("\n")
+    return "".join(out).strip()
 
 
 def honest(text: str, worked: Iterable[str], results: List[Tuple[str, Dict[str, Any]]],
@@ -346,7 +416,7 @@ def honest(text: str, worked: Iterable[str], results: List[Tuple[str, Dict[str, 
     from app.brain import self_answer
     worked = list(worked)
     body = text[: -len(question)] if question and text.endswith(question) else text
-    kept = "".join(s for s in _sentences(body) if not unbacked(s, worked)).strip()
+    kept = _kept(body, worked)
     said = [str(r["reply"]).strip() for _, r in results
             if r.get("reply") and not r.get("needs_confirmation")]
     out = "\n".join(t for t in [*(t for t in dict.fromkeys(said) if t not in kept), kept] if t)

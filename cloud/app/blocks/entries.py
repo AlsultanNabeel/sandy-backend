@@ -105,6 +105,13 @@ def update(entry_id: str, *, text: Optional[str] = None,
     return True
 
 
+def of_thread(thread_id: str) -> List[str]:
+    """The ids of the summaries made of one conversation (`brain/stm`)."""
+    coll = _base.coll(_base.ENTRIES)
+    return [] if coll is None or not thread_id else [
+        d["_id"] for d in coll.find({"kind": "summary", "data.thread_id": thread_id}, {"_id": 1})]
+
+
 def delete(entry_id: str) -> bool:
     coll = _base.coll(_base.ENTRIES)
     if coll is None or not entry_id:

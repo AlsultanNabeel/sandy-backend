@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
+from app.brain import lang
 from app.utils.tenant_db import scoped
 from app.utils.time import USER_TZ, as_utc
 from app.db import configure, get_db
@@ -171,7 +172,9 @@ def start_focus(focus_min: int = 25, label: str = "", break_min: int = 0,
         return {"ok": False}
     if _catch_up():
         return {"ok": False, "error": "already_active"}
-    focus_min = max(1, min(240, int(focus_min or 25)))
+    if not 1 <= int(focus_min) <= 240:
+        return {"ok": False, "error": "bad_minutes", "message": lang.say("focus_bad_minutes")}
+    focus_min = int(focus_min)
     break_min = max(0, min(120, int(break_min or 0)))
     cycles = max(1, min(12, int(cycles or 1)))
     now = datetime.now(timezone.utc)

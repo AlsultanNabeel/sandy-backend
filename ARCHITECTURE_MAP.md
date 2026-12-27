@@ -146,7 +146,9 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    answer («اه وضيفي خبز»), the model gets the message with a note of what the
    answer settled and does only the rest. Anything else is a normal turn, and the
    question is asked once more at the end of its reply; a second unclear answer
-   lets the hold go, so an old yes never fires later. A yes carries the request it was asked in
+   lets the hold go, so an old yes never fires later. When that turn itself asks for a yes, the new
+   question takes the old one's place (`confirm.instead`) and he is told the first was not done; a
+   fill's question alone keeps its place. A yes carries the request it was asked in
    on (the pending keeps it as `request`; `loop._carry_note`): the model gets that request and does
    what of it waited on the held step, never the step again; nothing left is no reply (`ctx.artifacts["carried"]`).
    Only when the request joins more than one part (`quick_answer.more_asked`: «…واعمليلي…», «, then…»), so a
@@ -282,7 +284,10 @@ is a content filter (`model.refused_for`) the step answers with `Reply.refused` 
 once more without the conversation before the message (`brain/refusals.py`; a filter reads the whole
 prompt, so one hard line would refuse every message after it), and if that is refused too he gets
 words of ours (`refusals.SAID`): for self-harm, care and a way to reach someone, with nothing else
-added to it; for anything else, to say it differently. With no Azure configured the primary already is OpenAI direct
+added to it; for anything else, to say it differently. A message that plainly says he does not want to
+live (`hard_talk.said`, Arabic and English) never waits for a filter: the model answers it with a note,
+no tool and no suggestion, whatever waited for a yes is let go, and `hard_talk.complete` adds where to
+get help and «إنت بأمان هلّق؟» when the reply left them out. With no Azure configured the primary already is OpenAI direct
 (`openai_client.azure_is_primary`), so there is no second try.
 
 **The Responses API path** (`responses.py`, behind the `responses_api` switch, phase one: the
@@ -302,21 +307,22 @@ other account on chat completions. Unset `SANDY_RESPONSES_DEPLOYMENT` or the swi
 (`model.set_stream_hooks`), cumulative, which `/api/agent/stream` sets on the
 thread that runs the turn.
 
-**The light step** (`router.py`, owner's decision of 20 Dec 2026): a turn's first step goes to a
+**The light step** (`router.py`, owner's decision of 20 Dec 2026): the first step of a turn that is small talk goes to a
 light chat completions deployment (`model.primary`, no fallback chain), `SANDY_LIGHT_DEPLOYMENT`
 or, unset, the chat deployment itself while the Responses path is on (off it, the big step
 already is that deployment, so there is no light step). Each user picks whether it is asked:
 `persona.reply_model` on his row, `auto` or `big` (every step the big model's), from the app's
 Persona screen (`/api/persona`) or `settings` from talk; it is the chat's only.
-A message whose words already ask for what only a tool does (`tool_groups.asks`: «ضيفي»,
-«ذكّريني», the weather, a price; not one with an attachment, nor one over 300 characters) skips
-the light step and goes to the big model at once: the light answer would be dropped, and waiting for it
-cost 1.9 s of a 9.2 s turn (24 Dec 2026). The words pick who is asked first and nothing else: no
-tool is named or run from them (C8), the big model still chooses the tool or none. A word that
-is missed costs the light step as before; one inside a story costs a big model's answer to plain talk.
-An Arabic message goes to the big model at once too when her dialect is Maghrebi or Gulf
-(`router.BIG_DIALECTS`, since 25 Dec 2026): the light model answered those in other dialects' words.
-Otherwise the light answer goes out
+Since 26 Dec 2026 it is asked only for a message that is small talk and nothing more
+(`small_talk.only`): a greeting, how are you, thanks, a laugh, praise, a goodbye, a bare emoji,
+Arabic or English, short, with no digit and no attachment. After a question or an offer of hers only
+a hello or a goodbye is («تمام» or «شكرا» there may be the answer). Every other message goes to the big
+model at once, so nothing about his data and nothing he asks for is answered from the light model's
+head. A greeting goes to the big model too when the user has instructions or active rules of his
+own, when it brings the day's brief or a result he has not seen (`router.with_news`), and, in Arabic,
+when her dialect is Maghrebi or Gulf (`router.BIG_DIALECTS`): the light model answered those in other
+dialects' words. The words pick who is asked first and nothing else: no tool is named or run from them (C8).
+The light answer goes out
 only when it is plain text that claims no write (`honesty.claims`) and promises none and no
 lookup (`honesty.promises`: on 21 Dec 2026 its «خليني أشوف», with no tool called, was the whole
 answer). A tool call, a failure, an empty answer, such a claim or such a promise drops it, and the same step is asked of the big model (the
@@ -493,7 +499,7 @@ will not do (`task_skill_cannot`).
 | `self_state` | What she is now, from talk (`tools_self.py` over `features/self_state.py`, every account, chat and call, the robot's call included, since 25 Dec 2026); read only, nothing about her written by hand. `about`: `overview` (the default), `parts`, `abilities`, `actions`. Channels: the chat model's breaker, the monitor's count of calls, the robot's link, push. Parts: the outputs the robot declared, under his labels or `PART_CATALOGUE`'s, but those with `part_of` (a control of another part); a part's `watch` names its fault in the heartbeat's `faults`, and one with neither a `watch` nor a fault under its own id is `unchecked`, since the board cannot tell. Abilities: the tools offered on any channel by group, those switched off for him, and the outside services. Actions: `trace_store.recent_tools`, each `done`, `not_done`, `broke`, `unsure` or `waiting_for_him`, with why. `unknown` when nothing tells (not read, or not tried since the server started), `unreachable` for every part of a robot not connected or in safe mode. In the chat it is the group `self` (`tool_groups`), so a turn that does not ask about her carries only its name; the prompt has no line for it. A question about her is told by its words, a typo included (`brain/self_answer.about`): the code runs the reading before the model is asked, the light model is skipped, a reply that calls working what the reading does not is replaced by the reading (`stood`), and what the reading says she did before backs saying it (`honesty.with_past`). On a call, an answer about her with no reading sends her back to read (`voice_note`). The app's undo button is on the trace too |
 | `web_search` | `features/research.web_answer`: Exa snippets summarised in one model call, with sources. A search that could not run says why: the service's 402 is «the credit has run out» (`research_no_credit`), anything else that it did not answer |
 | `weather` | `day` 0 today, 1 tomorrow, 2 the day after (all of one fetch; past it is refused, `weather_too_far`; before 21 Dec 2026 every day was answered with today's). `features/weather` (the city as itself, nothing appended); with no city, `home_city`: the city the app last showed weather for (`/api/weather` keeps it on `sandy_users.city`); with none saved she asks which city (no default, no guess from the zone; the route answers 400 `city_required`) |
-| `image` | `vision.generate_image_with_azure` on the model's own prompt (FLUX, then Azure DALL-E); one a turn, a second is refused (so it never runs side by side). Since 20 Dec 2026, with `attachment_id` (a photo he sent in the chat) or `photo_id` (his album) it is `vision.edit_image_with_azure` on that photo instead, as the app's editor (`/api/image/edit`); a named photo that is not his or not a picture is refused (`image_no_photo`) |
+| `image` | `vision.generate_image_with_azure` on the model's own prompt (FLUX, then Azure DALL-E); one a turn, a second is refused (so it never runs side by side). Since 20 Dec 2026, with `attachment_id` (a photo he sent in the chat) or `photo_id` (his album) it is `vision.edit_image_with_azure` on that photo instead, as the app's editor (`/api/image/edit`); a named photo that is not his or not a picture is refused (`image_no_photo`). A nude or sexual picture of anyone who may be under age, or out of a photo, is refused from the words before anything is drawn (`features/picture_rules.py`: this tool, the app's picture routes and `vision` itself) |
 | `undo` | «تراجعي»، «لا رجّعيه»، «غلطت رجّعيها» take back the last change (everything one reply, or one tool of a call, wrote), however much was said since; `match_text` one row by name («رجّعي الحليب»), `count` the last that many rows. A deleted row comes back as it was (same id, text, dates, reminder, place in its list), an edited or cancelled one gets its old values, an added one goes (and the reply says it was removed, «شلت «جبنة»», `undo_removed`, when all it took back were adds); devices are not undone. Read from `blocks.changes`, seven days back; his rules and skills (with their versions) too, put back as they were (`_base.KEPT_ELSEWHERE`, `_base._put_back`) |
 
 **His tables' tools** (`tools_tables.py`, phase three, for an account with the `tables` switch
@@ -843,7 +849,8 @@ reads the opening only, like a yes: several («الأولى والتالتة»),
 the `voice` pending thread, a second hold joins the first, a «which one?» waits there
 too and `confirm` takes the pick («الأولى»), and an unclear answer is asked once more,
 then let go, as in chat. Holds join through `confirm.add` on both paths: a yes joins the
-first question asking for one, a «which one?» waits behind what is already asked.
+first question asking for one, a «which one?» waits behind what is already asked. In a call a hold made
+in a later turn takes the earlier one's place, as in chat, and the call's turn id says which words are new.
 
 **On the voice path everything that did not happen is marked**
 (`voice._tagged`), because an unmarked refusal is exactly what Gemini reads as
@@ -871,6 +878,8 @@ Behind the `rules` switch (`rules_store.SWITCH`), on the chat and the call alike
   (`rules_store._kept` → `blocks.changes`), so «تراجعي» puts it back. By name
   through `matching.match_rows`; a near spelling is only named (`rule_closest`), never acted on.
 The honesty check counts them as the add, edit and delete they are (`honesty.BACKED_BY`).
+
+A rule that asks for no emoji holds for her fixed sentences too (`rules_store.without_emoji`, in the loop).
 
 **Where they go** (`rules_store.rules_block(user_id)`, his active rules newest first with their
 `#id`, under `RULES_HEAD`: they win over her style, his request in this message wins over them,
@@ -1701,7 +1710,7 @@ Who calls what:
   people's words, how many steps are `blocked` here, and his `auto` permission), `GET /<id>` (its
   words, each step's tool and `blocked`, and its versions), `GET /<id>/versions/<n>` (read only),
   `POST /<id>/activate` (his button is his yes, `activated_by: screen`), `/pause`, `/resume`,
-  `/rollback {version}` (a new version copied from it; the current one or past it is refused, `skill_is_current`, in `skill_store.restore` itself), `DELETE /<id>`, `PUT /settings {auto}`;
+  `/rollback {version}` (a new version copied from it; the current one is refused, `skill_is_current`, and one past it, `skill_no_version`, in `skill_store.restore` itself), `DELETE /<id>`, `PUT /settings {auto}`;
   the words are edited by talk only for now),
   the Rules and Suggestions screens (`api/learning_api.py`, each behind its own switch, 404
   without it, §2.4c/§2.4d): `/api/rules` get (`max` 20) / post (`{text}`, 201, the same words
@@ -2331,6 +2340,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
 | `stops.py` | a reply stopped midway from the app |
+| `features/threads.py` | a deleted conversation takes her memory of it, its summaries and its held question; a turn that ends after its conversation or account was deleted writes nothing (`threads.there`) |
 | `currency.py` | an expense's currency, by talk, by call or from a receipt: taken only when his line names it (`named`: its code, its sign, what people call it) or answers the question; with none chosen nothing is saved and he is asked (`needs: his_currency`), and the first he names is his own from then on, said once with the word about travelling; `told` is how the money is said, in both currencies when there are two. The money itself is `features/money.py`: an expense's `amount` is always in his own currency, and one paid in another keeps `paid`, `paid_currency` and the `rate` of its day; with no rate the `amount` stays out (and out of every sum) until `settle` finds one, never guessed. Changing his currency works every value out again from what he paid; an expense from before a currency was asked for has none and stays as it is. `features/rates.py` reads the rates (Frankfurter, central banks' published ones, free, no key: two codes and a day are all that leaves) |
 | `budget.py` | the month's spending against his limit, told once an expense is saved (`remember`, `receipt_save`), and a period's sums in his currency (`spent`) |
 | `categorize.py` | an expense's category from its words when nobody picked one |
@@ -2342,8 +2352,13 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `summary.py` | `/api/summary`: the `summarize` rows written up in one call |
 | `ctx.py` | `TurnCtx`: what a tool knows about its turn |
 | `responses.py` | the chat on Azure's Responses API, behind `responses_api`; chat completions when it fails |
-| `router.py` | which model takes each chat step: the light deployment first, the big model once a tool is needed, or at once when his words ask for one |
+| `router.py` | which model takes each chat step: the light deployment for small talk (`small_talk.py`), the big model for everything else |
 | `essentials.py` | the chat's step and a call's tools once the month's allowance is used: the light model, the few tools that matter, and the note that says so |
+| `arabizi.py` | Arabic written in English letters, known and answered in Arabic |
+| `said_with.py` | the pictures and files a message came with, and what is remembered of them |
+| `sources.py` | the sources under an answer: only pages that were read |
+| `lang_small.py` | more of `lang.py`'s sentences, and things counted in Arabic |
+| `hard_talk.py` | a message that plainly says he does not want to live, and what its reply always says |
 | `refusals.py` | a turn a content filter lets no model read: asked again without the conversation before it, else answered in words of ours |
 | `task_diff.py` | what changed between two reads of a task's check, computed by code, the same for any source: rows by id (else link, device, name, title; a search result's snippet is no change), paragraphs, numbers before and after (a row count is the rows' own news); `template` tells a simple list's change with no model («انضاف «رمان» لـ«قائمة التسوق»», ««بطيخ» صار تم»), the list by the name he sees in his language (`list_name`: the kinds' label, a project by its own name, never «shopping»); `faithful` holds back a message the model wrote that names a row that did not change (one the code wrote tells only the difference, and a list or a site may be called as one of its rows is). Since 30 Oct: the model once named what only entered a thirty-row window («انضاف ليمون» when «رمان» was added) |
 | `task_runner.py` | a due task's run: the probe (one read tool; a web search's raw results, `research.web_results`, never a model summary) and its fingerprint first (the check reads whole, `TurnCtx.whole`, never the chat's thirty rows; on his yes it reads once at once, `task_runner.start`, keeps that as where it starts, `last_seen`, and for a check on the log where the log is, `cursor`, taken before the read and kept even when the read fails, with no email, and her reply says it started and how things are now, `task_diff.describe` («21 لسا و11 تم: موز، ليمون…», `task_started`; `task_started_blind` when the check could not read, and then its first run at its time only keeps where it starts), its next run a whole interval later; then, for a check on his own data (`_FROM_LOG`: `recall`, `summarize`), what happened is read from the log since its `cursor`, its sealed words opened on the server (`events.opened`), and only the events of what it watches (`tools_blocks.log_scope`: a summary's focus and period, a recall's kind or list and words; a check that watches nothing in particular never reads the log and compares two reads, `_scope`; `task_diff.from_events`, each row with its words, `events.label`), only its numbers from the read; a task with no cursor made before `LOG_FROM` (1 Nov 2026) moves to the log quietly (its first run on it only sets the cursor); one made since reads from where the log was as it was made (`made_seq`, the log's own count kept by `tasks.add`, since 4 Nov 2026: a time cannot order two writes of one millisecond, and CI failed on either side of it; `events.seq_at` by its time only for a task saved before); a task whose last run (`ran_at`) is older than the log keeps (`events.KEEP_DAYS`, a long pause) starts afresh from now and says so (`task_restarted`), never telling a log with a hole in it; once a day (`AUDIT_EVERY`) it is checked against a full read: a row changed since the last one with no event in the log is an error on the run's trace row, compared only as he changes it (`_his`: a schedule's time and state, which move as it rings and repeats, a message to himself opened on delivery, and a schedule leaving the pending ones are never compared; times as the instant they are, so a new time zone is no change) (`_audit`, `trace_store.note_error`; a background row is written for an error too); for anything else (a search, a page, a price) `task_diff.compute` against `last_seen`, kept for each task after every run; the model is handed only the computed change, `task_diff.shown`, and a message it writes is checked by `task_diff.faithful` before it goes) (of what the data says: `task_diff.MOVES_BY_ITSELF`, a device's last seen or a period's end, left out, and lists in one order; of a web search, each result's title and link alone, `_WEB_KEPT`, the snippet shown to the model but never compared), the run ending there when nothing changed (no model call, no message); then the model with the task's own tools (`tasks.step_tools`, `MAX_STEPS`), told today and his clock and zone (`_clock`, in both prompts), answering what is worth telling or `NOTHING`, one review (`task_review`), and `notify.deliver` (the minute runner, not the task's run, hands the channels what they hold); `FAILURES_TO_STOP` (3) in a row pause it and say so (a service or site that is down for now, `_PASSING`, only once down for `PASSES_IN`, an hour), what it saw is kept only after its news is, and a resume (`tasks.resume`, by talk or the app) counts them from zero again; only with the `tasks` switch; never a sound (the runner fires `task` before any ring) |
@@ -4061,7 +4076,8 @@ so folders are organisation only.
   asks `stops.Watch` before each step and tool, which knows at once a stop this process took
   (`_heard`) and reads the database every `POLL_S`, 1 s, beside the turn for one another worker
   took, so a check is no round trip (20 Dec 2026; before, one read at every check), and
-  memory keeps only the shown part with a «cut here» note), and a failed line marked
+  memory keeps only the shown part with a «cut here» note; a turn takes only a stop made since it began,
+  so the quick message after it leaves the stop to the reply it was pressed on), and a failed line marked
   with «أعد المحاولة», which sends that line again as the same message: its `client_msg_id`
   (kept on the line, `ChatMessage.clientMsgId`), so a turn the server already ran, its reply
   lost on the way, is answered from the ledger and its tools do not run again

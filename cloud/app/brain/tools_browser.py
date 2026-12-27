@@ -492,8 +492,7 @@ def page_browse(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         job = browser_job.start({"url": url, "goal": goal}, user_id=ctx.user_id,
                                 thread_id=ctx.thread_id, language=lang.current(), mode=browser_store.BROWSE)
     except browser_job.Busy as exc:
-        said = {"daily_cap": "page_daily_cap", "unproven": "browser_unproven"}.get(exc.code, f"fill_{exc.code}")
-        return _no(lang.say(said, site=site))
+        return _no(_busy(exc.code, site))
     except (SteelError, RuntimeError):
         return _no(lang.say("page_unreachable", site=site))
     row = browser_store.wait(job, browser_store.WAIT_S) or {}
@@ -567,6 +566,15 @@ def fill_change(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             "reply": "\n".join([lang.say("fill_changed", field=made.get("field") or field, value=value), asked])}
 
 
+def _busy(code: str, site: str) -> str:
+    """Why the browser did not start: with one of his open already, whether that is a form or a search."""
+    from app.features import browser_store
+    if code == "busy" and any(row.get("mode") == browser_store.BROWSE for row in browser_store.open_jobs()):
+        return lang.say("browse_busy")
+    said = {"daily_cap": "page_daily_cap", "unproven": "browser_unproven"}.get(code, f"fill_{code}")
+    return lang.say(said, site=site)
+
+
 def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
     """A fill of ``args`` begun, as it is after `WAIT_S`; a refusal's own answer (``refused``)."""
     from app.features import browser_job, browser_sites, browser_store, web_page
@@ -591,8 +599,7 @@ def _begin(ctx: TurnCtx, args: Dict[str, Any]) -> Dict[str, Any]:
         job = browser_job.start({**args, "url": url}, user_id=ctx.user_id, thread_id=ctx.thread_id,
                                 language=lang.current(), said=_his_words(ctx), name=_his_name(ctx.user_id))
     except browser_job.Busy as exc:
-        said = {"daily_cap": "page_daily_cap", "unproven": "browser_unproven"}.get(exc.code, f"fill_{exc.code}")
-        return {"refused": _no(lang.say(said, site=site))}
+        return {"refused": _no(_busy(exc.code, site))}
     except (SteelError, RuntimeError):
         return {"refused": _no(lang.say("page_unreachable", site=site))}
     return browser_store.wait(job, browser_store.WAIT_S) or {}

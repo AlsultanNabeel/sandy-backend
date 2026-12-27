@@ -5,6 +5,7 @@ import logging
 import time
 from typing import Optional
 
+from app.features import picture_rules
 from app.brain.persona import build_effective_persona, dialect_line
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ def generate_image_with_azure(prompt: str, *, size: str = "1024x1024",
     bounds both together (a route under Heroku's 30 s), else each waits its own time.
     Raises `FluxTimedOut` when FLUX gave up still drawing: billed, and no fallback (a second
     provider would pay twice, too late)."""
-    if not prompt:
+    if not prompt or picture_rules.refused(prompt):
         return None
 
     from app.integrations.azure_flux import generate_image_azure
@@ -94,7 +95,7 @@ def edit_image_with_azure(image_bytes: bytes, prompt: str, *, size: str = "1024x
                           budget_s: Optional[float] = None) -> Optional[bytes]:
     """Edit an image. Azure FLUX.2-pro (image-to-image), Azure DALL-E fallback; ``budget_s`` and
     `FluxTimedOut` as for `generate_image_with_azure`."""
-    if not image_bytes or not prompt:
+    if not image_bytes or not prompt or picture_rules.refused(prompt, photo=True):
         return None
 
     from app.integrations.azure_flux import edit_image_azure

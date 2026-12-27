@@ -101,3 +101,13 @@ def test_with_no_site_it_asks_which(world, monkeypatch, language, words):  # noq
 def test_its_step_line_names_the_site():
     with lang.using("en"):
         assert step_lines.line("page_browse", {"url": URL, "goal": GOAL}) == "Looking on booking.com"
+
+
+@pytest.mark.parametrize("mode, words", [(browser_store.BROWSE, "still in the browser"), (browser_store.FILL, "a form fill open")])
+def test_a_second_one_while_one_is_open_is_told_which_kind_is_open(world, monkeypatch, brain_db, mode, words):  # noqa: F811
+    _searching(monkeypatch)
+    monkeypatch.setattr(browser_job.config, "SANDY_BROWSER_FILLS_EACH", 1)
+    brain_db[browser_store.COLLECTION].insert_one({"_id": "first", "user_id": "userA", "status": browser_store.RUNNING, "mode": mode,
+                                                 "closed_at": None, "created_at": browser_store._now()})
+    out = _browse({"url": URL, "goal": GOAL})
+    assert out["ok"] is False and words in out["reply"]

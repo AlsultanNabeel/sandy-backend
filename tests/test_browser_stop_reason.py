@@ -85,4 +85,4 @@ def test_a_browser_call_past_its_time_is_told_as_that(world, monkeypatch):  # no
         raise asyncio.TimeoutError
     monkeypatch.setattr(browser_job, "AGENT", agent)
     out = _fill("en")
-    assert out["ok"] is False and "did not answer a call in time" in out["reply"]
+    assert out["ok"] is False and "the page took too long to answer" in out["reply"]

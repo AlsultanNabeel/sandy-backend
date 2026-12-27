@@ -131,6 +131,13 @@ def load(thread_id: str, user_id: str) -> List[Dict[str, Any]]:
         return []
 
 
+def forget(thread_id: str, user_id: str) -> None:
+    """A deleted conversation's memory, gone with it: no other conversation reads it any more."""
+    coll = _stm_collection()
+    if coll is not None:
+        coll.delete_one({"key": f"{thread_id}:{user_id}"})
+
+
 def recent_turns_for_user(user_id: str, limit: int = 6, *,
                           threads_out: Optional[Dict[str, List[Dict[str, Any]]]] = None
                           ) -> List[Dict[str, Any]]:
@@ -190,6 +197,8 @@ def _summarize(thread_id: str, user_id: str, messages: List[Dict[str, Any]],
     except Exception as exc:  # noqa: BLE001 — provider boundary; the turns wait for the next try
         logger.warning("[stm] summary failed: %s", exc)
         return
+    if not load(thread_id, user_id):
+        return                          # the conversation was deleted while it was summed up
     if not summary or not entries.add("summary", summary, {"thread_id": str(thread_id),
                                                            "source_turns": len(messages)}, source=source):
         return

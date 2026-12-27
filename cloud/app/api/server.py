@@ -15,7 +15,7 @@ from flask_cors import CORS
 
 from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
-from app.features import trace_store
+from app.features import picture_rules, threads, trace_store
 from app.utils import turn_timing
 from app.utils.stopping import in_a_turn
 
@@ -363,7 +363,12 @@ def create_app(*, mongo_db=None):
         # A stand-in turn (the tests') hands back nothing to write.
         writes = state.pop("writes", Writes())
 
+        # Deleted while she answered, the conversation or the whole account: nothing is written back.
+        _here = functools.partial(threads.there, mongo_db, user_id, conversation_id)
+
         def _saves():
+            if not _here():
+                return
             with turn_timing.step("persist"):
                 for done in at_once(writes.memory, writes.after,
                                     lambda: pending.save(thread_id, user_id, mongo_db,
@@ -415,6 +420,8 @@ def create_app(*, mongo_db=None):
                     logger.warning("[web_agent] generated image not saved")
 
         def _keep():
+            if not _here():
+                return
             with turn_timing.step("keep_lines"):
                 keep_turn(mongo_db, user_id, conversation_id, cmid, message,
                           [attachments.public(a) for a in sent], result, state.get("shown"))
@@ -426,17 +433,7 @@ def create_app(*, mongo_db=None):
                 _keep()
         if not saves_after:
             _keep()
-        return result, (_saves_and_keep if saves_after else (lambda: None)), writes.trace
-
-    def _emit_timing() -> None:
-        # The line must never break the turn it describes.
-        timer = turn_timing.current()
-        if timer is None:
-            return
-        try:
-            timer.emit()
-        except (ValueError, TypeError, KeyError):
-            logger.warning("[timing] the line could not be written", exc_info=True)
+        return result, (_saves_and_keep if saves_after else (lambda: None)), (lambda: writes.trace() if _here() else None)
 
     from app.api.conversations_api import (claim_turn, ensure_conversation, finish_turn, keep_turn, release_turn,
                                            saving_turn, turn_status, valid_client_id,
@@ -517,7 +514,7 @@ def create_app(*, mongo_db=None):
             finally:
                 _agent_turns.give_back(user_id)
                 finished.set()
-                _emit_timing()
+                turn_timing.emit()
 
         # A turn with tools can outlast Heroku's 30 s (H12, the turn going on unseen): past
         # `_ROUTE_BUDGET_S` the caller is told it is still answering, and the turn it paid for
@@ -641,7 +638,7 @@ def create_app(*, mongo_db=None):
                 with turn_timing.step("ledger"):
                     finish_turn(mongo_db, user_id, cmid, outcome.get("result"),
                                 error=bool(outcome.get("error")), cid=cid)
-            _emit_timing()
+            turn_timing.emit()
 
         # Not fire-and-forget (C3b): the request waits on this thread, and a
         # shared-pool worker per stream would starve background work. In a copy of the
@@ -682,6 +679,8 @@ def create_app(*, mongo_db=None):
             return jsonify({"error": "no prompt"}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
             return jsonify({"error": "prompt_too_long"}), 413
+        if picture_rules.refused(prompt):
+            return jsonify({"error": "image_refused", "message": lang.say("image_refused")}), 400
 
         gate = _reserve_media(claims)
         if gate is not None:
@@ -717,6 +716,8 @@ def create_app(*, mongo_db=None):
             return jsonify({"error": "no_prompt_or_image", "message": lang.say("image_needs_both")}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
             return jsonify({"error": "prompt_too_long"}), 413
+        if picture_rules.refused(prompt, photo=True):
+            return jsonify({"error": "image_refused", "message": lang.say("image_refused")}), 400
 
         # Decoded before the quota: a broken upload costs nothing.
         source = _decode_image(image_b64)

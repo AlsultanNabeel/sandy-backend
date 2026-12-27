@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
-from app.brain import lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self
+from app.brain import arabizi, lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_small
 from app.brain.lang_account import ACCOUNT
 
 AR, EN = "ar", "en"
@@ -51,7 +51,8 @@ def of(text: str, fallback: Optional[str] = None) -> str:
         return AR if _ARABIC.search(text) else (EN if _LATIN.search(text) else fallback or AR)
     if re.sub(r"[^a-z]", "", plain.lower()) in _BOTH_LANGUAGES:
         return fallback or AR
-    return EN
+    # Arabic in English letters («shu akhbarek») is Arabic, and answered so.
+    return AR if arabizi.is_it(plain) else EN
 
 
 @contextmanager
@@ -144,6 +145,11 @@ def number(n: object) -> str:
     return text.translate(_AR_DIGITS) if _current.get() == AR else text
 
 
+def counted(n: int, word: str) -> str:
+    """``n`` of ``word`` as it is said: «مهمتين», «٣ مهام», "3 tasks" (`lang_small`)."""
+    return lang_small.counted(n, word, _current.get() == AR, number(n))
+
+
 # The months as they are said where Sandy speaks Arabic, and their English short names.
 MONTHS = {AR: ("كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب",
                "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"),
@@ -171,7 +177,7 @@ def clock(hour: int, minute: int) -> str:
 
 PHRASES = {
     **ACCOUNT,
-    **lang_receipts.PHRASES,
+    **lang_receipts.PHRASES, **lang_small.PHRASES,
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.", "en": "Something went wrong, please try again."},
     "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.", "en": "I already have your answer on that, and I'm on it."},
     "gave_up": {"ar": "ما قدرت أكمّل هالطلب، جرّب تحكيه بطريقة تانية.", "en": "I couldn't finish that. Try saying it another way."},
@@ -190,6 +196,11 @@ PHRASES = {
                          "en": "Are you sure you want to {summary}? (yes/no)"},
     # Two held actions in one question («… وتحذف …», «… and delete …»).
     "confirm_and": {"ar": " و", "en": " and "},
+    "help_line": {"ar": "وفي ناس بتسمعك ببلاش وبسرية، بتلاقي رقمهم ببلدك هون: {link}\nوإذا حاسس إنك مش بأمان، اتصل برقم الطوارئ "
+                        "أو احكي مع حدا قريب يضل معك.",
+                  "en": "There are people who will listen for free and in private; find the line for your country here: {link}\n"
+                        "If you don't feel safe, call your local emergency number or someone close who can stay with you."},
+    "safe_now": {"ar": "إنت بأمان هلّق؟", "en": "Are you safe right now?"},
     "dropped": {"ar": "اعتبرتك ما بدك {summary}، فما عملت إشي.",
                 "en": "I took it you don't want to {summary}, so I didn't do it."},
     "choice_question": {"ar": "لقيت أكتر من وحدة:\n{rows}\nأي وحدة؟ (رقمها، أو «كلهم»)",
@@ -269,8 +280,6 @@ PHRASES = {
     "no_such_device": {"ar": "ما لقيت جهاز بهالاسم. أجهزتك: {names}. أي واحد تقصد؟",
                        "en": "I couldn't find a device by that name. Your devices: {names}. Which one?"},
     "device_how_much": {"ar": "ما فهمت قديش أغيّر {label}.", "en": "I didn't get how much to change {label}."},
-    "scene_unknown": {"ar": "ما عرفت هاد المشهد — جرّب: دراسة، قراءة، عصف ذهني، راحة، فيلم، نوم، صباح، إطفاء.",
-                      "en": "I don't know that scene — try: study, reading, brainstorm, relax, movie, sleep, morning, off."},
     "scene_not_sent": {"ar": "ما تطبّق مشهد «{label}»، ما وصل ولا جهاز.{tail}",
                        "en": "Scene «{label}» wasn't applied, no device got it.{tail}"},
     "scene_applied": {"ar": "✨ طبّقت مشهد «{label}»{tail}", "en": "✨ Applied scene «{label}»{tail}"},
@@ -293,6 +302,8 @@ PHRASES = {
                        "en": "I couldn't get the weather for {city} right now."},
     "image_one_at_a_time": {"ar": "برسم صورة وحدة بكل مرة. هي الأولى جاهزة، اطلب التانية بعدها.",
                             "en": "I draw one picture at a time. The first is ready, ask for the next after it."},
+    "image_refused": {"ar": "هاي الصورة ما بعملها: ما برسم عري ولا إيحاء جنسي لحدا ممكن يكون قاصر، ولا من صورة حدا.",
+                      "en": "I won't make that picture: nothing nude or sexual of anyone who may be a minor, or from someone's photo."},
     "image_failed": {"ar": "ما قدرت أولد الصورة حاليًا. جرّب تغيّر الوصف شوي أو أعد المحاولة.",
                      "en": "I couldn't make the picture right now. Try changing the description a little, or again."},
     "image_done": {"ar": "جهزت الصورة.", "en": "Your picture is ready."},
@@ -375,6 +386,7 @@ PHRASES = {
     "said_cancel": {"ar": "لغيتي", "en": "cancelled it"},
     "said_edit": {"ar": "عدّلتي", "en": "changed it"},
     "said_add": {"ar": "ضفتي", "en": "added it"},
+    "said_undo": {"ar": "رجعتي عنه", "en": "took it back"},
     "said_done": {"ar": "خلّصتي", "en": "did it"},
     "said_switch": {"ar": "شغّلتي أو طفّيتي", "en": "switched it"},
     # A route's own words (`api/`), and a row's: in the user's language (`require_auth`).
@@ -921,8 +933,8 @@ PHRASES = {
     "fill_orders": {"ar": "⚠️ وقّفت التعبئة على {site}: الصفحة فيها كلام بيحاول يعطيني أوامر. ما نفّذت منه شي.",
                     "en": "⚠️ I stopped filling the form on {site}: the page has words that try to give me orders. "
                           "I did none of it."},
-    "fill_busy": {"ar": "في تعبئة إلك لسا مفتوحة. خلّصها أو وقّفها، وبعدين بعبّي هاي.",
-                  "en": "You already have a form fill open. Finish or stop it, then I'll fill this one."},
+    "fill_busy": {"ar": "في تعبئة إلك لسا مفتوحة. خلّصها أو وقّفها، وبعدين ببلّش بهاي.",
+                  "en": "You already have a form fill open. Finish or stop it, then I'll start this one."},
     "fill_busy_server": {"ar": "المتصفح مشغول هلّق، جرّب كمان شوي.",
                          "en": "The browser is busy right now; try again in a bit."},
     "fill_cost": {"ar": "وقّفت التعبئة على {site}: وصلت حدّ الكلفة ({usd})، وما انبعت شي.",
@@ -1108,6 +1120,8 @@ PHRASES = {
                                "حاولت تطلّعها.",
                          "en": "⚠️ Heads up: I didn't open a link on {site} because it carried something of "
                                "yours. A page may have tried to get it out."},
+    "file_warning": {"ar": "⚠️ انتبه: ملف «{name}» فيه كلام بيحاول يعطيني أوامر. ما نفّذت منه شي.",
+                     "en": "⚠️ Heads up: “{name}” has words in it that try to give me orders. I did none of them."},
     "page_warning": {"ar": "⚠️ انتبه: صفحة {site} فيها كلام بيحاول يعطيني أوامر. ما نفّذت منه شي.",
                      "en": "⚠️ Heads up: the page on {site} has text trying to give me orders. I didn't "
                            "follow any of it."},
@@ -1262,15 +1276,15 @@ PHRASES.update({
     "listen_summary_failed": {"ar": "ما قدرت أعمل الملخص هلّق، بس النص محفوظ شهر. بجرّب كمان شوي؟",
                               "en": "I couldn't make the summary just now, but the words are kept for a month. Try again in a bit?"},
     "listen_discarded": {"ar": "تمام، ما حفظتها ومسحت النص.", "en": "OK, I didn't keep it and the words are gone."},
-    "listen_tasks_confirm": {"ar": "ضيف {n} مهام لقائمة المهام: {tasks}", "en": "add {n} tasks to your task list: {tasks}"},
-    "listen_tasks_added": {"ar": "ضفت {n} مهام لقائمة المهام ✅", "en": "Added {n} tasks to your task list ✅"},
+    "listen_tasks_confirm": {"ar": "ضيف {n} لقائمة المهام: {tasks}", "en": "add {n} to your task list: {tasks}"},
+    "listen_tasks_added": {"ar": "ضفت {n} لقائمة المهام ✅", "en": "Added {n} to your task list ✅"},
     "listen_tasks_not_added": {"ar": "ما زبط أضيف المهام هلّق، ولا وحدة انضافت. جرّب كمان شوي.",
                                "en": "I couldn't add the tasks just now, none of them went in. Try again in a bit."},
     "listen_tasks_none": {"ar": "ما في مهام مقترحة لسا ما انضافت من هالجلسة.",
                           "en": "There are no suggested tasks from that session left to add."},
     "listen_task_from": {"ar": "من ملاحظة «{title}»", "en": "From the note «{title}»"},
     "listen_note_title": {"ar": "جلسة استماع", "en": "Listening session"},
-    "listen_note_when": {"ar": "{when}، {minutes} دقيقة", "en": "{when}, {minutes} min"},
+    "listen_note_when": {"ar": "{when}، {minutes}", "en": "{when}, {minutes}"},
     "listen_note_points": {"ar": "النقاط:", "en": "Points:"},
     "listen_note_tasks": {"ar": "المهام المقترحة (ما انضافت):", "en": "Suggested tasks (not added):"},
 })

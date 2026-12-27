@@ -37,9 +37,10 @@ import smtplib
 import ssl
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Iterator, List, Optional, Set
 
 from app.blocks import _base, tasks
 from app.brain import lang, task_diff
@@ -62,6 +63,9 @@ _flushing: Set[str] = set()
 _flushing_lock = threading.Lock()
 # One email, from the line opened to the server's last answer, ends in this.
 TOTAL_S = 30
+# `answers` waits this long at each step, and what it found out holds this long (seconds).
+ANSWERS_IN, ANSWERED_FOR = 6, 60
+_answered_at: Optional[float] = None
 HELD, SENT, FAILED = "held", "sent", "failed"
 # After a failed send: the first wait (doubled each time, to the longest), and how long it is tried.
 RETRY_AFTER, RETRY_AT_MOST, RETRY_FOR = timedelta(minutes=1), timedelta(hours=1), timedelta(hours=24)
@@ -98,17 +102,37 @@ def _post(to: str, subject: str, body: str, html: str = "") -> None:
     msg.set_content(body)
     if html:
         msg.add_alternative(html, subtype="html")
+    with _signed_in(TOTAL_S) as server:
+        server.send_message(msg)
+
+
+@contextmanager
+def _signed_in(wait_s: float) -> Iterator[smtplib.SMTP]:
+    """The mail server, signed in to; an OSError when it does not let us."""
     host, port = _setting("SANDY_SMTP_HOST", "smtp.gmail.com"), int(_setting("SANDY_SMTP_PORT", "587"))
     context = ssl.create_default_context()
-    if port == 465:
-        with _within(smtplib.SMTP_SSL)(host, port, timeout=TOTAL_S, context=context) as server:
-            server.login(user, _setting("SANDY_SMTP_PASSWORD"))
-            server.send_message(msg)
-        return
-    with _within(smtplib.SMTP)(host, port, timeout=TOTAL_S) as server:
-        server.starttls(context=context)
-        server.login(user, _setting("SANDY_SMTP_PASSWORD"))
-        server.send_message(msg)
+    line = _within(smtplib.SMTP_SSL)(host, port, timeout=wait_s, context=context) if port == 465 \
+        else _within(smtplib.SMTP)(host, port, timeout=wait_s)
+    with line as server:
+        if port != 465:
+            server.starttls(context=context)
+        server.login(_setting("SANDY_SMTP_USER"), _setting("SANDY_SMTP_PASSWORD"))
+        yield server
+
+
+def answers() -> bool:
+    """Whether the mail server lets us in now, before he is told something is on its way. The same
+    for every address, so it says nothing of his; a yes is good for `ANSWERED_FOR`."""
+    global _answered_at
+    if _answered_at is not None and time.monotonic() - _answered_at < ANSWERED_FOR:
+        return True
+    try:
+        with _signed_in(ANSWERS_IN):
+            _answered_at = time.monotonic()
+            return True
+    except (OSError, ValueError) as exc:
+        logger.error("[mail] the mail server does not let us in: %s", type(exc).__name__)
+        return False
 
 
 def post(to: str, subject: str, body: str) -> None:

@@ -254,6 +254,12 @@ _END_CALL_APP = (
     "واستعملي الأداة. ممنوع تقولي «سكّرت» إلا لما الأداة تشتغل.")
 
 
+# Said out loud, so with no link: the chat's reply has it (`hard_talk`).
+_HARD_TALK = ("إذا قال إنه ما بده يعيش أو بفكر يأذي حاله، بأي لغة: خدي كلامه بجد وبلطف وبلا مزح ولا أدوات، "
+              "قوليله يتصل برقم الطوارئ ببلده أو يحكي مع حدا قريب يضل معه، وإنه في خطوط بتسمعه ببلاش "
+              "وبيلاقيها بموقع find a helpline، واسأليه: إنت بأمان هلّق؟")
+
+
 def _channel_line() -> str:
     """Where this call is happening, so she knows she is heard, not read."""
     robot = get_voice_channel() == "الروبوت"
@@ -261,7 +267,7 @@ def _channel_line() -> str:
              "بمكالمة صوتية مباشرة معه من التطبيق، بيسمعك وبتسمعيه")
     return (f"هلأ إنتِ {where}. ردّك بينسمع: بدون إيموجي ولا رموز. "
             "ردّي بلغة آخر جملة حكاها، عربي أو إنجليزي، بدون ما تخلطي بينهم.\n"
-            + (_END_CALL_ROBOT if robot else _END_CALL_APP))
+            + (_END_CALL_ROBOT if robot else _END_CALL_APP) + "\n" + _HARD_TALK)
 
 
 def _save_voice_turn(user_text: str, sandy_text: str,

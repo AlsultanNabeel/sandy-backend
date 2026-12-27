@@ -53,6 +53,12 @@ def request(user_id: str, thread_id: str, partial: str) -> None:
         _heard[_key(user_id, thread_id)] = now
 
 
+def _grain(at: datetime) -> datetime:
+    """Mongo keeps milliseconds: compared at that grain, or a stop made in the turn's first
+    millisecond would look older than the turn."""
+    return at.replace(microsecond=at.microsecond // 1000 * 1000)
+
+
 def _fresh(doc, since: Optional[datetime]) -> bool:
     """Recent, and made while this turn ran (`since` = when it began): a stop that
     arrived as the previous turn ended must not cut the next one."""
@@ -61,9 +67,7 @@ def _fresh(doc, since: Optional[datetime]) -> bool:
         return False
     if at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)
-    # Mongo keeps milliseconds: compare at that grain, or a stop made in the turn's
-    # first millisecond would look older than the turn.
-    if since is not None and at < since.replace(microsecond=since.microsecond // 1000 * 1000):
+    if since is not None and at < _grain(since):
         return False
     return datetime.now(timezone.utc) - at < _FRESH
 
@@ -111,9 +115,16 @@ def take(user_id: str, thread_id: str, since: Optional[datetime] = None) -> Opti
     db = get_db()
     if db is None:
         return None
+    key = _key(user_id, thread_id)
     with _heard_lock:
-        _heard.pop(_key(user_id, thread_id), None)
-    doc = db[_COLL].find_one_and_delete({"_id": _key(user_id, thread_id)})
+        # One made before this turn began is another turn's, still to be seen by it: his quick new
+        # message can end before the reply he stopped does.
+        if _fresh({"at": _heard.get(key)}, since):
+            del _heard[key]
+    if since is None:
+        doc = db[_COLL].find_one_and_delete({"_id": key})
+    else:
+        doc = db[_COLL].find_one_and_delete({"_id": key, "at": {"$gte": _grain(since)}})
     return str(doc.get("partial") or "") if _fresh(doc, since) else None
 
 

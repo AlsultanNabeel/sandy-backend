@@ -90,7 +90,8 @@ _HINTS = {
   owner not known: get_me first.""",
     "google_calendar": """  read: list_calendars {} · list_events {startTime, endTime, fullText, pageSize, orderBy: startTime} · get_event {eventId} · suggest_time {attendeeEmails, startTime, endTime}
   act: create_event {summary, startTime, endTime, description, location, attendees: [{email}], allDay} · update_event {eventId, + what changes} · delete_event {eventId} · respond_to_event {eventId, responseStatus: accepted|declined|tentative}
-  times are his local time, YYYY-MM-DDTHH:MM:SS with no offset; an event to change: list_events first for its eventId.""",
+  times are his local time, YYYY-MM-DDTHH:MM:SS with no offset; an event to change: list_events first for its eventId.
+  «شو عندي اليوم/هالأسبوع»، مواعيده أو إذا هو فاضي: list_events لهالوقت أول، مع مواعيده عندك (schedule). recall ذاكرتك مش تقويمه، وما تقولي «ما في مواعيد» قبل ما تقري التقويم.""",
     "buffer": """  posts to the pages he linked there (Facebook, Instagram, LinkedIn…). read: get_account {} (organizationId, timezone) · list_channels {organizationId} (each page's id and service) · list_posts {organizationId, channelIds: [], status: [scheduled|sent|draft|error], first} · get_post {postId} · list_assets {organizationId}
   act: create_post {channelId, text, schedulingType: automatic, mode: shareNow|addToQueue|customScheduled, dueAt (customScheduled only, ISO with offset), assets: [{image: {id}}], metadata} · edit_post {postId, + what changes} · delete_post {postId} (from Buffer only, not from the site) · upload_asset {organizationId, url: a public link to the picture}
   metadata: Facebook {facebook: {type: post}}; Instagram {instagram: {type: post, shouldShareToFeed: true}} and it needs a picture: upload_asset first, then its id in assets. One create_post for each page. Always say mode: shareNow only when he wants it now.""",

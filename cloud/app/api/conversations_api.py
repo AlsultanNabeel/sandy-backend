@@ -38,7 +38,7 @@ from flask import jsonify, request
 from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError
 
 from app.api.auth_handlers import require_auth
-from app.features import chat_lines
+from app.features import chat_lines, threads
 from app.features.chat_lines import scoped_for
 from app.utils.tenant_db import ScopedCollection
 from app.utils.user_profiles import active_user_profile_context
@@ -283,14 +283,16 @@ def turn_status(mongo_db, uid: str, cmid: str, cid: str = "") -> Tuple[str, Opti
     return status, (dict(d.get("result") or {}) if status == "done" else None)
 
 
+def running_turns(mongo_db, uid: str) -> list:
+    """The turns of this user claimed in the last `_REWIND_WAIT_S` and not over."""
+    return [d for d in _turns(mongo_db, uid).find({"status": {"$in": ["processing", "saving"]}}).limit(20)
+            if _age_s(d.get("claimed_at") or d.get("created_at")) < _REWIND_WAIT_S]
+
+
 def turn_running(mongo_db, uid: str) -> bool:
-    """Whether a turn of this user was claimed in the last `_REWIND_WAIT_S` and is not over:
-    a stopped turn keeps running to its next step and saves last, so a rewind now would
-    take back the turn before it."""
-    if mongo_db is None or not uid:
-        return False
-    return any(_age_s(d.get("claimed_at") or d.get("created_at")) < _REWIND_WAIT_S
-               for d in _turns(mongo_db, uid).find({"status": {"$in": ["processing", "saving"]}}).limit(20))
+    """Whether one of his turns is not over: a stopped one keeps running to its next step and saves
+    last, so a rewind now would take back the turn before it."""
+    return mongo_db is not None and bool(uid) and bool(running_turns(mongo_db, uid))
 
 
 def saving_turn(mongo_db, uid: str, cmid: str, cid: str = "") -> bool:
@@ -420,7 +422,7 @@ def _generate_title(coll, cid: str, uid: str, user_msg: str, reply: str) -> None
         ], priority=background.BACKGROUND, user_id=uid, max_tokens=20)
         title = (resp.choices[0].message.content or "").strip().strip('"').strip("«»").strip()
         if title:
-            coll.update_one({"_id": cid, "user_id": uid},
+            coll.update_one({"_id": cid, "user_id": uid, "title_generated": {"$ne": True}},
                             {"$set": {"title": title[:60], "title_generated": True}})
     except Exception:  # noqa: BLE001 — العنوان تحسين، فشله يترك عنوان أول رسالة
         logger.debug("[conversations] title generation failed", exc_info=True)
@@ -617,8 +619,12 @@ def register_conversations_api(app, mongo_db=None):
             return jsonify({"error": "no_user"}), 403
         body = request.get_json(silent=True) or {}
         title = str(body.get("title") or "").strip()[:_TITLE_MAX]
-        coll.update_one({"_id": cid, "user_id": uid},
-                        {"$set": {"title": title, "updated_at": _now()}})
+        if not title:
+            return jsonify({"error": "no_title", "message": lang.say("chat_needs_name")}), 400
+        # His own name for it: one being made of its first words does not replace it.
+        if not coll.update_one({"_id": cid, "user_id": uid}, {"$set": {
+                "title": title, "title_generated": True, "updated_at": _now()}}).matched_count:
+            return jsonify({"error": "not_found", "message": lang.say("chat_missing")}), 404
         return jsonify({"ok": True}), 200
 
     @app.route("/api/conversations/<cid>", methods=["DELETE"])
@@ -630,6 +636,7 @@ def register_conversations_api(app, mongo_db=None):
             return jsonify({"error": "no_user"}), 403
         if coll.delete_one({"_id": cid, "user_id": uid}).deleted_count:
             chat_lines.delete_all(mongo_db, uid, cid)
+            threads.forget(mongo_db, uid, cid)
         return jsonify({"ok": True}), 200
 
     @app.route("/api/conversations/<cid>/messages", methods=["POST"])

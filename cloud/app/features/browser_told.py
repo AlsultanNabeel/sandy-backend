@@ -21,6 +21,19 @@ from app.features.browser_store import BROWSE, DONE, HANDED, HELD, STOPPED, _col
 
 logger = logging.getLogger(__name__)
 
+
+def _in_words(error: str) -> str:
+    """A fault as he can read it: a page that never answered, a browser that did not start or that
+    dropped; any other as it was kept (`browser_job._fault`)."""
+    from app.brain import lang
+    kind = str(error).split(":")[0]
+    if kind.endswith("TimeoutError"):
+        return lang.say("fault_timeout")
+    if kind != "DriverError":
+        return error
+    return lang.say("fault_browser" if any(w in error for w in ("went away", "machine failed", "too much")) else "fault_no_browser")
+
+
 def _forget_question(row: Optional[Dict[str, Any]]) -> None:
     """A fill that ended takes its question with it: an old yes answers nothing, and the
     question is not asked again of a fill that is gone."""
@@ -142,7 +155,7 @@ def _told_search(row: Dict[str, Any]) -> str:
     if reason in ("restart", "lost"):
         return lang.say(f"fill_{reason}", site=site)
     if row.get("error"):
-        return lang.say("browse_broke", site=site, error=row["error"])
+        return lang.say("browse_broke", site=site, error=_in_words(row["error"]))
     return lang.say("browse_failed", site=site, reason=reason or status or "?")
 
 
@@ -267,5 +280,5 @@ def told(row: Dict[str, Any]) -> str:
         return browser_guard.told(reason, site)
     if row.get("error"):
         # Never only «something went wrong»: the error itself, in its own words (`_fault`).
-        return lang.say("fill_broke", site=site, error=row["error"])
+        return lang.say("fill_broke", site=site, error=_in_words(row["error"]))
     return lang.say("fill_failed", site=site, reason=reason or status or "?")

@@ -42,8 +42,8 @@ def test_a_failed_model_answers_in_the_messages_language(brain_db):  # noqa: F81
     class Down:
         def __call__(self, messages, specs, on_text=None):
             return None
-    assert _turn(Down(), "add milk please")["final_response"] == lang.PHRASES["error"]["en"]
-    assert _turn(Down(), "ضيفي حليب")["final_response"] == lang.PHRASES["error"]["ar"]
+    assert _turn(Down(), "add milk please")["final_response"] == lang.PHRASES["no_answer_now"]["en"]
+    assert _turn(Down(), "ضيفي حليب")["final_response"] == lang.PHRASES["no_answer_now"]["ar"]
 
 
 def test_a_reply_with_no_letters_follows_the_conversation(brain_db):  # noqa: F811
@@ -52,7 +52,7 @@ def test_a_reply_with_no_letters_follows_the_conversation(brain_db):  # noqa: F8
     class Down:
         def __call__(self, messages, specs, on_text=None):
             return None
-    assert _turn(Down(), "2")["final_response"] == lang.PHRASES["error"]["en"]
+    assert _turn(Down(), "2")["final_response"] == lang.PHRASES["no_answer_now"]["en"]
 
 
 # ── the honesty check reads English claims as it reads Arabic ones ──────────
@@ -245,7 +245,7 @@ def test_nothing_the_server_says_is_written_in_one_language_only():
 _PROMPTS = {
     "api/daily_nudge_api.py": {"_AGENDA_INSTRUCTION"},
     "api/voice_ws/_config.py": {"_APP_CHANNEL", "_ROBOT_CHANNEL"},
-    "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP"},
+    "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP", "_HARD_TALK"},
     "api/voice_ws/live_relay.py": {"_UNHEARD_QUESTION", "_JOB_DONE_NOTE"},
     "api/voice_ws/speech_lang.py": {"RULE"},
     "brain/essentials.py": {"NOTE"},
@@ -255,6 +255,7 @@ _PROMPTS = {
                          "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS", "LEARNING_RULE",
                          "TABLES_RULE", "LISTEN_RULE", "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE",
                          "RADIO_RULE", "SCENES_RULE", "COMPARE_RULE"},
+    "brain/hard_talk.py": {"NOTE", "_WANT", "_NOT_WANT", "_SOMEWHERE", "_FIGURE"},
     "brain/job_runner.py": {"_RESULT_COMPARE"},
     "brain/loop.py": {"PROMISE_NOTE", "HELD_NOTE"},
     "brain/past_turns.py": {"_BEFORE_THE_DIALECT"},
@@ -269,10 +270,12 @@ _PROMPTS = {
     # Not said at all: the letters a group's word may carry in front, matched in his message.
     "brain/tool_groups.py": {"_PREFIX"},
     "features/day_brief.py": {"_BRIEF", "_BRIEF_CALL"},
+    "features/picture_rules.py": {"_CLOTHES"},
     "features/receipts.py": {"_PROMPT", "_HANDED", "_GIVEN_BACK"},
     "features/research.py": {"_SUMMARY_SYSTEM"},
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},
     "features/vision.py": {"_VISION_CONTEXT"},
+    "utils/text_query.py": {"_SAME", "_MARKS"},
     "features/weekly_summary.py": {"WEEK_PROMPT"},
     "utils/user_profiles.py": {"HAS_NO_NAME"},
 }
@@ -290,7 +293,8 @@ _PROMPT_FUNCTIONS = {
     "brain/context.py": {"devices_line", "facts_block", "profile_block", "reply_language", "skills_block",
                          "_skill_line", "state_block", "people_block", "_person_line",
                          "_focus_line"},
-    "brain/loop.py": {"_resolve_pending", "_rest_note", "_carry_note", "_opened_note", "_user_content"},
+    "brain/loop.py": {"_resolve_pending", "_rest_note", "_carry_note", "_opened_note"},
+    "brain/said_with.py": {"user_content", "remembered_line"},
     "brain/persona.py": {"dialect_line"},
     "brain/tools.py": {"_list_enum"},
     "brain/tools_connections.py": {"block"},
@@ -393,11 +397,11 @@ def test_an_english_reply_is_told_to_carry_no_arabic_endearment():
 # ── a reply in the wrong language is put into the message's ─────────────────
 
 def test_an_arabic_reply_to_an_english_message_is_rewritten_in_english(brain_db):  # noqa: F811
-    model = ScriptedModel(text_reply("تمام، رح أذكّرك بكرا ⏰"), text_reply("OK, I'll remind you tomorrow ⏰"))
+    model = ScriptedModel(text_reply("تمام، تذكيرك بكرا ⏰"), text_reply("OK, your reminder is tomorrow ⏰"))
     state = _turn(model, "remind me tomorrow please")
-    assert state["final_response"] == "OK, I'll remind you tomorrow ⏰"
+    assert state["final_response"] == "OK, your reminder is tomorrow ⏰"
     assert "English" in model.seen[1][0]["content"]
-    assert model.seen[1][-1]["content"].endswith("تمام، رح أذكّرك بكرا ⏰")
+    assert model.seen[1][-1]["content"].endswith("تمام، تذكيرك بكرا ⏰")
 
 
 def test_an_english_reply_to_an_arabic_message_is_rewritten_in_arabic(brain_db):  # noqa: F811

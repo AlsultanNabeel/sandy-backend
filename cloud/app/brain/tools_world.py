@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.brain import lang, takeback
 from app.brain import when as W
 from app.brain.ctx import TurnCtx
+from app.brain.matching import match_key
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +33,22 @@ def _resolve_device(name: str) -> Optional[Dict[str, Any]]:
     device = get_device(name)
     if device is not None:
         return device
+    folded = match_key(name)
     for pub in list_devices():
-        if pub.get("label", "").strip().lower() == name:
+        if folded and match_key(pub.get("label", "")) == folded:
             return get_device(pub["name"])
     return None
+
+
+def _named_in(said: str) -> Optional[Dict[str, Any]]:
+    """The one device he named whole in ``said`` («طفي إضاءة ساندي»), when the call named it by a
+    part of its name; None when it is none or several."""
+    from app.features.device_store import get_device, list_devices
+
+    words = f" {match_key(said)} "
+    hits = [d for d in list_devices() if (key := match_key(d.get("label", "")))
+            and (f" {key} " in words or f" و{key} " in words)]
+    return get_device(hits[0]["name"]) if len(hits) == 1 else None
 
 
 def _confirm_text(label: str, action: str, payload: str) -> str:
@@ -59,8 +72,9 @@ def offline_line(label: str) -> str:
     return lang.say("device_offline", label=label)
 
 
-def _targets(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """(devices, names not found) for one `device`, a list of `devices`, or a `room`."""
+def _targets(args: Dict[str, Any], said: str = "") -> Tuple[List[Dict[str, Any]], List[str]]:
+    """(devices, names not found) for one `device`, a list of `devices`, or a `room`;
+    ``said`` is his message, which settles a single name that is not one of his (`_named_in`)."""
     from app.features.device_store import get_device, list_devices
 
     if args.get("room"):
@@ -71,7 +85,7 @@ def _targets(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
     names = args.get("devices") if isinstance(args.get("devices"), list) else [args.get("device", "")]
     found, missing = [], []
     for n in names:
-        d = _resolve_device(str(n or ""))
+        d = _resolve_device(str(n or "")) or (_named_in(said) if len(names) == 1 else None)
         (found.append(d) if d else missing.append(str(n or "")))
     return found, missing
 
@@ -123,7 +137,7 @@ def device_control(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     relative to where it is («خفّفي الإضاءة شوي»)."""
     from app.features.device_store import list_devices
 
-    devices, missing = _targets(args)
+    devices, missing = _targets(args, ctx.message)
     if not devices:
         known = list_devices()
         if not known:
@@ -167,7 +181,7 @@ def device_state(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     from app.features.device_store import get_device, list_devices
 
     if args.get("device") or args.get("room") or args.get("devices"):
-        devices, missing = _targets(args)
+        devices, missing = _targets(args, ctx.message)
         if not devices:
             return _no(lang.say("not_found_named", said=lang.say("sep").join(missing)) + ".")
     else:
@@ -190,7 +204,7 @@ def _scenes_off(ctx: TurnCtx) -> Optional[Dict[str, Any]]:
 
 
 def scene_apply(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    from app.features.scene_store import apply_scene
+    from app.features.scene_store import apply_scene, list_scenes
 
     off = _scenes_off(ctx)
     if off:
@@ -199,7 +213,8 @@ def scene_apply(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     # apply_scene sends each action once; it reports how many reached their device.
     r = apply_scene(str(args.get("name", "")))
     if not r.get("ok"):
-        return _no(lang.say("scene_unknown"))
+        names = [s.get("label") or s["name"] for s in list_scenes()]
+        return _no(lang.say("scene_unknown", names=lang.say("sep").join(names)) if names else lang.say("scene_none"))
     tail = _passed_over(r)
     if not r.get("sent"):
         return {**_no(lang.say("scene_not_sent", label=r["label"], tail=tail)),
@@ -321,12 +336,14 @@ def _source_photo(args: Dict[str, Any], ctx: TurnCtx) -> Tuple[Optional[bytes], 
 def image(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """One image a turn: each is a paid call, and the reply carries only one. With his photo
     (`attachment_id`, `photo_id`) it is edited, as the app's editor does (since 20 Dec 2026)."""
-    from app.features import vision
+    from app.features import picture_rules, vision
     from app.integrations.azure_flux import FluxTimedOut
 
     if ctx.artifacts.get("image_bytes"):
         return _no(lang.say("image_one_at_a_time"))
     prompt = str(args.get("prompt") or ctx.message or "").strip()
+    if picture_rules.refused(prompt, ctx.message, photo=bool(args.get("attachment_id") or args.get("photo_id"))):
+        return _no(lang.say("image_refused"))
     source, named = _source_photo(args, ctx)
     if named and source is None:
         return _no(lang.say("image_no_photo"))

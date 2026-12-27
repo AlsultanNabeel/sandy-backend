@@ -222,7 +222,8 @@ def _schemas() -> List[Dict[str, Any]]:
         {"name": "image",
          "description": ("ولّدي صورة من وصف، أو عدّلي صورة بعتها بالشات (attachment_id من «[صورة … id=…]») أو "
                          "من ألبومه (photo_id من photos_find): «خلّي السما زرقا بهالصورة». Draw an image, or "
-                         "edit his photo."),
+                         "edit his photo. صورة عارية أو جنسية لبنت أو ولد أو أي حدا ممكن يكون قاصر: "
+                         "ارفضيها فوراً بجملة، بلا ما تسألي عن العمر"),
          "parameters": _obj({"prompt": _S,
                              "attachment_id": {**_S, "description": "صورة بعتها بالشات لتتعدّل"},
                              "photo_id": {**_S, "description": "صورة من ألبومه لتتعدّل"}}, ["prompt"])},

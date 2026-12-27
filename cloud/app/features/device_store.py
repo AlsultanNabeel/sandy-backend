@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
+from app.brain.matching import match_key
 from app.utils.tenant_db import scoped
 from app.db import configure, get_db
 
@@ -71,6 +72,25 @@ def _coerce_int(value: Any) -> Optional[int]:
         return int(str(value).strip())
     except (TypeError, ValueError):
         return None
+
+
+def _one_of(names: List[str], *said: str) -> str:
+    """The one of ``names`` he or the model said: as it is, else spelled another way or with its
+    «ال» («التشغيل» for «تشغيل»); "" when it is none of them, or several."""
+    for word in said:
+        if word in names:
+            return word
+    for word in said:
+        want = _bare_name(word)
+        hits = [n for n in names if want and _bare_name(n) == want]
+        if len(hits) == 1:
+            return hits[0]
+    return ""
+
+
+def _bare_name(name: str) -> str:
+    key = match_key(name)
+    return key[2:] if key.startswith("ال") and len(key) > 4 else key
 
 
 def command_payload(device: Dict[str, Any], action: str,
@@ -131,14 +151,14 @@ def command_payload(device: Dict[str, Any], action: str,
 
     if ctype == "enum":
         values = [str(v).strip().lower() for v in (meta.get("values") or [])]
-        chosen = raw if raw in values else (action if action in values else "")
+        chosen = _one_of(values, raw, action)
         if chosen:
             return {"ok": True, "payload": chosen}
         return {"ok": False, "error": "bad_value", "allowed": values}
 
     if ctype == "ir":
         buttons = {str(k).strip().lower(): v for k, v in (meta.get("buttons") or {}).items()}
-        btn = raw if raw in buttons else (action if action in buttons else "")
+        btn = _one_of(list(buttons), raw, action)
         # A name saved with no code (from an app before Dec 2026) has nothing to send.
         if btn and str(buttons[btn] or "").strip():
             return {"ok": True, "payload": str(buttons[btn]), "button": btn}
