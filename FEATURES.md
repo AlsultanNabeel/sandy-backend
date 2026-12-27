@@ -50,7 +50,9 @@ chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
 **Chat.** Type to her in the Sandy tab, or in the ask bar on Today. Her reply streams in as she
 writes it. While she works you see a short line of what she's doing ("searching for iPhone
 prices…") when the `live_status` switch is on. Conversations are saved, titled, and searchable.
-If a message gets cut off and the app sends it again, she never runs it twice. A
+If a message gets cut off and the app sends it again, she never runs it twice. Hold any message
+of yours to edit it: what came after it goes, what she did there is taken back, and she answers
+again from the edited one. A
 line written with no internet waits, photos and all, and goes by itself when the line is back
 within ten minutes; after that the app asks before sending it. The Sandy tab is
 one chat: «دوّري على…» searches and «ارسميلي…» draws right there, no separate screens. A

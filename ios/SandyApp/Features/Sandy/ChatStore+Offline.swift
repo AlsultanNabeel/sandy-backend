@@ -109,7 +109,7 @@ extension ChatStore {
         let line = messages.remove(at: idx)
         forgetUnsent(api, line.clientMsgId, line.failedSend)
         // The line being edited is gone: what he typed goes as a new one.
-        editingLast = false
+        editing = nil
         errorMessage = ""
         if let cid = currentID { saveLines(api, id: cid) }
     }

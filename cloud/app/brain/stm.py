@@ -266,6 +266,38 @@ def rewind(thread_id: str, user_id: str, *, msg_id: str = "",
     return effects
 
 
+def rewind_to(thread_id: str, user_id: str, *, msg_id: str, since: str, before: List[Dict[str, Any]],
+              again: bool) -> Tuple[List[Dict[str, Any]], bool]:
+    """Forget the app's line ``msg_id``, written at ``since``, and every turn after it. When memory
+    no longer holds that line, ``before`` (the lines before it, as turns) takes the place of what
+    it holds. ``again``: a summary that told of these turns is gone, so those left are summarised
+    anew. Returns what the forgotten replies did to the blocks, and whether that is all of it."""
+    coll = _stm_collection()
+    if coll is None:
+        return [], False
+    effects: List[Dict[str, Any]] = []
+    found: List[bool] = []
+
+    def without_them(doc: Dict[str, Any]) -> Dict[str, Any]:
+        turns = list(doc.get("history") or [])
+        named = [i for i, t in enumerate(turns) if t.get("role") == "user" and t.get("msg_id") == msg_id]
+        at = named[-1] if named else next(
+            (i for i, t in enumerate(turns) if str(t.get("timestamp") or "") >= since), len(turns))
+        found[:] = [bool(named)]
+        effects[:] = [e for t in turns[at:] for e in t.get("effects") or []]
+        left = turns[:at] or before
+        if again:
+            left = [{**t, "summarized": False} for t in left]
+        waiting = [m for m in doc.get("waiting") or [] if str(m.get("timestamp") or "") < since]
+        return {"history": left, "waiting": waiting, "user_id": str(user_id),
+                "updated_at": datetime.now(timezone.utc)}
+    try:
+        _change(coll, f"{thread_id}:{user_id}", without_them)
+    except PyMongoError as exc:  # memory is never worth a failed reply
+        logger.warning("[stm] rewind to an older line failed: %s", exc)
+    return effects, found == [True]
+
+
 def cut_last(thread_id: str, user_id: str, text: str, *, msg_id: str = "") -> None:
     """The last reply, as the user saw it before stopping it (the turn was already over). With
     ``msg_id`` only the reply to that line: one that never reached memory leaves the reply

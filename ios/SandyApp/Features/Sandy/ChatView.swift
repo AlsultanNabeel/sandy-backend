@@ -133,7 +133,7 @@ struct ChatView: View {
             Task { await store.lineIsBack(api: state.api) }
         }
         // An edit ended by opening another conversation takes its line out of the field too.
-        .onChange(of: store.editingLast) { _, editing in if !editing { input = "" } }
+        .onChange(of: store.editing) { _, line in if line == nil { input = "" } }
         // «احكيلها» on a detail card: the row named in the field, ready for his words.
         .onReceive(ChatPrefill.shared.$text) { words in
             guard let words else { return }

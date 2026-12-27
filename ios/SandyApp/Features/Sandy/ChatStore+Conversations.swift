@@ -16,7 +16,7 @@ extension ChatStore {
         olderFrom = nil
         conversations = []
         currentID = nil
-        editingLast = false
+        editing = nil
         errorMessage = ""
         sending = false
         replying = false
@@ -104,6 +104,8 @@ extension ChatStore {
         let mine = opening
         let loaded = try? await api.getConversation(id: id)
         guard mine == opening else { return }
+        // Opened again while he edits a line: the edit stays on it. Another conversation ends it.
+        let edited = id == currentID ? messages.first { $0.id == editing }?.clientMsgId : nil
         if let r = loaded {
             messages = r.messages
             olderFrom = r.next
@@ -121,7 +123,7 @@ extension ChatStore {
         }
         showUnsent(api, cid: id)
         errorMessage = ""
-        if id != currentID { editingLast = false }
+        editing = edited.flatMap { line in messages.last { $0.clientMsgId == line }?.id }
         currentID = id
         UserDefaults.standard.set(id, forKey: currentKey)
         await lineIsBack(api: api)
@@ -271,7 +273,7 @@ extension ChatStore {
         opening += 1
         messages = []
         olderFrom = nil
-        editingLast = false
+        editing = nil
         errorMessage = ""
         currentID = nil
         UserDefaults.standard.removeObject(forKey: currentKey)

@@ -4108,7 +4108,11 @@ so folders are organisation only.
   and nothing in memory is touched when nothing was dropped. The app names the line
   (`client_msg_id` in the rewind); when it is not the conversation's last user line (it never
   arrived, or this rewind already ran) nothing is dropped, so editing a line that failed
-  leaves the turn before it alone. An older app names none and gets the old behaviour; it is refused, 409 `turn_running`, while a turn of the same
+  leaves the turn before it alone. An older line of his is edited the same way, with `and_after`
+  in the rewind: it and all that came after it go, from the conversation, from memory, from the
+  summaries made since and from the question held (`threads.rewind_to`), and what those replies
+  did is taken back; when memory no longer held them all, the answer says so
+  (`rewind_kept_old`). The app says what will go while he edits. An older app names none and gets the old behaviour; it is refused, 409 `turn_running`, while a turn of the same
   user is still running, for two minutes at most (`conversations_api.turn_running`), and the app
   keeps both actions closed from «stop» until the server has the stop, and resends nothing when the
   rewind was refused: every block write in a turn is journaled with its before-state

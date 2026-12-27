@@ -10,10 +10,11 @@ documents of their own, all through `features/chat_lines.py` (a fill's progress 
        them, while there is one. Without `limit` the whole thread: the app from before pages
        asks for none, and has no way to ask for the rest.
   POST /api/conversations/<cid>/messages · GET /api/conversations/search?q=
-  POST /api/conversations/<cid>/rewind {keep_user}: drop the last reply (and, unless
+  POST /api/conversations/<cid>/rewind {keep_user, client_msg_id, and_after}: drop the last reply (and, unless
        keep_user, the line it answered) here and in Sandy's memory of the thread, and take
        back what that reply did to the blocks, so the app can regenerate a reply or resend
-       an edited last message in its place.
+       an edited last message in its place. With `and_after` the line named is any of his: it
+       and all that came after it go (`threads.rewind_to`), for an older message he edits.
        Refused (409 `turn_running`) while a turn of the same user is still running, for
        two minutes at most.
   POST /api/conversations/<cid>/stop {partial, client_msg_id}: the reply was stopped.
@@ -556,6 +557,24 @@ def _cut_line(mongo_db, uid: str, cid: str, cmid: str, partial: str) -> None:
         chat_lines.take_out(mongo_db, uid, cid, "reply_to", cmid)
 
 
+def _taken_back(mongo_db, uid: str, effects: list) -> Tuple[int, str]:
+    """What dropped replies did (added, changed, deleted) goes back; devices stay as they are.
+    How many rows, and what he is told when it would pass his tables' limits: it all stays."""
+    from app.blocks import _base as blocks_base
+    from app.blocks.table_fields import TableError
+    with active_user_profile_context({"chat_id": uid}):
+        try:
+            return blocks_base.undo(effects, mongo_db), ""
+        except TableError as exc:
+            logger.warning("[conversations] the dropped reply's writes stay: %s", exc.code)
+            return 0, lang.say("rewind_kept")
+
+
+def _rewound(dropped: int, undone: int, kept: str):
+    # `kept` is never silent: what the old reply wrote stays, and he is told so.
+    return jsonify({"ok": True, "dropped": dropped, "undone": undone, **({"kept": kept} if kept else {})}), 200
+
+
 def register_conversations_api(app, mongo_db=None):
     def _coll():
         return None if mongo_db is None else mongo_db["conversations"]
@@ -680,6 +699,11 @@ def register_conversations_api(app, mongo_db=None):
                             "message": lang.say("still_stopping")}), 409
         if not coll.find_one({"_id": cid, "user_id": uid}, {"_id": 1}):
             return jsonify({"error": "not_found"}), 404
+        line = chat_lines.asked(mongo_db, uid, cid, about) if about and body.get("and_after") else None
+        if line is not None:
+            dropped, effects, whole = threads.rewind_to(mongo_db, uid, cid, line)
+            undone, kept = _taken_back(mongo_db, uid, effects)
+            return _rewound(dropped, undone, kept or ("" if whole else lang.say("rewind_kept_old")))
         msgs = chat_lines.newest(mongo_db, uid, cid, _REWIND_LINES if about else 2)
         tail = [m.get("role") for m in msgs]
         drop = 0
@@ -698,23 +722,12 @@ def register_conversations_api(app, mongo_db=None):
         chat_lines.drop(mongo_db, uid, msgs[len(msgs) - drop:])
         undone, kept = 0, ""
         if drop and line is not None:
-            from app.blocks import _base as blocks_base
             from app.brain import stm
-            # What the dropped reply did (added, changed, deleted) goes back; devices stay
-            # as they are. Memory forgets the turn only when it is this line's.
-            effects = stm.rewind(cid, uid, msg_id=str(line.get("answered_as") or line.get("client_msg_id") or ""),
-                                 text=str(line.get("text") or ""))
-            from app.blocks.table_fields import TableError
-            with active_user_profile_context({"chat_id": uid}):
-                try:
-                    undone = blocks_base.undo(effects, mongo_db)
-                except TableError as exc:  # it would pass his tables' limits: it all stays
-                    logger.warning("[conversations] the dropped reply's writes stay: %s", exc.code)
-                    kept = lang.say("rewind_kept")
-        body = {"ok": True, "dropped": drop, "undone": undone}
-        if kept:  # never silent: what the old reply wrote stays, and he is told so
-            body["kept"] = kept
-        return jsonify(body), 200
+            # Memory forgets the turn only when it is this line's.
+            undone, kept = _taken_back(mongo_db, uid, stm.rewind(
+                cid, uid, msg_id=str(line.get("answered_as") or line.get("client_msg_id") or ""),
+                text=str(line.get("text") or "")))
+        return _rewound(drop, undone, kept)
 
     @app.route("/api/conversations/<cid>/stop", methods=["POST"])
     @require_auth

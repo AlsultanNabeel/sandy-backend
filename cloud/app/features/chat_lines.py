@@ -99,6 +99,16 @@ def take_out(mongo_db, uid: str, cid: str, name: str, value: str) -> None:
     _lines(mongo_db, uid).delete_many({"conversation_id": cid, name: value})
 
 
+def asked(mongo_db, uid: str, cid: str, cmid: str) -> Optional[dict]:
+    """His line under that id, None when it is not in the conversation."""
+    return _lines(mongo_db, uid).find_one({"conversation_id": cid, "role": "user", "client_msg_id": cmid})
+
+
+def drop_from(mongo_db, uid: str, cid: str, seq: int) -> int:
+    """The line numbered `seq` and all that came after it, gone. How many they were."""
+    return _lines(mongo_db, uid).delete_many({"conversation_id": cid, "seq": {"$gte": seq}}).deleted_count
+
+
 def drop(mongo_db, uid: str, rows: List[dict]) -> None:
     """`rows`, lines as `newest` gave them, gone."""
     _lines(mongo_db, uid).delete_many({"_id": {"$in": [r["_id"] for r in rows]}})

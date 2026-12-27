@@ -417,6 +417,8 @@ PHRASES = {
     "update_robot": {"ar": "نسختي صارت قديمة، رح أتحدّث هلّق. خلّيني عالواي فاي.", "en": "My version is too old, I'm updating now. Keep me on Wi-Fi."},
     "rewind_kept": {"ar": "انتبه: اللي عملته بالرد القديم ضل بجداولك، لأنه رجوعه بيتعدّى حدودها. شيله بإيدك إذا بدك.",
                     "en": "Heads up: what the old reply did stays in your tables, since taking it back would pass their limits. Remove it yourself if you want."},
+    "rewind_kept_old": {"ar": "انتبه: الرسالة قديمة، فاللي ضفته أو غيّرته بالردود اللي انمسحت يمكن ضل بعضه زي ما هو. راجعه إذا بهمّك.",
+                        "en": "Heads up: that message is old, so some of what I added or changed in the replies that are gone may still be there. Check it if it matters."},
     "image_needs_both": {"ar": "لازم وصف وصورة مع بعض.", "en": "I need both a description and a picture."},
     "image_edit_failed": {"ar": "ما قدرت أعدّل الصورة هلّق. جرّب كمان شوي.",
                           "en": "I couldn't edit the picture right now. Try again in a bit."},

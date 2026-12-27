@@ -126,11 +126,14 @@ def update(entry_id: str, *, text: Optional[str] = None,
     return True
 
 
-def of_thread(thread_id: str) -> List[str]:
-    """The ids of the summaries made of one conversation (`brain/stm`)."""
+def of_thread(thread_id: str, since: Optional[datetime] = None) -> List[str]:
+    """The ids of the summaries made of one conversation (`brain/stm`), or only those made from
+    ``since`` on."""
     coll = _base.coll(_base.ENTRIES)
-    return [] if coll is None or not thread_id else [
-        d["_id"] for d in coll.find({"kind": "summary", "data.thread_id": thread_id}, {"_id": 1})]
+    query: Dict[str, Any] = {"kind": "summary", "data.thread_id": thread_id}
+    if since is not None:
+        query["at"] = {"$gte": since}
+    return [] if coll is None or not thread_id else [d["_id"] for d in coll.find(query, {"_id": 1})]
 
 
 def delete(entry_id: str) -> bool:

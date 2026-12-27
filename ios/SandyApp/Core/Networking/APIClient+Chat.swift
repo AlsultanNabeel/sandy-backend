@@ -322,10 +322,13 @@ extension APIClient {
     /// Drops the last reply (and, unless `keepUser`, the line it answered) on the server and
     /// in Sandy's memory of the thread, before a regenerate or an edited resend. Returns the
     /// server's warning when the old reply's writes could not be taken back (they stay), else nil.
-    /// `line` is the user's line it is about: the server drops nothing when its last is another.
-    func rewindConversation(id: String, keepUser: Bool, line: String?) async throws -> String? {
+    /// `line` is the user's line it is about: the server drops nothing when its last is another,
+    /// unless `andAfter`: an older line, which goes with all that came after it.
+    func rewindConversation(id: String, keepUser: Bool, line: String?,
+                            andAfter: Bool = false) async throws -> String? {
         let r: RewindResult = try await fetch("/api/conversations/\(id)/rewind", method: "POST",
-                                              body: Rewind(keep_user: keepUser, client_msg_id: line))
+                                              body: Rewind(keep_user: keepUser, client_msg_id: line,
+                                                           and_after: andAfter))
         return r.kept
     }
 
@@ -367,5 +370,6 @@ extension APIClient {
 private struct Rewind: Encodable {
     let keep_user: Bool
     let client_msg_id: String?
+    let and_after: Bool
 }
 private struct RewindResult: Decodable { let kept: String? }
