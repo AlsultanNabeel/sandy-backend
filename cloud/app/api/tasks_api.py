@@ -62,7 +62,8 @@ def _shown(row: Dict[str, Any], unseen: Dict[str, int]) -> Dict[str, Any]:
             "every_minutes": tasks.every_minutes(row),
             "status": "paused" if row.get("status") == "paused" else "running",
             "next_at": iso(row.get("fire_at")), "failures": int(saw.get("failures") or 0),
-            "last_error": saw.get("last_error") or "", "last_result": saw.get("last_result") or "",
+            "last_error": lang.say("task_check_broke") if saw.get("last_error") else "",
+            "last_result": saw.get("last_result") or "",
             "unseen": unseen.get(row["id"], 0), "delivery": tasks.how(row),
             "lang": (row.get("payload") or {}).get("lang") or lang.AR}
 

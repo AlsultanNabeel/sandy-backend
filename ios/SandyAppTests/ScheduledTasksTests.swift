@@ -112,6 +112,8 @@ final class ScheduledTasksTests: XCTestCase {
         let task = gold()
         XCTAssertTrue(TaskEditSheet.change(from: task, words: "check gold ", minutes: 60,
                                            way: .hourly).isEmpty)
+        XCTAssertEqual(TaskEditSheet.change(from: task, words: "check gold", minutes: 60, way: task.way,
+                                            name: " Silver "), TaskChange(title: "Silver"))
         let c = TaskEditSheet.change(from: task, words: "check silver", minutes: 120,
                                      way: TaskDelivery(mode: TaskDelivery.daily, at: "21:00"))
         XCTAssertEqual(c.instructions, "check silver")

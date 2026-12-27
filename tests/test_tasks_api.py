@@ -89,6 +89,7 @@ def test_the_list_shows_each_task_with_its_state_and_what_he_has_not_seen(c):
     assert row["every_minutes"] == 60 and row["instructions"] == "check the gold price"
     assert row["unseen"] == 2 and row["failures"] == 1 and row["last_result"] == "down 1%"
     assert row["next_at"].endswith("+00:00")
+    assert row["last_error"] and "RuntimeError" not in row["last_error"]
 
 
 def test_a_user_sees_and_touches_only_his_own_tasks(c):
