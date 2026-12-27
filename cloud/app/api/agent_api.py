@@ -200,6 +200,20 @@ def register_agent_api(app, *, mongo_db=None):
         cmid = body.get("client_msg_id")
         return cmid if valid_client_id(cmid) else ""
 
+    def _asked(claims):
+        """((the body, his words, his role, his id, the send's id, the conversation), None) of a
+        chat request, or (None, its refusal)."""
+        body = request.get_json(silent=True) or {}
+        message, unread = line_of(body)
+        if unread is not None:
+            return None, unread
+        user_id = claims.get("user_id") or ""
+        refused = _conversation_refusal(user_id, body)
+        if refused is not None:
+            return None, refused
+        return (body, message, claims["role"], user_id, _client_msg_id(body),
+                str(body.get("conversation_id") or "").strip()), None
+
     places = answer_places.in_app(app)
 
     def _admitted(kind, parts, role, user_id, cmid, cid):
@@ -226,22 +240,12 @@ def register_agent_api(app, *, mongo_db=None):
     @require_auth
     @_timed("agent")
     def web_agent(claims):
-        body = request.get_json(silent=True) or {}
-
-        message, unread = line_of(body)
-        if unread is not None:
-            return unread
-
-        role = claims["role"]
-        user_id = claims.get("user_id") or ""
-
-        refused = _conversation_refusal(user_id, body)
+        asked, refused = _asked(claims)
         if refused is not None:
             return refused
+        body, _, role, user_id, cmid, cid = asked
         # Idempotency: a retried send (same client_msg_id, same conversation) is
         # answered from the ledger — never run, never metered twice.
-        cmid = _client_msg_id(body)
-        cid = str(body.get("conversation_id") or "").strip()
         if cmid:
             with turn_timing.step("claim"):
                 turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
@@ -294,23 +298,14 @@ def register_agent_api(app, *, mongo_db=None):
         """/api/agent with the chat reply streamed token by token over SSE (accounts only)."""
         from app.brain.model import clear_stream_hooks, set_stream_hooks
 
-        body = request.get_json(silent=True) or {}
-        message, unread = line_of(body)
-        if unread is not None:
-            return unread
-
-        role = claims["role"]
-        user_id = claims.get("user_id") or ""
-
-        refused = _conversation_refusal(user_id, body)
+        asked, refused = _asked(claims)
         if refused is not None:
             return refused
+        body, message, role, user_id, cmid, cid = asked
 
         sse_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
         # A retry of a send the network cut: replay the stored reply, or wait for the running one.
-        cmid = _client_msg_id(body)
-        cid = str(body.get("conversation_id") or "").strip()
         if cmid:
             with turn_timing.step("claim"):
                 turn, cached = claim_turn(mongo_db, user_id, cmid, cid)
