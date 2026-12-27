@@ -56,6 +56,8 @@ struct OnboardingView: View {
             await refreshNotifStatus()
             refreshMicStatus()
         }
+        .onAppear(perform: resume)
+        .onChange(of: draft) { _, new in new.save(userId: state.api.currentUserId) }
         // رجعنا من نافذة الإذن أو من الإعدادات → نحدّث حالة البطاقات.
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
@@ -419,6 +421,18 @@ struct OnboardingView: View {
         }
     }
 
+    private var draft: OnboardingDraft {
+        OnboardingDraft(page: page, name: preferredName, interests: interests)
+    }
+
+    /// Back where he was when the app was closed in the middle.
+    private func resume() {
+        guard let kept = OnboardingDraft.load(userId: state.api.currentUserId) else { return }
+        page = min(max(kept.page, 0), pageCount - 1)
+        preferredName = kept.name
+        interests = kept.interests
+    }
+
     // MARK: - الحفظ (نفس العقد)
 
     private func save() {
@@ -429,6 +443,7 @@ struct OnboardingView: View {
             do {
                 // Through the app's state, so Today and the chat greet with it at once.
                 try await state.saveProfile(preferredName: name, interests: chosen)
+                OnboardingDraft.forget(userId: state.api.currentUserId)
                 Haptics.play(.success)
                 state.onboardingDoneCached = true
                 state.stage = .chat
