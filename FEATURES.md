@@ -141,7 +141,8 @@ others' last turns. Older conversations are summarised so she can still find the
 
 **Related memory**: for each message she also gets the few past entries closest in meaning.
 
-**Daily nudge and weekly summary.** A morning push with your day. With `routines` on you can also
+**Daily nudge and weekly summary.** A morning push with your day. Every other day she asks a
+question to know you better; skip it, or stop her questions, on Today or by talk. With `routines` on you can also
 ask for a weekly summary by email and push, on the day and hour you choose.
 
 In the map: §2.4 (tools), §2.5 (memory), §2.12 (the blocks).

@@ -85,6 +85,7 @@ ROUTES: dict[str, tuple[set[str], tuple[str, ...]]] = {
     # daily-nudge
     "/api/daily-nudge": ({"GET"}, APP),
     "/api/daily-nudge/answer": ({"POST"}, APP),
+    "/api/daily-nudge/skip": ({"POST"}, APP),
     # devices
     "/api/devices": ({"GET", "POST"}, APP),
     "/api/devices/<name>": ({"DELETE", "PATCH"}, APP),

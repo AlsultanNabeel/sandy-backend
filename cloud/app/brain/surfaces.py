@@ -129,6 +129,7 @@ ACTIONS: Dict[str, Entry] = {
     "POST /api/schedules/armed": a("the phone saying which alarms it holds"),
     "GET /api/daily-nudge": t("day_brief"),
     "POST /api/daily-nudge/answer": t("remember"),
+    "POST /api/daily-nudge/skip": t("notifications"),
     "GET /api/hub": t("day_brief"),
     "POST /api/hub/answer": s("a held question is answered by saying yes or no to her"),
     # ── people, photos, pages, tables ────────────────────────────────────────────

@@ -10,12 +10,14 @@ struct NotificationPrefs: Codable, Equatable {
     var reminders = true
     var daily = true
     var proactive = true
+    /// Her question of the day, on Today and in the daily push.
+    var question = true
     /// "HH:MM", or "" for no quiet hours.
     var quietStart = ""
     var quietEnd = ""
 
     enum CodingKeys: String, CodingKey {
-        case reminders, daily, proactive
+        case reminders, daily, proactive, question
         case quietStart = "quiet_start"
         case quietEnd = "quiet_end"
     }
@@ -83,6 +85,20 @@ struct NotificationPrefs: Codable, Equatable {
     }
 }
 
+extension NotificationPrefs {
+    /// A switch not there (kept before it existed) has its default, and the rest is not lost.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        reminders = try c.decodeIfPresent(Bool.self, forKey: .reminders) ?? reminders
+        daily = try c.decodeIfPresent(Bool.self, forKey: .daily) ?? daily
+        proactive = try c.decodeIfPresent(Bool.self, forKey: .proactive) ?? proactive
+        question = try c.decodeIfPresent(Bool.self, forKey: .question) ?? question
+        quietStart = try c.decodeIfPresent(String.self, forKey: .quietStart) ?? quietStart
+        quietEnd = try c.decodeIfPresent(String.self, forKey: .quietEnd) ?? quietEnd
+    }
+}
+
 struct NotificationSettingsView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -100,6 +116,7 @@ struct NotificationSettingsView: View {
                 Toggle(lang.s("settings.reminders"), isOn: $prefs.reminders)
                 Toggle(lang.s("settings.daily"), isOn: $prefs.daily)
                 Toggle(lang.s("settings.proactive"), isOn: $prefs.proactive)
+                Toggle(lang.s("settings.question"), isOn: $prefs.question)
             } footer: {
                 Text(lang.s("settings.kindsNote"))
             }

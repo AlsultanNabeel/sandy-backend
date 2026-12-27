@@ -1,7 +1,8 @@
 """Which notifications a user wants, and their quiet hours (Profile › Notifications).
 
-Kept on `sandy_users.notifications`: {reminders, daily, proactive: bool,
-quiet_start, quiet_end: "HH:MM" or ""}. The phone applies them to what it rings
+Kept on `sandy_users.notifications`: {reminders, daily, proactive, question: bool,
+quiet_start, quiet_end: "HH:MM" or ""}. ``question`` is her question of the day, on Today and
+in the daily push alike: off, every day has the line about his day instead. The phone applies them to what it rings
 itself; the server applies them to its pushes: a kind switched off is not pushed,
 and a push inside the quiet hours arrives silently.
 """
@@ -15,8 +16,9 @@ from typing import Any, Dict, Optional, Tuple
 from app.features import users_store
 from app.utils.time import USER_TZ
 
-DEFAULTS: Dict[str, Any] = {"reminders": True, "daily": True, "proactive": True,
+DEFAULTS: Dict[str, Any] = {"reminders": True, "daily": True, "proactive": True, "question": True,
                             "quiet_start": "", "quiet_end": ""}
+SWITCHES = tuple(k for k, v in DEFAULTS.items() if isinstance(v, bool))
 # A schedule kind or push → the switch that governs it.
 KIND_SWITCH = {"reminder": "reminders", "daily_nudge": "daily", "summary_nudge": "daily"}
 _CLOCK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -32,7 +34,7 @@ def clean(body: Dict[str, Any], user_id: str = "") -> Dict[str, Any]:
     is on or off, nothing else), `time_format`, `quiet_needs_both` (one end set, and the other not
     kept for ``user_id`` either)."""
     out: Dict[str, Any] = {}
-    for key in ("reminders", "daily", "proactive"):
+    for key in SWITCHES:
         if key in body:
             if not isinstance(body[key], bool):
                 raise ValueError("bad_switch")

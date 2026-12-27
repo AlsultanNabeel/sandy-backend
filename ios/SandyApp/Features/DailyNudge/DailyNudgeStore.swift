@@ -33,7 +33,7 @@ final class DailyNudgeStore: ObservableObject {
     /// card existed to ask.
     private var userScope = ""
 
-    /// The day his answer went, kept on the phone by day (not as a flag, or tomorrow's would
+    /// The day he was done with it here (answered or skipped), kept on the phone by day (not as a flag, or tomorrow's would
     /// never show): kept in memory only, the question came back after a relaunch.
     private static let answerKey = "sandy.nudge.answeredOn"
 
@@ -71,7 +71,10 @@ final class DailyNudgeStore: ObservableObject {
             answer = ""
             sendFailed = false
         }
-        guard loadedDay == nil, !fetching else { return }
+        // A question still open is asked about again: he may have answered or skipped it on
+        // another device, or told Sandy to stop them. Never under what he is writing.
+        let stillOpen = nudge?.isQuestion == true && !answered && !submitting && answer.isEmpty
+        guard loadedDay == nil || stillOpen, !fetching else { return }
         fetching = true
         defer { fetching = false }
         answered = UserDefaults.standard.string(forKey: Self.answerKey) == scopedToday
@@ -98,9 +101,35 @@ final class DailyNudgeStore: ObservableObject {
         }
     }
 
-    /// هل نعرض البطاقة أصلاً؟ لا لو ما في محتوى، أو أُجيب/أُغلق اليوم.
+    /// «إكس»: not today, on any of his devices. Gone at once; back when the server did not hear.
+    func skip(api: APIClient) async -> Bool {
+        guard let n = nudge, n.isQuestion, !answered else { return true }
+        answered = true
+        UserDefaults.standard.set(scopedToday, forKey: Self.answerKey)
+        do {
+            try await api.skipDailyNudge(qid: n.qid)
+            return true
+        } catch {
+            answered = false
+            UserDefaults.standard.removeObject(forKey: Self.answerKey)
+            return false
+        }
+    }
+
+    /// No more questions of the day, until he turns them back on in Profile › Notifications.
+    func stopQuestions(api: APIClient) async {
+        var prefs = NotificationPrefs.current
+        prefs.question = false
+        objectWillChange.send()     // `isVisible` reads the switch
+        await NotificationPrefs.change(to: prefs, api: api)
+    }
+
+    /// هل نعرض البطاقة أصلاً؟ لا لو ما في محتوى، أو أُجيب/أُغلق اليوم، أو أسئلتها موقوفة.
     var isVisible: Bool {
         guard let n = nudge, n.hasContent, !answered else { return false }
-        return true
+        return !n.isQuestion || NotificationPrefs.current.question
     }
+
+    /// Whether what is shown is a question, with its field and its X.
+    var asks: Bool { isVisible && nudge?.isQuestion == true }
 }

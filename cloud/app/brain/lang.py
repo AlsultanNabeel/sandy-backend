@@ -329,6 +329,7 @@ PHRASES = {
     "nudge_q_one_reminder": {"ar": "لو بذكّرك بإشي وحيد كل يوم، شو بدك يكون؟",
                              "en": "If I reminded you of just one thing every day, what would it be?"},
     "nudge_q_hobby": {"ar": "شو هوايتك اللي نفسك ترجعلها؟", "en": "Which hobby would you love to get back to?"},
+    "nudge_no_question": {"ar": "ما في سؤال اليوم لتتخطّاه.", "en": "There's no question today to skip."},
     "nudge_greet": {"ar": "صباح الخير 🌤️", "en": "Good morning 🌤️"},
     "nudge_greet_late": {"ar": "صباح الخير 🌙 كيفك بعد السهرة؟", "en": "Good morning 🌙 how are you after the late night?"},
     "nudge_free_day": {"ar": "{greet} يومك فاضي — خليك مرتاح، وإذا حابب نخطّط لبكرا؟",

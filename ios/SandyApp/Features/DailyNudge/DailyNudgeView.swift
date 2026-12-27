@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The answer to Sandy's question of the day, under her line on Today: a field and «أرسل»,
-/// and a plain word when it did not go.
+/// The answer to Sandy's question of the day, under her line on Today: a field and «أرسل», a
+/// plain word when it did not go, and a way to stop her questions for good.
 struct NudgeAnswerField: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -40,6 +40,19 @@ struct NudgeAnswerField: View {
                     .font(Theme.Typography.caption)
                     .foregroundColor(Theme.Colors.warn)
             }
+            Button {
+                focused = false
+                Task { await store.stopQuestions(api: state.api) }
+                NoticeCenter.shared.post(lang.s("nudge.stopped"))
+            } label: {
+                Text(lang.s("nudge.stop"))
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.secondaryText)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScale())
+            .disabled(store.submitting)
         }
     }
 
@@ -49,5 +62,30 @@ struct NudgeAnswerField: View {
             await store.submit(api: state.api)
             if store.answered { Haptics.play(.success) }
         }
+    }
+}
+
+/// The X beside the question of the day: not today.
+struct NudgeSkipButton: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject var store: DailyNudgeStore
+
+    var body: some View {
+        Button {
+            Haptics.play(.selection)
+            Task {
+                if await !store.skip(api: state.api) { NoticeCenter.shared.post(lang.s("nudge.skip.failed")) }
+            }
+        } label: {
+            Image(systemName: "xmark")
+                .scaledFont(13, weight: .semibold)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .disabled(store.submitting)
+        .accessibilityLabel(lang.s("nudge.skip"))
     }
 }
