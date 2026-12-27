@@ -21,6 +21,7 @@ from app.brain.when import local_text
 from app.db import configure, get_db
 from app.features import storage_cap
 from app.utils.one_at_a_time import in_turn
+from app.utils.tenant_db import ScopedCollection, scoped_for
 from app.utils.text_query import each_word
 
 logger = logging.getLogger(__name__)
@@ -59,11 +60,20 @@ def is_available() -> bool:
     return get_db() is not None and _gridfs is not None
 
 
+def _photos(chat_id: Any) -> ScopedCollection:
+    """His photos' rows, no one else's."""
+    return scoped_for(get_db(), chat_id, _META, field="chat_id")
+
+
+def _groups(chat_id: Any) -> ScopedCollection:
+    return scoped_for(get_db(), chat_id, _GROUPS, field="chat_id")
+
+
 def by_file_id(chat_id: Any, file_unique_id: Optional[str]) -> Optional[Dict[str, Any]]:
     """His photo saved under this file's id, or None."""
     if not file_unique_id or not is_available():
         return None
-    return get_db()[_META].find_one({"chat_id": str(chat_id), "file_unique_id": file_unique_id})
+    return _photos(chat_id).find_one({"file_unique_id": file_unique_id})
 
 
 def save_photo(
@@ -116,7 +126,7 @@ def save_photo(
         # One row for one file's id, however many times it comes at once.
         doc["_id"] = ObjectId(hashlib.sha256(f"{cid}:{file_unique_id}".encode()).hexdigest()[:24])
     try:
-        doc["_id"] = get_db()[_META].insert_one(doc).inserted_id
+        doc["_id"] = _photos(cid).insert_one(doc).inserted_id
     except DuplicateKeyError:
         _delete_file(grid_id)
         return by_file_id(cid, file_unique_id)
@@ -147,7 +157,7 @@ def _clean(names: List[str]) -> List[str]:
     return list(dict.fromkeys(str(n).strip() for n in names if n and str(n).strip()))
 
 
-def set_ai_metadata(photo_id: Any, caption: str, tags: List[str]) -> None:
+def set_ai_metadata(chat_id: Any, photo_id: Any, caption: str, tags: List[str]) -> None:
     """يحدّث الوصف + الوسوم الذكية (ممكن من الخلفية).
 
     The albums he chose stay first among the tags: the model's tags are added after them,
@@ -158,12 +168,12 @@ def set_ai_metadata(photo_id: Any, caption: str, tags: List[str]) -> None:
     if caption:
         update["ai_caption"] = caption.strip()
     if tags:
-        doc = get_db()[_META].find_one({"_id": photo_id}, {"albums": 1}) or {}
+        doc = _photos(chat_id).find_one({"_id": photo_id}, {"albums": 1}) or {}
         update["tags"] = _clean(list(doc.get("albums") or []) + list(tags))[:12]
     if not update:
         return
     try:
-        get_db()[_META].update_one({"_id": photo_id}, {"$set": update})
+        _photos(chat_id).update_one({"_id": photo_id}, {"$set": update})
     except Exception as e:  # noqa: BLE001
         logger.debug("[photo_album] set_ai_metadata failed: %s", e)
 
@@ -217,7 +227,7 @@ def tag_in_background(photo_id: Any, image_bytes: bytes) -> None:
                 # One more try: with no caption the photo is found by no word he would say.
                 caption, tags = generate_tags(image_bytes, uid)
             if caption or tags:
-                set_ai_metadata(photo_id, caption, tags)
+                set_ai_metadata(uid, photo_id, caption, tags)
             else:
                 logger.warning("[photo_album] photo %s kept with no caption or tags", photo_id)
         except Exception:  # noqa: BLE001 — a background thread
@@ -248,7 +258,7 @@ def find_photos(
     is enough. A page: ``before`` is the last photo of the page before, as ``(created_at, id)``."""
     if not is_available():
         return []
-    clauses: List[Dict[str, Any]] = [{"chat_id": str(chat_id)}]
+    clauses: List[Dict[str, Any]] = []
     if tag:
         clauses.append({"tags": tag.strip()})
     if group:
@@ -271,7 +281,7 @@ def find_photos(
         clauses.append({"$or": [c for t in times for c in (
             {"created_at": {"$lt": t}}, {"created_at": t, "_id": {"$lt": last}})]})
     try:
-        return list(get_db()[_META].find({"$and": clauses})
+        return list(_photos(chat_id).find({"$and": clauses} if clauses else {})
                     .sort([("created_at", -1), ("_id", -1)]).limit(max(1, limit)))
     except Exception as e:  # noqa: BLE001
         logger.warning("[photo_album] find failed: %s", e)
@@ -289,7 +299,7 @@ def get_photo(chat_id: Any, photo_id: Any) -> Optional[Dict[str, Any]]:
         oid = ObjectId(str(photo_id))
     except (InvalidId, TypeError):
         return None
-    return get_db()[_META].find_one({"_id": oid, "chat_id": str(chat_id)})
+    return _photos(chat_id).find_one({"_id": oid})
 
 
 def update_photo(chat_id: Any, photo_id: Any, *, name: Optional[str] = None,
@@ -310,7 +320,7 @@ def update_photo(chat_id: Any, photo_id: Any, *, name: Optional[str] = None,
         update["albums"] = chosen
         update["tags"] = _clean(chosen + rest)[:12]
     if update:
-        get_db()[_META].update_one({"_id": doc["_id"]}, {"$set": update})
+        _photos(chat_id).update_one({"_id": doc["_id"]}, {"$set": update})
         doc.update(update)
     return doc
 
@@ -323,7 +333,7 @@ def delete_photo(chat_id: Any, photo_id: Any) -> bool:
         return False
     if doc.get("grid_id") is not None and not (is_available() and _delete_file(doc["grid_id"])):
         return False
-    res = get_db()[_META].delete_one({"_id": doc["_id"], "chat_id": str(chat_id)})
+    res = _photos(chat_id).delete_one({"_id": doc["_id"]})
     return res.deleted_count > 0
 
 
@@ -409,8 +419,7 @@ def tag_counts(chat_id: Any) -> Dict[str, int]:
     if not is_available():
         return {}
     try:
-        rows = get_db()[_META].aggregate([
-            {"$match": {"chat_id": str(chat_id)}},
+        rows = _photos(chat_id).aggregate([
             {"$unwind": "$tags"},
             {"$group": {"_id": "$tags", "n": {"$sum": 1}}},
         ])
@@ -454,7 +463,7 @@ def get_group(chat_id: Any, group_id: Any) -> Optional[Dict[str, Any]]:
     oid = _oid(group_id)
     if oid is None or get_db() is None:
         return None
-    return get_db()[_GROUPS].find_one({"_id": oid, "chat_id": str(chat_id)})
+    return _groups(chat_id).find_one({"_id": oid})
 
 
 def is_picture(data: bytes) -> bool:
@@ -486,18 +495,17 @@ def save_group(chat_id: Any, fields: Dict[str, Any],
         if found is None:
             return None
         if values:
-            get_db()[_GROUPS].update_one({"_id": found["_id"]},
-                                         {"$set": {**values, "updated_at": now}})
+            _groups(cid).update_one({"_id": found["_id"]}, {"$set": {**values, "updated_at": now}})
         return get_group(cid, group_id)
     if not values.get("title"):
         return None
-    just_made = get_db()[_GROUPS].find_one({"chat_id": cid, "title": values["title"], "story": values.get("story", ""),
-                                            "created_at": {"$gte": now - timedelta(seconds=_SAME_GROUP_S)}})
+    just_made = _groups(cid).find_one({"title": values["title"], "story": values.get("story", ""),
+                                       "created_at": {"$gte": now - timedelta(seconds=_SAME_GROUP_S)}})
     if just_made:
         return just_made
     doc = {"chat_id": cid, "title": "", "kind": "", "story": "", "people": [], "place": "",
            "date": "", **values, "created_at": now, "updated_at": now}
-    doc["_id"] = get_db()[_GROUPS].insert_one(doc).inserted_id
+    doc["_id"] = _groups(cid).insert_one(doc).inserted_id
     return doc
 
 
@@ -507,15 +515,15 @@ def group_photos(chat_id: Any, group_id: str, add: List[Any] = (), remove: List[
     group = get_group(chat_id, group_id)
     if group is None:
         return 0
-    gid, cid, changed = str(group["_id"]), str(chat_id), 0
+    gid, changed = str(group["_id"]), 0
     for ids, op in ((add, "$addToSet"), (remove, "$pull")):
         oids = [o for o in (_oid(i) for i in ids or []) if o is not None]
         if oids:
-            changed += get_db()[_META].update_many(
-                {"_id": {"$in": oids}, "chat_id": cid}, {op: {"groups": gid}}).modified_count
+            changed += _photos(chat_id).update_many(
+                {"_id": {"$in": oids}}, {op: {"groups": gid}}).modified_count
     if changed:
-        get_db()[_GROUPS].update_one({"_id": group["_id"]},
-                                     {"$set": {"updated_at": datetime.now(timezone.utc)}})
+        _groups(chat_id).update_one({"_id": group["_id"]},
+                                    {"$set": {"updated_at": datetime.now(timezone.utc)}})
     return changed
 
 
@@ -524,9 +532,8 @@ def delete_group(chat_id: Any, group_id: str) -> bool:
     group = get_group(chat_id, group_id)
     if group is None:
         return False
-    get_db()[_META].update_many({"chat_id": str(chat_id), "groups": str(group["_id"])},
-                                {"$pull": {"groups": str(group["_id"])}})
-    return get_db()[_GROUPS].delete_one({"_id": group["_id"]}).deleted_count > 0
+    _photos(chat_id).update_many({"groups": str(group["_id"])}, {"$pull": {"groups": str(group["_id"])}})
+    return _groups(chat_id).delete_one({"_id": group["_id"]}).deleted_count > 0
 
 
 def find_groups(chat_id: Any, query: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
@@ -534,13 +541,13 @@ def find_groups(chat_id: Any, query: Optional[str] = None, limit: int = 50) -> L
     title, kind, story, place, date or a person's name."""
     if get_db() is None:
         return []
-    clauses: List[Dict[str, Any]] = [{"chat_id": str(chat_id)}]
+    clauses: List[Dict[str, Any]] = []
     if query and query.strip():
         clauses += each_word((*GROUP_TEXT, "people"), query, unsaid=_PHOTO_WORDS)
     from pymongo.errors import PyMongoError
 
     try:
-        return list(get_db()[_GROUPS].find({"$and": clauses})
+        return list(_groups(chat_id).find({"$and": clauses} if clauses else {})
                     .sort([("updated_at", -1), ("_id", -1)]).limit(max(1, limit)))
     except PyMongoError as e:
         logger.warning("[photo_album] group find failed: %s", e)
@@ -554,8 +561,8 @@ def group_counts(chat_id: Any) -> Dict[str, Tuple[int, Optional[str]]]:
     out: Dict[str, Tuple[int, Optional[str]]] = {}
     # بلا سقف: this counts every photo in his groups (only ids and dates are read); a cap
     # would show a group with fewer photos than it has.
-    for doc in get_db()[_META].find({"chat_id": str(chat_id), "groups": {"$exists": True, "$ne": []}},
-                                    {"groups": 1, "created_at": 1}).sort([("created_at", -1), ("_id", -1)]):
+    for doc in _photos(chat_id).find({"groups": {"$exists": True, "$ne": []}},
+                                      {"groups": 1, "created_at": 1}).sort([("created_at", -1), ("_id", -1)]):
         for gid in doc.get("groups") or []:
             n, cover = out.get(gid, (0, None))
             out[gid] = (n + 1, cover or str(doc["_id"]))

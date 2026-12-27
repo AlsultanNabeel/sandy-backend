@@ -88,7 +88,7 @@ def test_focus_scenes_run_with_the_switch(applied, monkeypatch):
     assert applied == ["study", "relax"]
 
 
-def test_features_tells_the_app(monkeypatch):
+def test_features_tells_the_app(monkeypatch, brain_db):  # noqa: F811
     from app.api import features_api
     from flask import Flask
     from app.api.auth_handlers import make_token

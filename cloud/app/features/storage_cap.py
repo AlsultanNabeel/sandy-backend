@@ -12,6 +12,8 @@ from typing import Any
 
 from pymongo.errors import PyMongoError
 
+from app.utils.tenant_db import scoped_for
+
 logger = logging.getLogger(__name__)
 
 MAX_BYTES = int(os.getenv("SANDY_STORE_MAX_MB", "200") or 200) * 1024 * 1024
@@ -29,10 +31,10 @@ def _sum(coll: Any, match: dict, field: str) -> int:
 def used(db: Any, user_id: str) -> int:
     """The bytes his album and his attachments hold."""
     # بلا سقف: ids only, and a capped read would count less than there is.
-    ids = [r["grid_id"] for r in db["sandy_photos"].find({"chat_id": str(user_id)}, {"grid_id": 1})
+    ids = [r["grid_id"] for r in scoped_for(db, user_id, "sandy_photos", field="chat_id").find({}, {"grid_id": 1})
            if r.get("grid_id") is not None]
     photos = _sum(db["sandy_photo_files.files"], {"_id": {"$in": ids}}, "length") if ids else 0
-    return photos + _sum(db["sandy_attachments"], {"user_id": str(user_id)}, "size")
+    return photos + _sum(scoped_for(db, user_id, "sandy_attachments"), {}, "size")
 
 
 def check(db: Any, user_id: str, adding: int) -> None:

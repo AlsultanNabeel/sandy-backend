@@ -19,6 +19,7 @@ from app.db import get_db
 from app.features.browser_store import (
     APPROVED, COLLECTION, DONE, FAILED, HANDED, OPEN, STOPPED, _HOLDING, _aware, _now, _on_her_face, _save,
 )
+from app.utils.tenant_db import scoped_for
 
 logger = logging.getLogger(__name__)
 
@@ -323,17 +324,15 @@ def stop_for(user_id: str, site: str = "") -> None:
     """Every open fill of his (on ``site`` alone, when named) stops and its session closes now:
     the emergency stop (`stop_all.stop`), the account deleted or reset (`account_delete`),
     «طلّعها» on a site (`browser_sites.sign_out`). A holder that sees it lets the page go."""
-    db = get_db()
-    if db is None or not user_id:
+    his = scoped_for(get_db(), user_id, COLLECTION)
+    if his is None:
         return
-    query: Dict[str, Any] = {"user_id": str(user_id), "status": {"$in": list(OPEN)}}
+    query: Dict[str, Any] = {"status": {"$in": list(OPEN)}}
     if site:
         query["site"] = str(site)
-    # Called with his own id, in his own request or his account's erasing: raw, by his id only.
-    rows = list(db[COLLECTION].find(query, {"steel_id": 1, "created_at": 1, "status": 1}).limit(50))
+    rows = list(his.find(query, {"steel_id": 1, "created_at": 1, "status": 1}).limit(50))
     for r in rows:
-        db[COLLECTION].update_one({"_id": r["_id"], "user_id": str(user_id)},
-                                  {"$set": {"status": STOPPED, "updated_at": _now()}})
+        his.update_one({"_id": r["_id"]}, {"$set": {"status": STOPPED, "updated_at": _now()}})
         _release(r)
     if rows:
         _on_her_face(str(user_id))

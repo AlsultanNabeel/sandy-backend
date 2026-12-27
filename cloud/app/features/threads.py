@@ -10,7 +10,7 @@ import time
 
 from pymongo.errors import PyMongoError
 
-from app.features.chat_lines import scoped_for
+from app.utils.tenant_db import scoped_for
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ def forget(mongo_db, uid: str, cid: str) -> None:
     with active_user_profile_context(as_user(uid)):
         for row in entries.of_thread(cid):
             entries.delete(row)
-    mongo_db["sandy_pending_state"].delete_one({"_id": f"{uid}:{cid}", "chat_id": uid})
+    scoped_for(mongo_db, uid, "sandy_pending_state", field="chat_id").delete_one({"_id": f"{uid}:{cid}"})
 
 
 def _answering(mongo_db, uid: str) -> set:

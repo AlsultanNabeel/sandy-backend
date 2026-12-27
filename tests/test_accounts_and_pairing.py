@@ -106,7 +106,7 @@ def test_a_voice_session_belongs_to_whoever_is_on_it():
     assert 'claims.get("role") in ("owner", "user")' in session, (
         "voice is owner-only again — every Apple/Google customer is locked out "
         "of the feature the product is named for")
-    assert "get_node_any_tenant(device_id)" in session, (
+    assert "get_node_any_tenant(device_id, strict=True)" in session, (
         "the robot no longer resolves its own owner, so it speaks as whatever "
         "account the environment happens to name")
 

@@ -315,14 +315,10 @@ def wipe_account_data(user_id: str, keep_nodes: bool = True) -> Dict[str, Any]:
 
 
 def revoke_sessions(user_id: str) -> bool:
-    """A delete's first step: every token of the account dies now, on this worker at
-    once and on the others within the minute their kept answer lives."""
-    from app.api.auth_handlers import forget_generation
+    """A delete's first step: every token of the account dies now, on every worker."""
     from app.features.users_store import move_token_generation
 
-    moved = move_token_generation(user_id)
-    forget_generation(user_id)
-    return moved
+    return move_token_generation(user_id)
 
 
 def delete_account(user_id: str) -> Dict[str, Any]:
@@ -346,10 +342,6 @@ def delete_account(user_id: str) -> Dict[str, Any]:
     from app.utils.tenant_version import forget
 
     forget(user_id)
-    # Its tokens stop at once on this worker, within a minute on the others.
-    from app.api.auth_handlers import forget_generation
-
-    forget_generation(user_id)
     try:
         from app.api.voice_ws.tools import clear_instruction_cache
 

@@ -155,14 +155,14 @@ def test_a_renewed_token_has_the_tier_of_today(client, brain_db, monkeypatch, li
     assert auth_handlers.verify_token(auth_handlers.renewed_token(claims))["role"] == role
 
 
-def test_the_tier_stays_when_the_account_cannot_be_read(client, monkeypatch):
+def test_no_token_is_renewed_on_an_account_that_cannot_be_read(client, monkeypatch):
     from pymongo.errors import PyMongoError
 
     def down(uid):
         raise PyMongoError("down")
     monkeypatch.setattr(users_store, "get_user", down)
-    new = auth_handlers.renewed_token({"role": "owner", "user_id": "u1", "gen": 0, "iat": 0})
-    assert auth_handlers.verify_token(new)["role"] == "owner"
+    # His token still stands; the next request renews it, on the tier the account has then.
+    assert auth_handlers.renewed_token({"role": "owner", "user_id": "u1", "gen": 0, "iat": 0}) is None
 
 
 def test_confirmation_mails_asked_at_once_stay_within_the_day_and_a_failed_one_is_given_back(brain_db, monkeypatch):  # noqa: F811

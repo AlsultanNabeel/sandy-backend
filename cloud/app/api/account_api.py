@@ -53,7 +53,7 @@ def register_account_api(app):
         body = request.get_json(silent=True) or {}
         try:
             gen = users_store.token_generation(uid) if revoke_sessions(uid) else None
-        except users_store.GenerationUnreadable:
+        except users_store.AccountUnreadable:
             gen = None
         if gen is None:
             return jsonify({"error": "unavailable", "message": lang.say("not_saved")}), 503

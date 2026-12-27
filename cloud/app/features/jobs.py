@@ -31,7 +31,7 @@ from app import config
 from app.db import get_db
 from app.features import allowance
 from app.utils import flags
-from app.utils.tenant_db import scoped
+from app.utils.tenant_db import scoped, scoped_for
 
 logger = logging.getLogger(__name__)
 
@@ -197,13 +197,13 @@ def _admitted(job_id: str, user_id: str, began: datetime) -> None:
     """Busy unless this job, already written, is within his limits, counted with every job
     written before it, so two begun at once never both get past one."""
     from app.blocks import _base
-    db = get_db()
-    before = {"user_id": str(user_id), **_base.written_before(job_id, began)}
+    his = scoped_for(get_db(), user_id, COLLECTION)
+    before = _base.written_before(job_id, began)
     try:
-        if db[COLLECTION].count_documents({**before, "status": RUNNING}) >= EACH:
+        if his.count_documents({**before, "status": RUNNING}) >= EACH:
             raise Busy("too_many")
-        if db[COLLECTION].count_documents({**before, "created_at": {"$gte": _day_start(began)},
-                                           "$or": before["$or"]}) >= config.SANDY_JOBS_DAILY:
+        if his.count_documents({**before, "created_at": {"$gte": _day_start(began)},
+                                "$or": before["$or"]}) >= config.SANDY_JOBS_DAILY:
             raise Busy("daily_cap")
     except PyMongoError:
         logger.warning("[jobs] could not count his jobs", exc_info=True)
@@ -286,12 +286,12 @@ def stop(job_id: str) -> Optional[Dict[str, Any]]:
 
 def stop_for(user_id: str) -> int:
     """Every job of this account still running stops (his emergency stop): how many."""
-    db = get_db()
-    if db is None or not user_id:
+    his = scoped_for(get_db(), user_id, COLLECTION)
+    if his is None:
         return 0
     try:
-        stopped = db[COLLECTION].update_many(
-            {"user_id": str(user_id), "status": RUNNING},
+        stopped = his.update_many(
+            {"status": RUNNING},
             {"$set": {"status": STOPPED, "reason": "his", "ended_at": _now(), "told_at": _now(),
                       "seen": True}}).modified_count
     except PyMongoError:

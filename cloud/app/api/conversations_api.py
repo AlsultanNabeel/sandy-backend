@@ -39,8 +39,7 @@ from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError
 
 from app.api.auth_handlers import require_auth
 from app.features import chat_lines, threads
-from app.features.chat_lines import scoped_for
-from app.utils.tenant_db import ScopedCollection
+from app.utils.tenant_db import ScopedCollection, scoped_for
 from app.utils.user_profiles import active_user_profile_context
 from app.utils.text_query import contains
 from app.brain import lang, parts

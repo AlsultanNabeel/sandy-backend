@@ -34,6 +34,42 @@ _caps_var: ContextVar[tuple] = ContextVar("voice_caps", default=())
 _mode_var: ContextVar[str] = ContextVar("voice_mode", default="")
 
 
+def _app_hello(ws, hello: Dict[str, Any], remote: str) -> bool:
+    """The app's hello, on an account's token; an account that cannot be read now is our fault,
+    never a session's end."""
+    from app.features.users_store import AccountUnreadable
+    try:
+        return _account_let_in(ws, hello, remote)
+    except AccountUnreadable as exc:
+        logger.error("[voice_ws] the account could not be read for %s: %s", remote, exc)
+        ws.send(json.dumps({"type": "error", "msg": "server_error"}))
+        return False
+
+
+def _account_let_in(ws, _m: Dict[str, Any], remote: str) -> bool:
+    from app.api.auth_handlers import account_allows, consent_missing, verify_token
+    claims = verify_token(str(_m.get("token")))
+    # أي حساب مسجّل (مش «المالك» بس)؛ الهوية بتقيّد كل قراءة وكتابة بالجلسة.
+    if claims and claims.get("role") in ("owner", "user") and account_allows(claims):
+        uid = str(claims["user_id"])
+        from app.api import compat
+        if not compat.app_supported(_m.get(compat.APP_HELLO_FIELD)):
+            ws.send(json.dumps({"type": "error", "msg": "update_app"}))
+            return False
+        if consent_missing(uid):   # his voice goes to Gemini: not before his yes
+            ws.send(json.dumps({"type": "error", "msg": "consent_needed"}))
+            return False
+        set_voice_identity(uid)
+        set_voice_channel(_APP_CHANNEL)
+        # `duplex`: افتح المايك وهي بتحكي؛ القرار بالسيرفر عشان التراجع يكون بلا بناء.
+        ws.send(json.dumps({"type": "auth_ok",
+                            "duplex": _APP_DUPLEX}))
+        logger.info("[voice_ws] app voice OK user=%s remote=%s", uid, remote)
+        return True
+    ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
+    return False
+
+
 def _authenticate(ws, remote: str) -> bool:
     # This server thread served other connections before: whoever it spoke for
     # then must not carry over to a board nobody has paired yet.
@@ -58,30 +94,7 @@ def _authenticate(ws, remote: str) -> bool:
         except Exception:  # noqa: BLE001
             _m = None
         if isinstance(_m, dict) and _m.get("type") == "hello" and _m.get("token"):
-            from app.api.auth_handlers import account_allows, consent_missing, verify_token
-            claims = verify_token(str(_m.get("token")))
-            # أي حساب مسجّل (مش «المالك» بس)؛ الهوية بتقيّد كل قراءة وكتابة بالجلسة.
-            if claims and claims.get("role") in ("owner", "user") and account_allows(claims):
-                uid = str(claims.get("user_id") or "")
-                if not uid:
-                    ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
-                    return False
-                from app.api import compat
-                if not compat.app_supported(_m.get(compat.APP_HELLO_FIELD)):
-                    ws.send(json.dumps({"type": "error", "msg": "update_app"}))
-                    return False
-                if consent_missing(uid):   # his voice goes to Gemini: not before his yes
-                    ws.send(json.dumps({"type": "error", "msg": "consent_needed"}))
-                    return False
-                set_voice_identity(uid)
-                set_voice_channel(_APP_CHANNEL)
-                # `duplex`: افتح المايك وهي بتحكي؛ القرار بالسيرفر عشان التراجع يكون بلا بناء.
-                ws.send(json.dumps({"type": "auth_ok",
-                                    "duplex": _APP_DUPLEX}))
-                logger.info("[voice_ws] app voice OK user=%s remote=%s", uid, remote)
-                return True
-            ws.send(json.dumps({"type": "error", "msg": "auth_fail"}))
-            return False
+            return _app_hello(ws, _m, remote)
 
     # HMAC handshake
     if _HMAC_KEY and isinstance(raw, str):
@@ -146,7 +159,7 @@ def _authenticate(ws, remote: str) -> bool:
 
             # الروبوت بيحكي باسم صاحبه المسجّل بالوحدة؛ لوح غير مربوط بيحكي بلا ذاكرة شخص.
             from app.features.node_store import get_node_any_tenant
-            node = get_node_any_tenant(device_id) or {}
+            node = get_node_any_tenant(device_id, strict=True) or {}
             owner = str(node.get("user_id") or "")
             own_key = bool(record) and record["state"] == "confirmed"
             if kv != KEY_VERSION and owner and (own_key or not enrolment_open(device_id)):

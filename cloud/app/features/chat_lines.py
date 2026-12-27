@@ -21,9 +21,8 @@ from typing import Any, List, Optional
 
 from pymongo import ReturnDocument
 
-from app.utils.tenant_db import ScopedCollection, scoped
+from app.utils.tenant_db import ScopedCollection, scoped_for
 from app.utils.text_query import contains
-from app.utils.user_profiles import active_user_profile_context
 
 logger = logging.getLogger(__name__)
 
@@ -34,12 +33,6 @@ NAMES = ("client_msg_id", "reply_to")
 _index_lock = threading.Lock()
 # id(db) -> db; holding the handle stops its id being recycled (tests build many).
 _indexes_ready: dict = {}
-
-
-def scoped_for(mongo_db, uid: str, name: str) -> Optional[ScopedCollection]:
-    """scoped() for a route's caller; bump=False (threads and turns feed no cached persona)."""
-    with active_user_profile_context({"chat_id": uid}):
-        return scoped(mongo_db, name, bump=False)
 
 
 def make_indexes(raw) -> None:

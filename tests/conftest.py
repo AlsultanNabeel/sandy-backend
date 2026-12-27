@@ -53,19 +53,6 @@ def _no_real_fallback_model(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _fresh_account_generations(monkeypatch):
-    """Every test reads accounts from its own database.
-
-    `auth_handlers` keeps each account's token generation for a minute; kept across
-    tests, an account one test made answered for another test's empty database.
-    """
-    from app.api import auth_handlers
-
-    monkeypatch.setattr(auth_handlers, "_generations", {})
-    yield
-
-
-@pytest.fixture(autouse=True)
 def _a_token_has_an_account(monkeypatch):
     """A token is only ever issued to an account that exists, and the server now refuses
     one whose account is gone. Tests mint tokens directly, so minting one makes sure its
