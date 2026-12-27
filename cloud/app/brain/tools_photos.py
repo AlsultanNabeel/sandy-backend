@@ -6,7 +6,7 @@ The album was the app's alone until 15 Dec 2026: a photo he added there never re
 «شو في بسجل الصور» read a log kind nothing ever wrote. Offered in every chat and call.
 
 A photo he sends in the chat is an attachment, kept thirty days (`features/attachments`); its
-id is in his turn's text and in the conversation's memory (`loop._user_content`), and
+id is in his turn's text and in the conversation's memory (`said_with.user_content`), and
 `photo_keep` copies it into the album, where it stays.
 """
 from __future__ import annotations

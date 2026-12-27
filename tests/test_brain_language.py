@@ -275,6 +275,7 @@ _PROMPTS = {
     "features/research.py": {"_SUMMARY_SYSTEM"},
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},
     "features/vision.py": {"_VISION_CONTEXT"},
+    "utils/text_query.py": {"_SAME", "_MARKS"},
     "features/weekly_summary.py": {"WEEK_PROMPT"},
     "utils/user_profiles.py": {"HAS_NO_NAME"},
 }
@@ -292,7 +293,8 @@ _PROMPT_FUNCTIONS = {
     "brain/context.py": {"devices_line", "facts_block", "profile_block", "reply_language", "skills_block",
                          "_skill_line", "state_block", "people_block", "_person_line",
                          "_focus_line"},
-    "brain/loop.py": {"_resolve_pending", "_rest_note", "_carry_note", "_opened_note", "_user_content"},
+    "brain/loop.py": {"_resolve_pending", "_rest_note", "_carry_note", "_opened_note"},
+    "brain/said_with.py": {"user_content", "remembered_line"},
     "brain/persona.py": {"dialect_line"},
     "brain/tools.py": {"_list_enum"},
     "brain/tools_connections.py": {"block"},

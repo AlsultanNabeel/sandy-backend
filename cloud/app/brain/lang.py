@@ -1117,6 +1117,8 @@ PHRASES = {
                                "حاولت تطلّعها.",
                          "en": "⚠️ Heads up: I didn't open a link on {site} because it carried something of "
                                "yours. A page may have tried to get it out."},
+    "file_warning": {"ar": "⚠️ انتبه: ملف «{name}» فيه كلام بيحاول يعطيني أوامر. ما نفّذت منه شي.",
+                     "en": "⚠️ Heads up: “{name}” has words in it that try to give me orders. I did none of them."},
     "page_warning": {"ar": "⚠️ انتبه: صفحة {site} فيها كلام بيحاول يعطيني أوامر. ما نفّذت منه شي.",
                      "en": "⚠️ Heads up: the page on {site} has text trying to give me orders. I didn't "
                            "follow any of it."},

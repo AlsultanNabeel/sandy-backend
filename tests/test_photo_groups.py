@@ -101,11 +101,11 @@ def test_another_users_chat_photo_or_group_is_out_of_reach(db):
 
 
 def test_a_photo_sent_in_the_chat_carries_its_id_to_the_model_and_to_memory():
-    from app.brain import loop
+    from app.brain import said_with
     shot = {"_id": "abc123", "kind": "image", "name": "sami.jpg", "data": b"x", "mime": "image/jpeg"}
-    parts = loop._user_content("خلّيها بالألبوم", [shot])
+    parts = said_with.user_content("خلّيها بالألبوم", [shot])
     assert "id=abc123" in parts[0]["text"]
-    assert "id=abc123" in loop._remembered_line("خلّيها بالألبوم", [shot])
+    assert "id=abc123" in said_with.remembered_line("خلّيها بالألبوم", [shot])
 
 
 # ── from the album ────────────────────────────────────────────────────────────

@@ -7,7 +7,6 @@ to store for the next turn, and any image a tool made.
 
 from __future__ import annotations
 
-import base64
 import contextvars
 import json
 import logging
@@ -24,7 +23,7 @@ from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
 from app.brain import (confirm, context, future, hard_talk, honesty, lang, language_guard, model, parts, past_turns, quick_answer,
-                       refusals, router, self_answer, step_lines, stm, stops, tool_groups, tools, tools_browser,
+                       refusals, router, said_with, self_answer, sources, step_lines, stm, stops, tool_groups, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
@@ -432,41 +431,6 @@ def _joined(body: str, question: str) -> str:
     return "\n".join(t for t in (body, question) if t)
 
 
-def _last_user_line(history: List[Dict[str, Any]]) -> str:
-    return next((str(m.get("content") or "") for m in reversed(history or [])
-                 if m.get("role") == "user"), "")
-
-
-def _user_content(message: str, attachments: List[Dict[str, Any]]) -> Any:
-    """The user's turn for the model: plain text, or text with the photos to look at and
-    the documents' words to read."""
-    if not attachments:
-        return message
-    text = message or "شوفي المرفق."
-    for a in attachments:
-        if a.get("kind") == "file":
-            text += f"\n\n[مرفق «{a.get('name', '')}»]:\n{a.get('text', '')}"
-        elif a.get("kind") == "image" and a.get("_id"):
-            # Its id, for `photo_keep` and `photo_group_save` to put it in his album.
-            text += f"\n[صورة «{a.get('name', '')}» id={a['_id']}]"
-    parts: List[Dict[str, Any]] = [{"type": "text", "text": text}]
-    for a in attachments:
-        if a.get("kind") == "image":
-            data = base64.b64encode(bytes(a.get("data") or b"")).decode()
-            parts.append({"type": "image_url",
-                          "image_url": {"url": f"data:{a.get('mime') or 'image/jpeg'};base64,{data}"}})
-    return parts if len(parts) > 1 else text
-
-
-def _remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
-    """The user's line as memory keeps it: the words, and which attachments came with them (a
-    photo with its id, so a later turn can still keep it in his album)."""
-    marks = " ".join(f"[{'صورة' if a.get('kind') == 'image' else 'ملف'}: {a.get('name', '')}]"
-                     + (f" (id={a['_id']})" if a.get("kind") == "image" and a.get("_id") else "")
-                     for a in attachments)
-    return (message + " " + marks).strip()
-
-
 def _run_turn(message, user_id, chat_id, *, pending_state,
               conversation_id, attachments, complete, client_msg_id, history,
               turn_id, answer="", claim=None) -> Dict[str, Any]:
@@ -483,7 +447,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
         if history is None:
             _, history = stm.history(thread_id, user_id)
         # A message with no letters («2», «👍») answers in the language the conversation is in.
-        lang.settle(lang.of(message, fallback=lang.of(_last_user_line(history))))
+        lang.settle(lang.of(message, fallback=lang.of(said_with.last_user_line(history))))
         # A draft's trial in this conversation is counted by this message (`tools_skills`).
         tools_skills.before_turn(ctx)
     # Everything the turn writes is journaled, a confirmed «yes» included, so a rewritten
@@ -521,14 +485,15 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
         # What a tool must tell him whatever the model wrote (a page that gives orders, where
         # a page's words came from, `tools_browser`), before the held question, which stays last.
         # Where what she read came from first, unless the reply already names it; a warning last.
-        sources = [s for s in ctx.artifacts.get("sources") or [] if s not in outcome["text"]]
-        notices = ([lang.say("sources_line", sites=lang.say("sep").join(sources))] if sources else []) + [
+        sites = [s for s in ctx.artifacts.get("sources") or [] if s not in outcome["text"]]
+        notices = ([lang.say("sources_line", sites=lang.say("sep").join(sites))] if sites else []) + [
             n for n in ctx.artifacts.get("notices") or [] if n not in outcome["text"]]
         if notices:
             body = "\n\n".join(t for t in (_without(question, outcome["text"]), *notices) if t)
             outcome = {**outcome, "text": _joined(body, question)}
     # The fill he can watch is the app's own button (`live`): a link the model wrote is taken out.
-    outcome = {**outcome, "text": self_answer.greeting(_unlinked(outcome.get("text") or ""), message)}
+    outcome = {**outcome, "text": self_answer.greeting(sources.only_read(
+        _unlinked(outcome.get("text") or ""), ctx.results, [message, *(m.get("content") or "" for m in history)]), message)}
     if outcome.get("hard"):
         outcome = {**outcome, "text": hard_talk.complete(outcome["text"])}
     shown = None
@@ -564,7 +529,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
     with turn_timing.step("parts"):
         made_parts = _parts(ctx, outcome, text, undo, shown is not None)
     memory = _in_this_context(lambda: stm.save(
-        thread_id, user_id, _remembered_line(message, attachments), remembered,
+        thread_id, user_id, said_with.remembered_line(message, attachments), remembered,
         via="شات التطبيق", source=ctx.source,
         effects=effects, msg_id=client_msg_id))
     return {
@@ -791,6 +756,13 @@ def _each(writes: List[Callable[[], None]]) -> None:
             logger.exception("[brain] a write after the answer failed")
 
 
+def _content(message: str, attachments, history, ctx: TurnCtx) -> Any:
+    """His message for the model, with what he sent now, else the earlier picture he asks about."""
+    before = [] if attachments else said_with.earlier(message, history)
+    return said_with.user_content(message, before or list(attachments), bool(before),
+                                  ctx.artifacts.setdefault("notices", []))
+
+
 def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
             attachments=(), began=None, note=""):
     """The held confirmation's outcome, else the fast path's, else the model loop's.
@@ -817,7 +789,7 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
                 # The changing part goes last: the provider caches all before it (`context.build_system`).
                 messages = [{"role": "system", "content": steady}, *past,
                             {"role": "system", "content": changing},
-                            {"role": "user", "content": _user_content(message, list(attachments))}]
+                            {"role": "user", "content": _content(message, attachments, history, ctx)}]
             complete = router.with_news(complete) if told or brief else complete
             watch = stops.Watch(user_id, thread_id, began)
             try:

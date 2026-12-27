@@ -24,6 +24,9 @@ def turn(message, *said):
     (PARTS, "parts"), ("شو قطعك، وشغالين؟", "parts"), ("شو قطكع؟", "parts"), ("مايكك شغال؟", "parts"),
     ("الروبوت شغال؟", "parts"), ("في إشي خربان عندك؟", "parts"), ("احكيلي عن قطعك", "parts"),
     ("is your mic working?", "parts"), ("what are your parts", "parts"),
+    ("أي نسخة عندك؟", "parts"), ("شو نسختك؟", "parts"), ("قديش الواي فاي؟", "parts"), ("الريموت تبعك شغال منيح؟", "parts"),
+    ("في إشي خربان؟", "parts"), ("what version are you?", "parts"), ("how is your wifi?", "parts"),
+    ("شو اخر اشي زبطتيه؟", "actions"),
     (CAN, "abilities"), ("شو بتقدري تعملي؟", "abilities"), ("شو بتقدي تعملي", "abilities"),
     ("شو قدراتك؟", "abilities"), ("what can you do?", "abilities"),
     (LAST, "actions"), ("شو آخر إشي عملتيه، وزبط؟", "actions"), ("شو اخر شي عملتي", "actions"),
@@ -38,7 +41,7 @@ def test_a_question_about_her_is_known_by_its_words(message, which):
 
 @pytest.mark.parametrize("message", [
     "مرحبا", "كيف حالك؟", "صباح الخير", "ضيفي حليب", "شو الطقس بكرا؟", "شغلي الضو", "شو عملت اليوم برأيك؟",
-    "كيف عيلتي؟", "عملت قهوة وطلعت زاكية", "بتقدري تحجزيلي فندق؟", "حركي راسك", "add milk", "did you sleep well?",
+    "كيف عيلتي؟", "شو كلمة سر الواي فاي؟", "ضيفي ريموت على القائمة", "في إشي لازم أشتريه؟", "عملت قهوة وطلعت زاكية", "بتقدري تحجزيلي فندق؟", "حركي راسك", "add milk", "did you sleep well?",
     "what can I do about my back pain?", "", "شو قطعك؟ " + "كلام " * 100])
 def test_other_talk_is_not(message):
     assert SA.about(message) is None

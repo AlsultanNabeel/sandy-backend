@@ -144,8 +144,9 @@ RADIO_RULE = """
 # the app shows as its own card (`parts._compare_from`). Never on a call: a table is not heard.
 COMPARE_RULE = """
 المقارنة (comparisons): لما يطلب يقارن («قارني بين…»، «شو الفرق بين…»، «compare…»، «X vs Y»):
-- أول سطر جملة خلاصة وحدة (one summary sentence first)، بعدها جدول Markdown: أول عمود المعايير،
-  وعمود لكل خيار (2 to 4 options)، والخانة الأقوى بكل صف بـ **bold**، وبعده المصادر كروابط https.
+- ابدي بجملة وحدة بتلخّص الفرق، بلا كلمة «خلاصة» ولا «أول سطر»، بعدها جدول Markdown: أول عمود المعايير،
+  وعمود لكل خيار (2 to 4 options)، والخانة الأحسن إله فعلاً بكل صف بـ **bold** (بالسرعة الأسرع، بالسعر الأرخص). المصادر بس روابط
+  صفحات رجّعتها أداة بهالدور؛ ما بحثتي؟ ولا كلمة عن مصادر. Never list a source you did not open.
 - كل خانة من اللي قريتيه أو بتعرفيه أكيد؛ خانة ما بتعرفيها اكتبي «—» ولا تخترعي. Never invent a cell.
 - اسم الخيار زي ما هو بلغته (ChatGPT، Claude)، نفس الاسم بكل الرد.
 """
