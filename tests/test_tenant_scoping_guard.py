@@ -26,6 +26,7 @@ ALLOWED_RAW = {
     "allowance.py": "metering, keyed by composite _id '<user_id>:<month>'; the owner's page reads all",
     "users_store.py": "the identity/tenant table itself — it manages tenants",
     "speaker_id.py": "owner voiceprint, keyed by _id=str(chat_id)",
+    "pair_presence.py": "a code shown by a board nobody owns yet, keyed by node_id (device infra)",
     "node_store.py": "the paired robots, keyed by node_id (device infra)",
     "photo_album.py": "album meta keyed by chat_id/photo_id alongside GridFS",
     "trace_store.py": "writes go through ScopedCollection; the owner-only trace and cost pages read across tenants",

@@ -15,6 +15,7 @@ import pytest
 
 from app.features import device_store, node_store, ota_check
 from app.integrations.robot_link import Sent
+from app.utils.user_profiles import active_user_profile_context
 
 
 @pytest.fixture()
@@ -124,7 +125,9 @@ def test_the_link_takes_ota_as_a_service_channel(monkeypatch):
     out = []
     p = RobotLinks()
     monkeypatch.setattr(p, "_command", lambda address, value: out.append(address) or Sent(True))
-    assert p.send_service("8421/ota", "")
+    assert not p.send_service("8421/ota", "")   # in nobody's name
+    with active_user_profile_context({"chat_id": "u1"}):
+        assert p.send_service("8421/ota", "")
     assert out == ["8421/ota"]
 
 

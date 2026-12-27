@@ -178,10 +178,12 @@ def reopen_enrolment(user_id: str, node_id: str, minutes: int = ENROL_WINDOW_MIN
     node_id = (node_id or "").strip()
     if db is None or not user_id or not node_id:
         return False
-    if db["sandy_nodes"].find_one({"node_id": node_id, "user_id": user_id}) is None:
-        return False
-    revoke_key(node_id)
-    open_enrolment(node_id, minutes)
+    from app.features import robot_hands
+    with robot_hands.turn(node_id):   # his for the whole of it, never one sold meanwhile
+        if db["sandy_nodes"].find_one({"node_id": node_id, "user_id": user_id}) is None:
+            return False
+        revoke_key(node_id)
+        open_enrolment(node_id, minutes)
     logger.info("[device_keys] %s re-key window opened by its owner", node_id)
     return True
 

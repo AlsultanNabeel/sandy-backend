@@ -8,7 +8,9 @@ commands down them:
     robot -> server   {"type": "ack", "id": 7, "ok": true}
 
 `send_to_device` is for a device of the caller's (`device_store.tenant_owns_address`);
-`send_service` for a robot's service channels, whose caller checks the robot is his. Both take
+`send_service` for a robot's service channels, whose caller checks the robot is his. A link is
+bound to the account that owned the robot as it opened, and carries that account's commands
+only, so one checked before the robot changed hands never reaches it after. Both take
 an address, ``<node_id>/<channel>``, and answer a `Sent`: true only when the robot itself said
 it took the command, else why not.
 
@@ -26,6 +28,8 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
+
+from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -62,12 +66,13 @@ class _Waiting:
 
 
 class Link:
-    """One robot's open control socket."""
+    """One robot's open control socket, for the account ``owner`` ("": nobody paired it)."""
 
-    def __init__(self, ws: Any, node_id: str, limited: bool) -> None:
+    def __init__(self, ws: Any, node_id: str, owner: str) -> None:
         self.ws = ws
         self.node_id = node_id
-        self.limited = limited
+        self.owner = owner
+        self.limited = not owner
         self.closing = threading.Event()
         self.heard_at = time.monotonic()
         self._send_lock = threading.Lock()
@@ -192,6 +197,9 @@ class RobotLinks:
         if not m or m.group(2) not in SERVICE_CHANNELS:
             logger.warning("[robot_link] refused: %s is not a service channel", address)
             return Sent(False, "refused")
+        if m.group(2) not in LIMITED_CHANNELS and not current_user_id():
+            logger.warning("[robot_link] refused: %s in no account's name", address)
+            return Sent(False, "refused")
         return self._command(address, str(value))
 
     def _command(self, address: str, value: str) -> Sent:
@@ -202,7 +210,8 @@ class RobotLinks:
         link = self.get(node_id)
         if link is None:
             sent = Sent(False, "offline")
-        elif link.limited and channel not in LIMITED_CHANNELS:
+        elif (channel not in LIMITED_CHANNELS if link.limited
+              else link.owner != current_user_id()):
             sent = Sent(False, "refused")
         else:
             sent = link.command(channel, value)

@@ -384,7 +384,7 @@ def register_devices_api(app):
     def api_nodes_pair_confirm(claims):
         """Finish pairing with the six digits shown on the robot's screen."""
         from app.api.auth_handlers import check_rate_limit
-        from app.features import pair_presence
+        from app.features import pair_presence, robot_hands
         from app.features.node_store import pair_node, pair_precheck
 
         who = str(claims.get("user_id") or "") or request.remote_addr or "unknown"
@@ -402,12 +402,16 @@ def register_devices_api(app):
         if pre.get("state") not in ("free", "ours"):
             return _bad(pre.get("state") or "bad_code")
         if pre.get("state") == "free":
-            ok = pair_presence.confirm(pre["node_id"], str(claims.get("user_id") or ""),
-                                       str(body.get("presence", "")))
-            if not ok.get("ok"):
-                return jsonify({"ok": False, "error": ok.get("error"),
-                                "tries_left": ok.get("tries_left")}), 400
-        r = pair_node(code, body.get("label", ""))
+            # The code and the claim in one turn: nothing else about the board in between.
+            with robot_hands.turn(pre["node_id"]):
+                ok = pair_presence.confirm(pre["node_id"], str(claims.get("user_id") or ""),
+                                           str(body.get("presence", "")))
+                if not ok.get("ok"):
+                    return jsonify({"ok": False, "error": ok.get("error"),
+                                    "tries_left": ok.get("tries_left")}), 400
+                r = pair_node(code, body.get("label", ""))
+        else:
+            r = pair_node(code, body.get("label", ""))
         if not r.get("ok"):
             return _bad(r.get("error", "pair_failed"))
         return jsonify(r), 200

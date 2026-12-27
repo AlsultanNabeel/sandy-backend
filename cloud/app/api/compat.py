@@ -110,9 +110,8 @@ def told_robot_to_update(link, version: str) -> bool:
     from app.brain import lang
     from app.features.firmware_store import manifest_for
     from app.features import ota_check, ota_night
-    from app.features.node_store import get_node_any_tenant
 
-    owner = str((get_node_any_tenant(link.node_id) or {}).get("user_id") or "")
+    owner = link.owner
     offered = str((manifest_for(link.node_id, version) or {}).get("version") or "")
     if not offered or ota_night.turned_down(owner, link.node_id, offered):
         return False

@@ -4,12 +4,18 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 from app.api import control_ws
+from app.features import node_store
 from app.integrations.robot_link import Link, RobotLinks, Sent
+
+
+def _link(node_id: str, limited: bool = False) -> Link:
+    """Its link, open for whoever has it now (``limited``: from when nobody did)."""
+    return Link(None, node_id, "" if limited else node_store.owner_of(node_id) or "nobody_now")
 
 
 def says(node_id: str, body: Dict[str, Any], limited: bool = False) -> None:
     """The robot opens its link and says what it is; ``{"online": False}`` is the link closing."""
-    link = Link(None, node_id, limited)
+    link = _link(node_id, limited)
     if body.get("online") is False:
         control_ws._gone(link)
     else:
@@ -18,15 +24,15 @@ def says(node_id: str, body: Dict[str, Any], limited: bool = False) -> None:
 
 def beats(node_id: str, body: Dict[str, Any], limited: bool = False) -> None:
     """A heartbeat on a link already open."""
-    control_ws._beat(Link(None, node_id, limited), body)
+    control_ws._beat(_link(node_id, limited), body)
 
 
 def event(node_id: str, body: Any) -> None:
-    control_ws._event(Link(None, node_id, False), body)
+    control_ws._event(_link(node_id), body)
 
 
 def ir_code(node_id: str, code: str) -> None:
-    control_ws._ir(Link(None, node_id, False), code)
+    control_ws._ir(_link(node_id), code)
 
 
 class Robots(RobotLinks):
