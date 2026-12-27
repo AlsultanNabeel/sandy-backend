@@ -122,6 +122,10 @@ struct LogView: View {
             async let numbers: Void = isLife ? lifeStats.load(api: state.api, withProjects: true) : ()
             _ = await (rows, numbers)
         }
+        .refreshOnReturn {
+            // Not over the older pages he brought: a load keeps only the newest.
+            if store.entries.count <= LogStore.page { await store.load(api: state.api) }
+        }
         .onChange(of: store.kind) { Task { await store.load(api: state.api) } }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             lifeSearch.forget()

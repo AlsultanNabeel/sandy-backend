@@ -114,6 +114,7 @@ struct ItemsView: View {
             await load()
         }
         .pullToRefresh { await load() }
+        .refreshOnReturn { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             Task { await load() }
         }
