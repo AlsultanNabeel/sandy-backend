@@ -4305,7 +4305,11 @@ so folders are organisation only.
   goes through it instead of `Int(…)` / `Double(…)`, which return nil for «٥٠».
 - `Widgets/`: home-screen widgets. The app writes the next five reminders' rings to the app group
   (`UpcomingReminders`, a file kept identical in `SandyWidget/`); the widget makes one entry per
-  ring, so each shows until its time and then the next, with no app running.
+  ring, so each shows until its time and then the next, with no app running. Sandy's widget is
+  small, medium and large (the next three reminders, the first four tasks with their ✓, the three
+  buttons) and her next reminder on the lock screen; the tasks widget small, medium and large
+  (three rows, or eight) and on the lock screen a count, the first two by name, or one line.
+  A tap on it opens his tasks (`sandy://todo`).
 
 The Xcode project is in the repo (`ios/SandyApp.xcodeproj`, with `SandyWidget/`,
 `SandyAppTests/`, `SandyAppUITests/`); its targets use synchronized groups, so
