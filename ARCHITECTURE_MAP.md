@@ -1548,6 +1548,13 @@ Now:
   A node's service channels (`wifi`, `screen_img`, `factory_reset`, `pair_code`, `radio`,
   `focus`, `busy`, `idle`, `ota`, named one by one) go through `send_service`, whose caller checks the node is
   the tenant's.
+- **A robot changing hands** (`features/robot_hands.py`). A link carries the commands of the account
+  that owned the robot as it opened (`robot_link.Link.owner`) and nobody else's, so a command
+  checked before a sale never reaches the robot after it; what the board says on that link counts
+  for that account only. Pairing (with its presence code), release, re-key and the kept erase of one
+  board run one after the other (`robot_hands.turn`), and at each change its link, its call, its radio socket and
+  her waiting words end (`robot_hands.changed`). The kept erase waits while a presence code
+  stands (`pair_presence.under_way`), and pairing voids every other code shown for that board.
 - **Scenes written in the old word «buzzer»** (saved before devices were rows) are read at
   apply time (`scene_store._resolve`, `_LEGACY`) as the tenant's one device on that output; two
   devices on it is passed over (`skipped`) rather than guessed. The room node's old words
@@ -3369,7 +3376,7 @@ that was off at release does not keep the seller's Wi-Fi. Its sealed own key, re
 network (`ssid`) at release are kept with it; each heartbeat of the released board sends the
 erase again (at most once a minute, signed with its own key, then with its first one if it
 refused that, since it checks with whichever it still has) until it shows the wipe: `boots` lower than at release
-(the erase empties the settings store) or, once it said it took the erase, another network. Pairing the board again, by
+(the erase empties the settings store) or, once it said it took the erase, `boots` no higher than then or another network. Pairing the board again, by
 anyone, drops the row first, and the send checks the board is still nobody's: an erase never
 reaches a paired robot. A key that cannot be revoked stops the release (`release_failed`), and a
 robot that cannot be released stops the account's delete (`partial`): asking again finishes it. `board_wiped` in the release's answer is true only when the board

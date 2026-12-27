@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 from app.db import get_db
+from app.features import robot_hands
 from app.utils.time import as_utc
 from app.utils.nlp_normalizer import LATIN_DIGITS
 
@@ -40,6 +41,7 @@ def _show_code(node_id: str, code: str) -> bool:
     return bool(get_robot_link().send_service(f"{node_id}/pair_code", code))
 
 
+@robot_hands.in_turn()
 def start(node_id: str, tenant: str) -> Dict[str, Any]:
     """Make and send a code for (node, account), replacing any earlier one; a board that is
     not there (`node_store.unpaired_board_present`) gets none, or the
@@ -63,6 +65,17 @@ def start(node_id: str, tenant: str) -> Dict[str, Any]:
     logger.info("[pair_presence] challenge for %s (%s)", node_id,
                 "sent" if sent else "not delivered")
     return {"ok": True, "sent": sent, "expires_in": TTL_SECONDS}
+
+
+def under_way(node_id: str) -> bool:
+    """Someone in front of it was shown a code that still stands: it is about to be his."""
+    return get_db()[_COLL].find_one({"node_id": node_id, "expires_at": {"$gt": _now()}},
+                                    {"_id": 1}) is not None
+
+
+def over(node_id: str) -> None:
+    """It was paired: a code shown to anyone else before is worth nothing now."""
+    get_db()[_COLL].delete_many({"node_id": node_id})
 
 
 def confirm(node_id: str, tenant: str, code: str) -> Dict[str, Any]:

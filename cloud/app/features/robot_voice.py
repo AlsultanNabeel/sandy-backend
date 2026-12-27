@@ -77,6 +77,7 @@ class _Line:
         self.held_until = 0.0     # a call keeps its socket open between her turns
         self.busy_until = 0.0     # when the robot should be done saying what it was given
         self.coming_until = 0.0   # her speech is being made (`coming`): its socket waits for it
+        self.whose = ""           # the account whose replies it says (`robot`)
 
 
 _lines: Dict[str, _Line] = {}
@@ -140,6 +141,8 @@ def robot(user_id: str) -> Tuple[Optional[str], str]:
     node_id = str(node.get("node_id") or "")
     if calls.device_on_call(user_id) == node_id:
         return None, ON_CALL
+    with _lock:
+        _line(node_id).whose = user_id
     return node_id, ""
 
 
@@ -197,7 +200,12 @@ def _ask_to_open(node_id: str) -> None:
 
 def _open(node_id: str) -> None:
     from app.features import radio_store as R
-    if not R.open_on_robot(node_id):
+    with _lock:
+        whose = _line(node_id).whose
+    # Asked in his name: a robot that is another's by now is not his to open.
+    with active_user_profile_context(as_user(whose) if whose else None):
+        asked = R.open_on_robot(node_id)
+    if not asked:
         logger.warning("[robot_voice] %s was not asked to open its socket", node_id)
 
 
@@ -210,6 +218,17 @@ def cut(node_id: str) -> None:
         line.q.clear()
         line.cut = True
         line.busy_until = 0.0
+
+
+def forget(node_id: str) -> None:
+    """The robot changed hands: words waiting for it, or still being made, are not said on it."""
+    with _lock:
+        _reply_no[node_id] = _reply_no.get(node_id, 0) + 1
+        line = _lines.get(node_id)
+        if line is not None:
+            line.q.clear()
+            line.whose = ""
+            line.busy_until = line.held_until = line.coming_until = 0.0
 
 
 def hold(node_id: str, seconds: float) -> None:

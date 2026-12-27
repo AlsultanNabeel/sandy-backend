@@ -146,7 +146,7 @@ def test_the_robots_info_beat_and_commands(server, monkeypatch, version):
     node_store.init_node_store(db)
     db["sandy_nodes"].insert_one({"node_id": "sandy8421", "user_id": "u1"})
     ws = _WS({})
-    link = robot_link.Link(ws, "sandy8421", False)
+    link = robot_link.Link(ws, "sandy8421", "u1")
     monkeypatch.setattr(robot_link, "ACK_WAIT_S", 0.01)
     control_ws._info(link, {"type": "info", "firmware_version": shapes.ROBOT_VERSION[version],
                             "outputs": [{"id": "screen", "kind": "pwm"}], "capabilities": []})

@@ -509,6 +509,11 @@ class Speaking:
             self.nap(0.05)
 
 
+def end_on(device_id: str) -> None:
+    """The robot changed hands: its open radio socket was the one's before."""
+    _sockets.pop(device_id, None)
+
+
 def serve(ws, remote: str, user_id: str, device_id: str) -> None:
     """A robot's radio socket, after its signed hello said ``mode: radio``."""
     from app.utils.user_profiles import active_user_profile_context, as_user

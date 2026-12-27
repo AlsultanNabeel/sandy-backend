@@ -96,7 +96,8 @@ def _tell(owner: str, node_id: str, version: str, now: datetime) -> bool:
         return False
     if not ota_check.take_slot(f"{node_id}:night", TELL_EVERY_S):
         return False
-    sent = get_robot_link().send_service(ota_check.ADDRESS.format(node_id=node_id), "")
+    with active_user_profile_context(as_user(owner)):
+        sent = get_robot_link().send_service(ota_check.ADDRESS.format(node_id=node_id), "")
     logger.info("[ota] %s told of %s in the night: %s", node_id, waiting, "taken" if sent else sent.why)
     return bool(sent)
 

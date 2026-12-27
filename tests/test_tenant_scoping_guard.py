@@ -38,7 +38,7 @@ ALLOWED_RAW = {
     "features/account_delete.py": ("_erase _erase_photo_blobs", "erases one account by its id"),
     "services/nudge_scheduler.py": ("_claim_daily_lock", "_id 'send:<user>:<day>'"),
     # ── The robot speaks for itself, before any account is known: keyed on its id ──
-    "features/node_store.py": ("pair_precheck pair_node get_node_any_tenant ingest_status set_last_ir "
+    "features/node_store.py": ("pair_precheck pair_node get_node_any_tenant owner_of ingest_status set_last_ir "
                                "_keep_erase", "a robot's row, by node_id"),
     "features/device_keys.py": ("register_factory_key reopen_enrolment", "whose robot this is, by node_id"),
     "features/ir_learn.py": ("captured", "a robot's captured code, by node_id, then as its owner"),

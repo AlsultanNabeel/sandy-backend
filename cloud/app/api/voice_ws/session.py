@@ -454,7 +454,7 @@ async def _keep_call_claim(account: str, token: str, device: str,
         while (left := beat - time.monotonic()) > 0:
             await asyncio.sleep(min(left, 0.5))
             if calls.told_to_end(token):
-                logger.info("[voice_ws] the account is being erased — ending its call")
+                logger.info("[voice_ws] the account is being erased or the robot changed hands — ending its call")
                 state.setdefault("ended", "user_ended")
                 return
             if time.monotonic() >= look:

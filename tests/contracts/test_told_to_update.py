@@ -114,6 +114,7 @@ def test_the_current_app_opens_its_call(db, next_release):
 class _Link:
     def __init__(self, limited=False):
         self.node_id, self.limited, self.sent = "8421", limited, []
+        self.owner = "" if limited else "u1"
 
     def command(self, channel, value):
         self.sent.append((channel, value))
@@ -166,7 +167,7 @@ def test_the_robots_info_frame_is_where_it_is_told(db, monkeypatch):
     heard = []
     monkeypatch.setattr("app.utils.thread_pool.submit_background",
                         lambda fn, *a, _label=None, **k: heard.append((fn, a)))
-    control_ws._info(Link(None, "8421", False), {"firmware_version": "0.13.23"})
+    control_ws._info(Link(None, "8421", "u1"), {"firmware_version": "0.13.23"})
     (fn, (link, version)), = heard
     assert fn is compat.told_robot_to_update and version == "0.13.23" and link.node_id == "8421"
 

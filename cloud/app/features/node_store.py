@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.utils.tenant_db import scoped
 from app.db import configure, get_db
+from app.features import robot_hands
 from app.utils.nlp_normalizer import LATIN_DIGITS
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
@@ -273,6 +274,7 @@ def pair_precheck(code: str) -> Dict[str, Any]:
     return {"state": "free", "node_id": node_id}
 
 
+@robot_hands.in_turn(code_to_node_id)
 def pair_node(code: str, label: str = "") -> Dict[str, Any]:
     """Bind a factory pairing code to the current tenant (idempotent for the same tenant)."""
     coll = _coll()
@@ -339,7 +341,9 @@ def pair_node(code: str, label: str = "") -> Dict[str, Any]:
         logger.warning("[NodeStore] could not revoke the old key of %s: %s", node_id, exc)
         return {"ok": False, "error": "pair_failed"}
     _open_key_enrolment(node_id)
-    _renew_link(node_id)   # his now: its next link takes everything, and hands it its own key
+    from app.features import pair_presence
+    pair_presence.over(node_id)
+    robot_hands.changed(node_id)   # his now: its next link takes everything, and hands it its own key
     return {"ok": True, "node_id": node_id, "already": False}
 
 
@@ -454,6 +458,7 @@ def _wipe_board(node_id: str) -> bool:
         return False
 
 
+@robot_hands.in_turn()
 def unpair_node(node_id: str) -> Dict[str, Any]:
     """Release a node and every device that actuates through it.
 
@@ -477,8 +482,7 @@ def unpair_node(node_id: str) -> Dict[str, Any]:
     from app.features.device_keys import revoke_key
     from app.features.device_store import delete_devices_for_node
 
-    # Devices before the node row, so a racing heartbeat can't re-provision them.
-
+    # Devices before the node row: when they stay, so does it, and asking again finishes it.
     devices_removed = delete_devices_for_node(node_id)
     if devices_removed is None:
         # Its devices would outlive it, with nothing left to refuse them: stop here.
@@ -494,16 +498,12 @@ def unpair_node(node_id: str) -> Dict[str, Any]:
     if r.deleted_count == 0:
         return {"ok": False, "error": "not_found",
                 "devices_removed": devices_removed, "board_wiped": board_wiped}
-    _renew_link(node_id)   # nobody's now: only the pairing code and its erase reach it
+    # A heartbeat read before the row went may have made its parts again.
+    delete_devices_for_node(node_id)
+    robot_hands.changed(node_id)   # nobody's now: only the pairing code and its erase reach it
     return {"ok": True, "node_id": node_id,
             "devices_removed": devices_removed, "board_wiped": board_wiped,
             "erase_pending": True}
-
-
-def _renew_link(node_id: str) -> None:
-    """Its open link was settled for who owned it before: it opens again for who does now."""
-    from app.integrations.robot_link import get_robot_link
-    get_robot_link().renew(node_id)
 
 
 def _keep_erase(node_id: str, taken: bool) -> None:
@@ -533,8 +533,8 @@ def _keep_erase(node_id: str, taken: bool) -> None:
 
 def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
     """A released board's heartbeat: send its erase again, unless it shows it was wiped
-    (its restart count fell below the one at release, or it took the erase and is on another
-    network), or it belongs to an account again, which it is never sent to. Another network
+    (its restart count fell below the one at release, or it took the erase and that count did
+    not grow, or is on another network), or it belongs to an account again, which it is never sent to. Another network
     alone is no sign: a board that was off at the release may know several of his."""
     db = get_db()
     pending = db[_PENDING_ERASE].find_one({"_id": node_id})
@@ -543,7 +543,7 @@ def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
     tel = telemetry if isinstance(telemetry, dict) else {}
     boots, ssid = tel.get("boots"), str(tel.get("ssid") or "")
     wiped = (isinstance(boots, int) and isinstance(pending.get("boots"), int)
-             and boots < pending["boots"])
+             and boots < pending["boots"] + bool(pending.get("taken")))
     moved = bool(pending.get("taken") and ssid and pending.get("ssid") and ssid != pending["ssid"])
     if wiped or moved:
         db[_PENDING_ERASE].delete_one({"_id": node_id})
@@ -554,13 +554,17 @@ def _erase_if_pending(node_id: str, telemetry: Dict[str, Any]) -> None:
         logger.info("[NodeStore] erase sent again to released board %s", node_id)
 
 
+@robot_hands.in_turn()
 def _resend_erase(node_id: str) -> bool:
     """One pending erase sent again: claimed at most once a minute across workers, never to
-    a robot paired again since (the row goes), signed with the kept own key and its first
+    a robot paired again since (the row goes) or being paired now (it waits), signed with the kept own key and its first
     one, since the board checks with whichever it still has."""
+    from app.features import pair_presence
     from app.integrations.robot_link import get_robot_link
     from app.utils.ltm_crypto import decrypt_field
 
+    if pair_presence.under_way(node_id):
+        return False
     db = get_db()
     now = _now()
     claimed = db[_PENDING_ERASE].find_one_and_update(
@@ -569,7 +573,7 @@ def _resend_erase(node_id: str) -> bool:
         {"$set": {"sent_at": now}})
     if claimed is None:
         return False
-    if get_node_any_tenant(node_id) is not None:
+    if owner_of(node_id):
         # Paired again while this ran: never wipe someone's robot.
         db[_PENDING_ERASE].delete_one({"_id": node_id})
         return False
@@ -646,6 +650,12 @@ def get_node_any_tenant(node_id: str, strict: bool = False) -> Optional[Dict[str
         return None
 
 
+def owner_of(node_id: str) -> str:
+    """The account a board is paired to, "" for none. Raises when it cannot be read."""
+    row = get_db()[_COLL].find_one({"node_id": (node_id or "").strip()}, {"user_id": 1})
+    return str((row or {}).get("user_id") or "")
+
+
 # The parts of a board are gone over again this often while nothing about them changes: on every
 # beat it was three reads each fifteen seconds, all day, for nothing.
 PROVISION_EVERY_S = 300
@@ -671,12 +681,12 @@ def ingest_status(node_id: str, online: bool = True,
                   outputs: Optional[List[Dict[str, Any]]] = None,
                   firmware_version: str = "",
                   telemetry: Optional[Dict[str, Any]] = None,
-                  limited: bool = False,
+                  owner: Optional[str] = None,
                   came_up: bool = False) -> Dict[str, Any]:
     """What a board's control link says, by node_id, cross-tenant; best-effort, never raises.
 
-    ``online`` is the link: open, or just closed. ``limited``: the link opened while nobody
-    owned the board, so it counts for pairing and a pending erase only; once paired the board
+    ``online`` is the link: open, or just closed. ``owner``: whose the board was as its
+    link opened ("" nobody's); once it is another's it counts for nothing, and the board
     opens a new one. ``came_up``: the board has just opened this link, and its face is shown
     what is true now.
     """
@@ -697,7 +707,7 @@ def ingest_status(node_id: str, online: bool = True,
             if online and tel:
                 _erase_if_pending(node_id, tel)
             return {"ok": False}
-        if limited:
+        if owner is not None and owner != str(current.get("user_id") or ""):
             return {"ok": False, "error": "limited"}
         update: Dict[str, Any] = {"online": bool(online)}
         if online:
@@ -713,7 +723,8 @@ def ingest_status(node_id: str, online: bool = True,
                                            update["firmware_version"]))
         if telemetry is not None:
             update["telemetry"] = _merge_telemetry(current, telemetry)
-        r = get_db()[_COLL].update_one({"node_id": node_id}, {"$set": update})
+        r = get_db()[_COLL].update_one(
+            {"node_id": node_id, "user_id": current.get("user_id")}, {"$set": update})
         if r.matched_count == 0:
             return {"ok": False}   # unpaired between the read and the write
         # It went, it came back, it restarted: kept thirty days (`robot_events`).

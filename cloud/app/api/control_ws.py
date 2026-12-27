@@ -73,14 +73,14 @@ def _control_stream(ws) -> None:
         # An account's token opens a call, never a robot's link.
         _refuse(ws, "auth_fail")
         return
-    limited = not get_voice_identity()
-    places = limited_slots if limited else slots
+    owner = get_voice_identity()
+    places = slots if owner else limited_slots
     if not places.acquire(blocking=False):
         logger.warning("[control_ws] %s refused: every link is taken", node_id)
         _refuse(ws, "server_busy")
         return
     try:
-        serve(ws, node_id, limited)
+        serve(ws, node_id, owner)
     finally:
         places.release()
 
@@ -92,11 +92,16 @@ def _refuse(ws, code: str) -> None:
         logger.debug("[control_ws] %s not told", code, exc_info=True)
 
 
-def serve(ws, node_id: str, limited: bool) -> None:
+def serve(ws, node_id: str, owner: str) -> None:
     """Holds one robot's link until it goes, is replaced or renewed, or the server stops."""
     links = get_robot_link()
-    link = Link(ws, node_id, limited)
+    link = Link(ws, node_id, owner)
+    limited = link.limited
     links.open(link)
+    # Whose it is was read at its hello: it may have changed hands before the link was here
+    # to be renewed.
+    if not _still_whose(link):
+        links.renew(node_id)
     logger.info("[control_ws] %s connected%s", node_id, " (not paired)" if limited else "")
     _later(_opened, link)
     why = "left"
@@ -178,22 +183,34 @@ def _run(work, link: Link, *args: Any) -> None:
         logger.warning("[control_ws] %s: %s failed: %s", link.node_id, work.__name__, exc)
 
 
+def _still_whose(link: Link) -> bool:
+    """The robot is still that account's (or still nobody's); True when it cannot be read."""
+    from pymongo.errors import PyMongoError
+
+    from app.features.node_store import owner_of
+    try:
+        return owner_of(link.node_id) == link.owner
+    except PyMongoError as exc:
+        logger.warning("[control_ws] whose %s is was not read: %s", link.node_id, exc)
+        return True
+
+
 # ── What a message means (on the ingest worker, in no account's scope) ──────────
 
 def _opened(link: Link) -> None:
     from app.features.node_store import ingest_status
-    ingest_status(link.node_id, online=True, limited=link.limited)
+    ingest_status(link.node_id, online=True, owner=link.owner)
 
 
 def _gone(link: Link) -> None:
     from app.features.node_store import ingest_status
     if get_robot_link().get(link.node_id) is None:   # not back already on a new link
-        ingest_status(link.node_id, online=False, limited=link.limited)
+        ingest_status(link.node_id, online=False, owner=link.owner)
 
 
 def _beat(link: Link, message: Dict[str, Any]) -> None:
     from app.features.node_store import ingest_status
-    ingest_status(link.node_id, online=True, telemetry=message, limited=link.limited)
+    ingest_status(link.node_id, online=True, telemetry=message, owner=link.owner)
 
 
 def _info(link: Link, message: Dict[str, Any]) -> None:
@@ -201,7 +218,7 @@ def _info(link: Link, message: Dict[str, Any]) -> None:
     ingest_status(link.node_id, online=True, capabilities=message.get("capabilities"),
                   outputs=message.get("outputs"),
                   firmware_version=str(message.get("firmware_version") or ""),
-                  telemetry=message, limited=link.limited, came_up=True)
+                  telemetry=message, owner=link.owner, came_up=True)
     # Off the one ingest worker: each command waits for its ack.
     from app.api import compat
     from app.utils.thread_pool import submit_background
@@ -212,7 +229,7 @@ def _info(link: Link, message: Dict[str, Any]) -> None:
 def _ir(link: Link, code: str) -> None:
     from app.features import ir_learn
     from app.features.node_store import set_last_ir
-    if code:
+    if code and _still_whose(link):
         set_last_ir(link.node_id, code)
         # Inside a learn he started from talk: saved under the button he named.
         ir_learn.captured(link.node_id, code)
@@ -220,4 +237,5 @@ def _ir(link: Link, code: str) -> None:
 
 def _event(link: Link, event: Any) -> None:
     from app.features import robot_events
-    robot_events.ingest(link.node_id, event)
+    if _still_whose(link):
+        robot_events.ingest(link.node_id, event)
