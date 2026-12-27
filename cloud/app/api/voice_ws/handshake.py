@@ -10,6 +10,8 @@ import time
 from contextvars import ContextVar
 from typing import Any, Dict
 
+from simple_websocket import ConnectionClosed
+
 from app.api.voice_ws._config import (
     _ANTI_REPLAY_MS, _APP_CHANNEL, _APP_DUPLEX, _HMAC_KEY, _ROBOT_CHANNEL, logger,
 )
@@ -71,6 +73,15 @@ def _account_let_in(ws, _m: Dict[str, Any], remote: str) -> bool:
 
 
 def _authenticate(ws, remote: str) -> bool:
+    """Whether the hello lets it in; one that left before it was answered is nobody's failure."""
+    try:
+        return _let_in(ws, remote)
+    except ConnectionClosed:
+        logger.info("[voice_ws] %s left before its hello was answered", remote)
+        return False
+
+
+def _let_in(ws, remote: str) -> bool:
     # This server thread served other connections before: whoever it spoke for
     # then must not carry over to a board nobody has paired yet.
     set_voice_identity("")
@@ -80,6 +91,8 @@ def _authenticate(ws, remote: str) -> bool:
     _mode_var.set("")
     try:
         raw = ws.receive(timeout=5)
+    except ConnectionClosed:
+        raise
     except Exception:
         logger.warning("[voice_ws] handshake timeout from %s", remote)
         return False
@@ -207,6 +220,8 @@ def _authenticate(ws, remote: str) -> bool:
             logger.warning("[voice_ws] handshake error from %s: %s", remote, exc)
             ws.send(json.dumps({"type": "error", "msg": "bad_handshake"}))
             return False
+        except ConnectionClosed:
+            raise
         except Exception as exc:  # noqa: BLE001 — anything else is ours (a database read)
             logger.error("[voice_ws] handshake failed on our side for %s: %s", remote, exc)
             ws.send(json.dumps({"type": "error", "msg": "server_error"}))
