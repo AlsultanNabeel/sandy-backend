@@ -237,10 +237,28 @@ def test_without_apns_a_reminder_is_settled_and_nothing_is_pushed(brain_db, monk
     assert _tick()["fired"] == 1 and _get(sid)["status"] == "sent"
 
 
-def test_a_stale_reminder_is_settled_without_a_push(brain_db, push):  # noqa: F811
-    sid = _add(minutes_ago=R.LOOKBACK_MIN + 5)
-    assert _tick()["fired"] == 1
-    assert _get(sid)["status"] == "sent" and push["sent"] == []
+def test_a_late_reminder_is_pushed_with_the_time_it_was_due(brain_db, push, monkeypatch):  # noqa: F811
+    """The server was away for forty minutes: he is told of it, and that it was for earlier."""
+    monkeypatch.setattr(push_tokens_store, "tokens_for_user", lambda uid: ["armed", "other"])
+    sid = _add(minutes_ago=40)
+    with active_user_profile_context(A):
+        schedules.arm("armed", [sid])
+    assert _tick()["fired"] == 1 and _get(sid)["status"] == "sent"
+    [(token, body, _data)] = push["sent"]
+    assert token == "other" and body.startswith("دوا (كان موعده ") and W.said(NOW - timedelta(minutes=40)) in body
+
+
+def test_in_a_focus_session_only_an_alarm_let_through_it_sounds_on_the_robot(brain_db, robot):  # noqa: F811
+    from app.features import focus_store
+    with active_user_profile_context(A):
+        focus_store._coll().insert_one({"_id": "f", "state": "active", "phase": "focus"})
+    _add(text="الدوا")
+    _tick()
+    assert robot["sent"] == [("n1/screen", "text:الدوا")]
+    robot["sent"].clear()
+    _add(text="المي", payload={"important": True, "break_focus": True})
+    _tick()
+    assert ("n1/buzzer", "alert") in robot["sent"]
 
 
 def test_a_push_nobody_took_is_marked_failed(brain_db, push):  # noqa: F811
@@ -301,7 +319,7 @@ def test_a_scene_revert_is_applied_through_the_scene_actuator(brain_db, monkeypa
     assert _get(sid)["status"] == "sent"
 
 
-def test_a_missed_scene_retries_then_fails(brain_db, monkeypatch):  # noqa: F811
+def test_a_missed_scene_retries_then_fails_and_he_is_told(brain_db, push, monkeypatch):  # noqa: F811
     from app.features import scene_store
     monkeypatch.setattr(scene_store, "_actuate", lambda actions: {"sent": 0, "missed": ["light"], "offline": [], "skipped": []})
     sid = _add("scene", "light → on", payload={"device": "light", "value": "on"})
@@ -311,8 +329,11 @@ def test_a_missed_scene_retries_then_fails(brain_db, monkeypatch):  # noqa: F811
         row = _get(sid)
         assert row["status"] == "pending" and row["payload"]["tries"] == attempt
         now = now + timedelta(minutes=1)
+    assert push["sent"] == []
     _tick(now=now)
     assert _get(sid)["status"] == "failed"
+    [(_token, body, _data)] = push["sent"]
+    assert "light → on" in body and "ما وصل" in body
 
 
 # ── what the runner leaves alone ─────────────────────────────────────────────
