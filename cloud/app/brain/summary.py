@@ -7,7 +7,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from app.brain.persona import build_effective_persona, dialect_line
-from app.brain import model, tools_blocks
+from app.brain import model, tools_recall
 from app.brain.ctx import TurnCtx
 from app.features import trace_store
 from app.utils.user_profiles import address_instruction
@@ -19,7 +19,7 @@ def summarize_text(user_id: str, period: str, focus: str = "", *,
                    deadline: Optional[float] = None) -> Dict[str, Any]:
     """{"ok", "text", "count"}; ``ok`` False with ``error`` when the period is bad or the model
     failed. ``deadline`` (`time.monotonic`) bounds the model's chain, as `model.complete` says."""
-    result = tools_blocks.summarize({"period": period, "focus": focus},
+    result = tools_recall.summarize({"period": period, "focus": focus},
                                     TurnCtx(user_id=user_id, source="app"))
     if not result.get("ok"):
         return {"ok": False, "error": result.get("error", "bad_period")}

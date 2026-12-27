@@ -114,7 +114,7 @@ def fingerprint(found: Any, tool: str = "") -> str:
 
 
 # A check on his own data reads what happened from the log (`blocks/events`), from where it
-# stopped (`cursor`), and only the events of what it watches (`tools_blocks.log_scope`: a
+# stopped (`cursor`), and only the events of what it watches (`tools_recall.log_scope`: a
 # summary's focus and period, a recall's kind or list and words); its rows come from there,
 # never from two reads. Only its numbers (a month's spending) come from the read. A check
 # that watches nothing in particular, a search, a page or a price is read and compared.
@@ -123,14 +123,14 @@ _FROM_LOG = ("recall", "summarize")
 
 def _scope(spec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """What the task's check watches in the log; None when it does not read the log."""
-    from app.brain.tools_blocks import log_scope
+    from app.brain.tools_recall import log_scope
     probe = spec.get("probe") or {}
     tool = str(probe.get("tool") or "")
     return log_scope(tool, dict(probe.get("args") or {})) if tool in _FROM_LOG else None
 
 
 def _of(scope: Dict[str, Any], log: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    from app.brain.tools_blocks import in_scope
+    from app.brain.tools_recall import in_scope
     opened = (events.opened(e) for e in log)
     return [e for e in opened if in_scope(scope, e)]
 

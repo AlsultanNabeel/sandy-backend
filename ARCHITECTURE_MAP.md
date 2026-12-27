@@ -609,7 +609,7 @@ is no news; the result lists the rows under the condition by id (`task_diff` com
 «tell me when something runs low» tells once when a row enters and once when it leaves. In a step,
 `loop` runs `table_create` before the other calls whatever their order, so the alert made with it
 finds the table. A check whose table or field is gone fails (`task_runner._probe`)
-and stops after three. A list task never hears a table event (`tools_blocks.in_scope`).
+and stops after three. A list task never hears a table event (`tools_recall.in_scope`).
 `tests/test_tables_tasks.py`.
 
 **Session two (2 Nov 2026).** *Sites* (`features/browser_sites.py`, `sandy_browser_sites`, scoped):
@@ -2312,7 +2312,8 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `model.py` | the model call (Azure via `chat_fn`, then OpenAI direct), streaming, the stream hooks |
 | `tools.py` | the tool table (JSON schemas from `kinds.KINDS`), `declarations()` for Gemini Live, `execute()` |
 | `surfaces.py` | since 20 Dec 2026, one line for each route the server has: the tools that do it from talk (`TOOL`), read without a tool (`STATE`), or why it stays in the app (`APP_ONLY`: the phone's hardware, a typed secret, no undo, a safety line on his own screen, or not his action). `tests/test_every_app_action_has_a_surface.py` fails on a route with no line, a line with no route, and a named tool that is missing or not offered in the chat, on the app's call and on the robot's; `scripts/feature_surfaces.py` writes the readable table |
-| `tools_blocks.py` | `remember`, `recall`, `summarize`, `list_add`, `list_update`, the deletes |
+| `tools_blocks.py` | `remember`, `undo`, `log_update`, `list_add`, `list_update`, the deletes |
+| `tools_recall.py` | `recall`, `summarize`, the row shapes the model sees, what a task watches of the log |
 | `tools_schedules.py` | `schedule` (a reminder, a message to his future self, a device on a timer), `schedule_update` |
 | `tools_world.py` | `device_control`, `device_state`, `scene_apply`, `scene_save`, `scene_delete`, `room_restore`, `web_search`, `weather`, `image` |
 | `tools_photos.py` | his album (`features/photo_album`): `photos_find` (by words, album, group, or his newest; a group his words name brings its photos), `photo_look` (one photo by id, read by the vision model for her question), `photo_keep` (photos he sent in the chat copied into the album, once each), `photo_group_save` / `photo_group_delete` (a group with his story, chat or album photos, made or changed at once), `photo_change` (since 20 Dec 2026: the viewer's `rename`, `move` to another album or none, and `delete`, which waits for his yes and removes the row and its file through `photo_album.delete_photo`). A chat photo's id is in his turn's text and in memory (`loop._user_content`, `_remembered_line`), so a later turn can keep it while the attachment lives (30 days). Offered to every account while the album store is up. Since 15 Dec 2026: before, the album was the app's alone and the log kind `photo` (removed) was read by `recall` but written by nothing, so a photo he added never reached her |

@@ -170,9 +170,9 @@ def test_every_other_writer_is_told_it(users, monkeypatch):
 
 
 def test_a_summary_and_a_rewrite_are_told_it(users, monkeypatch):
-    from app.brain import language_guard, summary, tools_blocks
+    from app.brain import language_guard, summary, tools_recall
     users_store.set_persona("userA", dialect="gulf")
-    monkeypatch.setattr(tools_blocks, "summarize", lambda *_a: {
+    monkeypatch.setattr(tools_recall, "summarize", lambda *_a: {
         "ok": True, "rows": [1], "count": 1, "instruction": "لخّصي", "period": "day", "from": "", "to": ""})
     sent = []
     monkeypatch.setattr("app.brain.model.complete", lambda messages, *_a, **_k: sent.append(messages))

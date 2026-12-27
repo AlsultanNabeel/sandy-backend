@@ -45,7 +45,6 @@
   "cloud/app/brain/context.py": 854,
   "cloud/app/brain/lang.py": 1766,
   "cloud/app/brain/loop.py": 823,
-  "cloud/app/brain/tools_blocks.py": 854,
   "cloud/app/features/idle_life.py": 986,
   "cloud/app/features/web_page.py": 920,
   "tests/test_browser_fill.py": 1912,

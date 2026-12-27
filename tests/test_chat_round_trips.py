@@ -143,7 +143,7 @@ def test_a_stop_another_worker_took_is_seen_within_a_poll(brain_db, monkeypatch)
 
 def test_recall_reads_the_log_the_lists_and_the_reminders_at_once(brain_db, monkeypatch):  # noqa: F811
     from app.blocks import entries
-    from app.brain import tools_blocks
+    from app.brain import tools_recall
     from app.brain.ctx import TurnCtx
     with active_user_profile_context(A):
         entries.add("expense", "غدا", {"amount": 40, "category": "food"})
@@ -152,7 +152,7 @@ def test_recall_reads_the_log_the_lists_and_the_reminders_at_once(brain_db, monk
             users_store.get_user("userA")  # read at sign-in, kept for the request
             out = []
             # Every kind of his log, his lists, his reminders and the period's spending.
-            waited = in_a_row(trips, lambda: out.append(tools_blocks.recall(
+            waited = in_a_row(trips, lambda: out.append(tools_recall.recall(
                 {"query": "غدا", "period": "this_month"}, TurnCtx(user_id="userA"))))
     assert out[0]["ok"] and out[0]["spending"]["total"] == 40
     # Before, one after another: a read for each kind of log, then the lists, the reminders

@@ -22,6 +22,7 @@ from app.brain import tools_focus as FO
 from app.brain import tools_idle as ID
 from app.brain import tools_ir as IR
 from app.brain import tools_notify as NO
+from app.brain import tools_recall as RE
 from app.brain import tools_receipts as RC
 from app.brain import tools_robot_events as RV
 from app.brain import tools_robot_update as RU
@@ -237,7 +238,7 @@ def _schemas() -> List[Dict[str, Any]]:
 
 
 HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
-    "remember": B.remember, "recall": B.recall, "summarize": B.summarize,
+    "remember": B.remember, "recall": RE.recall, "summarize": RE.summarize,
     "list_add": B.list_add, "list_update": B.list_update, "list_delete": B.list_delete,
     "schedule": SC.schedule, "schedule_update": SC.schedule_update,
     "schedule_cancel": B.schedule_cancel, "log_delete": B.log_delete,
