@@ -25,6 +25,8 @@ _MONTHS = {
 _EITHER = ("كانون", "تشرين")
 _NUMBER_OF = {name: n for n, names in _MONTHS.items() for name in names}
 _NAMES = "|".join(sorted(map(re.escape, (*_NUMBER_OF, *_EITHER)), key=len, reverse=True))
+# «اب» is a father and "may", "march" are verbs: these name a month only with its day.
+_NAMES_ALONE = [n for n in _NUMBER_OF if len(n) > 3 and n != "march"]
 _DAY = r"(?<![\d:./])(\d{1,2})(?:st|nd|rd|th)?"
 _YEAR = r"(?:\s*,?\s+((?:19|20)\d{2})(?![\d:]))?"
 _SHAPES = (
@@ -33,6 +35,13 @@ _SHAPES = (
     # "January 5", "March 3rd, 2027"; never the hour of «5pm» or «5:30»
     re.compile(rf"(?<!\w)(?P<m>{_NAMES})\.?\s+(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?(?![\d:]|\s*[ap]m\b){_YEAR}"),
 )
+# «آخر كانون الثاني», «نص شباط», "end of January": a day of the month without its number.
+_PART = re.compile(rf"(?<!\w)(?:ب)?(?P<p>اخر|اول|نص|منتصف|end of|start of|beginning of|mid(?:dle of)?)[\s-]+(?:يوم\s+)?(?:ب|من\s+)?(?:شهر\s+)?"
+                   rf"(?:the\s+)?(?P<m>{_NAMES})(?!\w)\.?{_YEAR}")
+_PART_DAY = {"اخر": 31, "end of": 31, "نص": 15, "منتصف": 15, "mid": 15, "middle of": 15}
+# A month's name that is nothing else: said with no day of it, no hour beside it is today's.
+_MONTH_ALONE = re.compile(r"(?<!\w)(?:[وبلف])?(?:" + "|".join(
+    sorted((re.escape(n) for n in _NAMES_ALONE), key=len, reverse=True)) + r")(?!\w)")
 _NUMERIC = re.compile(r"(?<![\d:./-])(\d{1,2})(?:/(\d{1,2})(?:/(\d{4}|\d{2}))?|([-.])(\d{1,2})\4((?:19|20)\d{2}))(?![\d:/])")
 _ORDINAL = re.compile(r"\b(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b")
 
@@ -44,8 +53,12 @@ class Said(NamedTuple):
     month: int = 0
     year: int = 0
     unsure: bool = False      # a month name that is two months
+    last: bool = False        # the month's last day, whatever its number that year
 
     def on(self, year: int, month: int) -> Optional[date]:
+        if self.last:
+            first = date(self.year or year, self.month or month, 1)
+            return (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
         try:
             return date(self.year or year, self.month or month, self.day)
         except ValueError:
@@ -66,6 +79,11 @@ def find(text: str) -> Optional[Said]:
             day, year = (g for i, g in enumerate(m.groups(), 1) if i != shape.groupindex["m"])
             return Said(t[:m.start()] + " " + t[m.end():], int(day), _NUMBER_OF.get(name, 0),
                         int(year or 0), unsure=name in _EITHER)
+    m = _PART.search(t)
+    if m:
+        day = _PART_DAY.get(m["p"], 1)
+        return Said(t[:m.start()] + " " + t[m.end():], day, _NUMBER_OF.get(m["m"], 0),
+                    int(m.groups()[-1] or 0), unsure=m["m"] in _EITHER, last=day == 31)
     m = _NUMERIC.search(t)
     if m:
         year = int(m[3] or m[6] or 0)
@@ -75,6 +93,11 @@ def find(text: str) -> Optional[Said]:
     if m:
         return Said(t[:m.start()] + " " + t[m.end():], int(m[1]))
     return None
+
+
+def month_alone(text: str) -> bool:
+    """Whether ``text`` names a month and no day of it («بشباط الساعة ٥»)."""
+    return bool(_MONTH_ALONE.search(_plain(text))) and find(text) is None
 
 
 def nearest(said: Said, today: date) -> Optional[date]:

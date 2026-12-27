@@ -2401,7 +2401,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `job_runner.py` | one background job's run (§2.4e) |
 | the other `tools_*.py` | one module a feature, each tool in §2.4's table or its feature's section |
 | `matching.py` | the row-name normaliser and the exact → whole words contained → guess (part of a word, fuzzy) ladder |
-| `when.py` | `when` / `due` / `since` / `until` / `period` parsing |
+| `when.py` | `when` / `due` / `since` / `until` / `period` parsing. A day told by another thing («ليلة السفر», «قبل العيد») or a month with no day is unread, so she works the date out or asks: never today by silence (`by_another`) |
 | `future.py` | due messages to your future self |
 | `summary.py` | `/api/summary`: the `summarize` rows written up in one call |
 | `ctx.py` | `TurnCtx`: what a tool knows about its turn |
