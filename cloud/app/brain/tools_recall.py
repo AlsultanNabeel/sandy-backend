@@ -243,7 +243,7 @@ def recall(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     spends = not list_name and kind in (None, "expense")
     if spends:
         reads.append(lambda: _period_spending(since, until, lambda r: _matches_query(r, query),
-                                              keep_all=bool(kind)))
+                                              keep_all=bool(kind), period=_period(args)))
     done = [f.result() for f in at_once(*reads)]
     spent = done.pop() if spends else None
     rows: List[Dict[str, Any]] = [r for found in done for r in found]
@@ -259,17 +259,23 @@ def recall(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     return out
 
 
-def _period_spending(since, until, keep, *, keep_all: bool = False) -> Optional[Dict[str, Any]]:
+def _period_spending(since, until, keep, *, keep_all: bool = False, period: str = "") -> Optional[Dict[str, Any]]:
     """The spending of every expense in the range, read whole (not the capped rows shown),
     narrowed by `keep`; with `keep_all`, a filter that matches none leaves them all (the
-    same rule `recall` uses for its rows)."""
+    same rule `recall` uses for its rows). It says the time it is of: ``period`` by its name,
+    else the days."""
     whole = [entry_row(e) for e in entries.each_in_range("expense", since=since, until=until)]
     rows = _without_lines(whole)
     kept = [r for r in rows if keep(r)]
     if not kept and any(keep(r) for r in whole):
         return None  # only a line of a receipt says it: its price is there, the receipt's total is not it
     money.settle_later()
-    return budget.spent(kept if (kept or not keep_all) else rows, users_store.get_currency(current_user_id() or ""))
+    spent = budget.spent(kept if (kept or not keep_all) else rows, users_store.get_currency(current_user_id() or ""))
+    if spent is None:
+        return None
+    # The end of a range is the first moment after it.
+    days = {"from": since, "to": until and until - timedelta(seconds=1)}
+    return {**({"period": period} if period else {k: W.iso(at)[:10] for k, at in days.items() if at}), **spent}
 
 
 def _rang(since, until, query: str) -> Dict[str, Any]:
@@ -319,7 +325,7 @@ def summarize(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     said = [[r for r in part if _matches_query(r, words)] for part in parts]
     # A kind already chose the rows; words left over («هالشهر») must not empty them.
     parts, words = (said, words) if any(said) or not named else (parts, "")
-    spent = _period_spending(start, end, lambda r: _of(r) and _matches_query(r, words))
+    spent = _period_spending(start, end, lambda r: _of(r) and _matches_query(r, words), period=period)
     count = sum(map(len, parts))
     rows = _shared(parts, SUMMARY_ROWS)
     return {"ok": True, "period": period, "from": W.iso(start), "to": W.iso(end),

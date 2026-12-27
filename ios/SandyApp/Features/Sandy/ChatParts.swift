@@ -78,6 +78,19 @@ private struct PartCallout: View {
     }
 }
 
+/// A chart's number axis with every number, zero too, in the app language's digits: the default
+/// labels mixed «3,000» with «٠» in Arabic.
+struct NumberAxis: AxisContent {
+    var body: some AxisContent {
+        AxisMarks { mark in
+            AxisGridLine()
+            if let value = mark.as(Double.self) {
+                AxisValueLabel { Text(verbatim: AppLocale.number(value)) }
+            }
+        }
+    }
+}
+
 /// Bars or a line over the reply's numbers. In Arabic the labels run from the right, as he reads
 /// (Swift Charts does not turn a category axis by itself; the pages' charts do the same).
 private struct PartChart: View {
@@ -114,6 +127,7 @@ private struct PartChart: View {
                 }
             }
             .chartXScale(domain: lang.lang.layoutDirection == .rightToLeft ? order.reversed() : order)
+            .chartYAxis { NumberAxis() }
             .frame(height: height)
         }
         .padding(Theme.Spacing.md)

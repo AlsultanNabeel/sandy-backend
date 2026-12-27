@@ -1850,7 +1850,10 @@ Who calls what:
 by default): `/api/agent` and the stream's last (`done`) event may carry `parts`, a list the app
 shows under the Markdown reply; with the switch off, on the call, or for a failed, stopped or cut
 reply the key is absent. Made by the code from what the turn already holds, never a model call or
-a fetch: `chart` from a `recall`/`summarize` `spending.by_category` or a grouped `table_query`,
+a fetch: `chart` from a `recall`/`summarize` `spending.by_category`, or a grouped `table_query`; the spending
+one only when it answers him (`_answers`: his message is about spending, or the reply says one of
+its sums, since a read of all he has brings his expenses too), titled with its time (`period`, or `from`/`to`, on
+`spending`) and with his currency as `unit`,
 `callout` (warn) from the month's spending past 80% of his limit (`remember` keeps the numbers in
 `ctx.artifacts["budget"]`), `link` for each https link in the final reply (title only from its own
 Markdown, site its host), `action` only `undo` (mirrors `undo`, `POST /api/undo`) and `send` (a held
@@ -3976,7 +3979,7 @@ so folders are organisation only.
   or `do`, a missing key or a link that is not https drops that part alone, and no `parts` is the
   chat as before. `Features/Sandy/ChatParts.swift` draws them under the reply, past the avatar: a
   callout tinted by its tone, a chart in Swift Charts (bars or a line, the labels from the right in
-  Arabic, read by VoiceOver as its title and each label with its value), a link card that opens in
+  Arabic, the number axis in the app's digits, `NumberAxis`, the pages' charts too, read by VoiceOver as its title and each label with its value), a link card that opens in
   the browser, a comparison (`compare`, `ChatCompare`, `CompareCard`, since 14 Dec 2026: title, a
   summary only when the words above do not already say it, the items as columns and a row per
   criterion with the best cell marked, three or four items scrolling sideways with the criteria held,
