@@ -84,7 +84,9 @@ def _clean_actions(actions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     a legacy word; the value is validated on apply, against the device itself.
     """
     out: List[Dict[str, Any]] = []
-    for a in actions or []:
+    for a in actions if isinstance(actions, list) else []:
+        if not isinstance(a, dict):
+            continue
         dev = str(a.get("device", "")).strip().lower()
         payload = str(a.get("value", "")).strip()
         if not dev or not payload:

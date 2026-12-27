@@ -55,6 +55,13 @@ def install_failures(app) -> None:
             return jsonify({"error": "database_unreachable",
                             "message": lang.say("database_unreachable")}), 503
 
+    @app.errorhandler(OverflowError)
+    @app.errorhandler(RecursionError)
+    def _past_any_value(err):
+        # A number no date or database holds, a body nested thousands deep: his request's fault.
+        logger.warning("[api] refused a value past what can be held: %s", type(err).__name__)
+        return jsonify({"error": "invalid_request"}), 400
+
     @app.errorhandler(500)
     def _crashed(_err):
         # Flask has logged it; the app reads JSON, never a web page.
