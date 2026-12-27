@@ -4,6 +4,7 @@ the switch off nothing changes for the app."""
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from functools import partial
 
 import mongomock
@@ -13,6 +14,7 @@ from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_r
 from app.blocks import entries
 from app.brain import confirm, currency, lang, loop, parts
 from app.brain.ctx import TurnCtx
+from app.brain.matching import match_key
 from app.features import users_store
 from app.utils.user_profiles import active_user_profile_context
 
@@ -59,7 +61,7 @@ def test_the_chart_is_his_own_spending_and_never_another_accounts(brain_db, monk
     a = _charts(_turn("userA", _asks_spending("You spent 40."), "how much did I spend this month?"))
     b = _charts(_turn("userB", _asks_spending("You spent 930."), "how much did I spend this month?"))
 
-    assert a == [{"type": "chart", "kind": "bar", "title": "Spending by category",
+    assert a == [{"type": "chart", "kind": "bar", "title": "Spending by category, this month", "unit": "shekels",
                   "points": [{"label": "Food", "value": 32}, {"label": "Transport", "value": 8}]}]
     assert [p["label"] for p in b[0]["points"]] == ["Bills", "Fun"]
     assert {p["value"] for p in a[0]["points"]}.isdisjoint({900, 30})
@@ -69,7 +71,7 @@ def test_the_chart_is_in_the_turns_language(brain_db, monkeypatch):  # noqa: F81
     monkeypatch.setenv("SANDY_FLAGS", json.dumps({parts.SWITCH: ["userA"]}))
     _spend("userA", ("غدا", 20, "food"), ("تكسي", 8, "transport"))
     chart = _charts(_turn("userA", _asks_spending("صرفت ٢٨."), "قديش صرفت هالشهر؟"))[0]
-    assert chart["title"] == lang.PHRASES["part_spending_title"]["ar"]
+    assert chart["title"] == "المصاريف حسب الصنف، هالشهر"
     assert [p["label"] for p in chart["points"]] == ["أكل", "مواصلات"]
 
 
@@ -79,6 +81,65 @@ def test_one_category_is_no_chart_and_nothing_read_is_none(brain_db, monkeypatch
     assert _charts(_turn("userA", _asks_spending("20."), "how much did I spend this month?")) == []
     # A reply with no tool at all: the model's numbers never become a chart.
     assert _turn("userA", ScriptedModel(text_reply("About 40 on food, 8 on taxis.")), "guess my spending")["parts"] == []
+
+
+def _reads_all(reply):
+    return ScriptedModel(tools_reply(call("recall", period="week")), text_reply(reply))
+
+
+@pytest.mark.parametrize("message,reply,drawn", [
+    # What he saw on 27 Dec 2026: a read of all he has brought his expenses, and a chart with them.
+    ("شو عندي هالأسبوع؟", "اليوم عندك اجتماع الساعة ٨ واتصال الساعة ٢٠.", False),
+    ("what do I have this week?", "A call at 8 and dinner at 20.", False),
+    ("لخصيلي أسبوعي", "عندك اجتماع، وصرفت ٢٨ بالمجموع.", True),
+    ("شو عندي هالأسبوع وقديش صرفت؟", "اجتماع واحد، وهاي مصاريفك.", True),
+    ("ارسميلي أسبوعي", "عندك اجتماع واحد.", False),
+])
+def test_a_read_of_all_he_has_draws_spending_only_when_it_answers_him(brain_db, monkeypatch, message, reply, drawn):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", json.dumps({parts.SWITCH: ["userA"]}))
+    _spend("userA", ("غدا", 20, "food"), ("تكسي", 8, "transport"))
+    with active_user_profile_context(PROFILES["userA"]):
+        entries.add("note", "اجتماع الفريق", {})
+    assert bool(_charts(_turn("userA", _reads_all(reply), message))) is drawn
+
+
+@pytest.mark.parametrize("message,reply,drawn", [
+    ("والأسبوع الماضي؟", "٢٨ جنيه.", True),           # its words were in the line before
+    ("ارسميلي ياهم", "تفضل 🤍", True),
+    ("تمام", "أهلين!", False),
+])
+def test_after_a_read_of_expenses_alone_a_sum_said_or_a_drawing_asked_is_enough(brain_db, monkeypatch, message, reply, drawn):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", json.dumps({parts.SWITCH: ["userA"]}))
+    _spend("userA", ("غدا", 20, "food"), ("تكسي", 8, "transport"))
+    assert bool(_charts(_turn("userA", _asks_spending(reply), message))) is drawn
+
+
+@pytest.mark.parametrize("words,about", [
+    ("قديش صرفت هالشهر؟", True), ("ورجيني مصاريفي", True), ("كم مصروفي", True), ("والمصاريف؟", True),
+    ("شو ضايل من الميزانية", True), ("my expenses", True), ("تصرف غريب", False), ("رحت على المصرف", False),
+])
+def test_words_about_spending(words, about):
+    assert bool(parts._SPENDING.search(match_key(words))) is about
+
+
+@pytest.mark.parametrize("args,title", [
+    ({"period": "week"}, "Spending by category, this week"),
+    ({"since": "2026-12-20", "until": "2026-12-22"}, "Spending by category, 20 Dec to 22 Dec"),
+    ({"since": "2026-12-20", "until": "2026-12-20"}, "Spending by category, 20 Dec"),
+    ({"since": "2026-12-20"}, "Spending by category, since 20 Dec"),
+    ({}, "Spending by category, all time"),
+])
+def test_the_chart_names_its_time_and_his_currency(brain_db, monkeypatch, args, title):  # noqa: F811
+    monkeypatch.setenv("SANDY_FLAGS", json.dumps({parts.SWITCH: ["userA"]}))
+    monkeypatch.setattr(users_store, "get_currency", lambda uid: "EGP")
+    now = datetime(2026, 12, 20, 10, tzinfo=timezone.utc)
+    with active_user_profile_context(PROFILES["userA"]):
+        for amount, cat in ((20, "food"), (8, "transport")):
+            entries.add("expense", cat, {"amount": amount, "category": cat, "currency": "EGP"},
+                        at=now if "since" in args else None)
+    chart = _charts(_turn("userA", ScriptedModel(tools_reply(call("recall", kind="expense", **args)), text_reply("28")),
+                          "how much did I spend?"))[0]
+    assert (chart["title"], chart["unit"]) == (title, "Egyptian pounds")
 
 
 def test_links_in_the_reply_https_only(brain_db, monkeypatch):  # noqa: F811

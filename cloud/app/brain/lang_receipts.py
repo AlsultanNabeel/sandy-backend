@@ -1,4 +1,5 @@
-"""What she says of a receipt he sent (`tools_receipts`): phrases of `lang`."""
+"""What she says of a receipt he sent (`tools_receipts`), and of his money and its chart (`parts`):
+phrases of `lang`."""
 
 PHRASES = {
     "receipt": {"ar": "فاتورة", "en": "Receipt"},
@@ -62,4 +63,16 @@ PHRASES = {
     "currency_AED": {"ar": "درهم إماراتي", "en": "UAE dirhams"},
     "currency_KWD": {"ar": "دينار كويتي", "en": "Kuwaiti dinars"},
     "currency_TRY": {"ar": "ليرة تركي", "en": "Turkish lira"},
+    "part_spending_of": {"ar": "{title}، {period}", "en": "{title}, {period}"},
+    "spending_today": {"ar": "اليوم", "en": "today"},
+    "spending_yesterday": {"ar": "مبارح", "en": "yesterday"},
+    "spending_week": {"ar": "هالأسبوع", "en": "this week"},
+    "spending_last_week": {"ar": "الأسبوع الماضي", "en": "last week"},
+    "spending_month": {"ar": "هالشهر", "en": "this month"},
+    "spending_last_month": {"ar": "الشهر الماضي", "en": "last month"},
+    "spending_year": {"ar": "هالسنة", "en": "this year"},
+    "spending_since": {"ar": "من {first}", "en": "since {first}"},
+    "spending_until": {"ar": "لحد {last}", "en": "until {last}"},
+    "spending_between": {"ar": "من {first} لحد {last}", "en": "{first} to {last}"},
+    "spending_all": {"ar": "كل المسجّل", "en": "all time"},
 }

@@ -6,8 +6,9 @@ code already holds after the turn, so nothing in them is the model's guess and n
 model call or a fetch:
 
 - chart: the spending a `recall` or `summarize` worked out (`spending.by_category`, the
-  server's sums over every expense of the range) and a `table_query` that grouped its rows
-  (`groups`, the table code's numbers). Two points at least, `MAX_POINTS` at most, or none.
+  server's sums over every expense of the range), only when his message asks about spending or
+  the reply says one of those sums, its title naming the time and its unit the currency; and a
+  `table_query` that grouped its rows (`groups`, the table code's numbers). Two points at least, `MAX_POINTS` at most, or none.
 - callout: this month's spending past 80% of his limit, from the numbers `remember` read for
   its own note (`ctx.artifacts["budget"]`). Said by the code, in the turn's language.
 - link: every https link in the final reply, its title only when the reply's own Markdown
@@ -32,12 +33,15 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from app.brain import confirm, lang
 from app.brain.ctx import TurnCtx
+from app.brain.matching import match_key
 from app.utils import flags
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 SWITCH = "chat_parts"
 
@@ -48,7 +52,7 @@ MIN_POINTS = 2
 TEXT_MAX = 280
 TITLE_MAX = 80
 LABEL_MAX = 40
-UNIT_MAX = 12
+UNIT_MAX = 20
 URL_MAX = 2048
 LINK_TITLE_MAX = 120
 SITE_MAX = 80
@@ -78,6 +82,13 @@ _SENTENCE_END = re.compile(r"(?<=[.!?؟])\s")
 _MD_MARKS = re.compile(r"\*\*|__|`|<br\s*/?>", re.IGNORECASE)
 # What a `table_query` grouped with, whose numbers mean something on a chart.
 _CHART_OPS = ("sum", "count", "avg", "min", "max")
+# Words about spending, over `match_key`, whole and with what is written onto their start:
+# «قديش صرفت», «ومصاريفي»; never «تصرف» or «المصرف».
+_SPENDING = re.compile(r"\b[وفبل]*(?:ال)?(?:[ابني]?صرف(?:ت|نا|ي|و|وا|ته|تهم|يات)?|مصا?ر(?:يف|وف)\w*|"
+                       r"مصاري\w*|ميزاني\w*|انفق\w*|نفقات\w*|spen[dt]\w*|expens\w*|budget\w*)\b")
+# «ارسميلي ياهم»: a drawing of what she read.
+_DRAW = re.compile(r"\bو?ا?رسم\w*|\bcharts?\b|\bgraphs?\b|\bplot\b")
+_AMOUNT = re.compile(r"\d[\d,٬]*(?:[.٫]\d+)?")
 
 
 def on(user_id: str) -> bool:
@@ -92,7 +103,7 @@ def build(ctx: TurnCtx, text: str, *, pending: Optional[Dict[str, Any]] = None,
     tools_connections.mentioned(text, ctx)
     raw: List[Dict[str, Any]] = []
     raw += _callouts(ctx)
-    raw += _charts(ctx.results)
+    raw += _charts(ctx.results, ctx.message, text)
     pick = ctx.artifacts.get("pick")
     raw += [{"type": "link", "site": "github.com", **pick}] if isinstance(pick, dict) else []
     raw += _with_compare(text, ctx.message)
@@ -135,18 +146,19 @@ def _callouts(ctx: TurnCtx) -> List[Dict[str, Any]]:
              "text": lang.say(key, spent=currency.said(_round(spent), mine), limit=currency.said(_round(limit), mine))}]
 
 
-def _charts(results: Iterable[Tuple[str, Dict[str, Any]]]) -> List[Dict[str, Any]]:
+def _charts(results: Iterable[Tuple[str, Dict[str, Any]]], asked: str, reply: str) -> List[Dict[str, Any]]:
     """The last spending read and the last grouped table query of the turn, each its own chart."""
     spending = grouped = None
     for name, result in results:
         if not isinstance(result, dict) or not result.get("ok"):
             continue
         if name in ("recall", "summarize") and isinstance(result.get("spending"), dict):
-            spending = result["spending"]
+            spending = {**result["spending"], "alone": all(
+                isinstance(r, dict) and r.get("kind") == "expense" for r in result.get("rows") or [None])}
         elif name == "table_query" and isinstance(result.get("groups"), list):
             grouped = result
     out = []
-    if spending is not None:
+    if spending is not None and _answers(spending, asked, reply):
         chart = _spending_chart(spending)
         if chart:
             out.append(chart)
@@ -157,6 +169,42 @@ def _charts(results: Iterable[Tuple[str, Dict[str, Any]]]) -> List[Dict[str, Any
     return out
 
 
+def _answers(spending: Dict[str, Any], asked: str, reply: str) -> bool:
+    """Whether his spending is part of this answer. A read of everything he has («شو عندي
+    هالأسبوع؟») brings his expenses with it, unasked: what counts is that he asked about them, or
+    that the reply says one of their sums, in words of spending or from a read of expenses alone."""
+    asks = match_key(asked)
+    if _SPENDING.search(asks) or (spending["alone"] and _DRAW.search(asks)):
+        return True
+    if not spending["alone"] and not _SPENDING.search(match_key(reply)):
+        return False
+    by = spending.get("by_category")
+    sums = [_num(v) for v in (spending.get("total"), *(by.values() if isinstance(by, dict) else ()))]
+    said = {float(n.replace(",", "").replace("٬", "").replace("٫", "."))
+            for n in _AMOUNT.findall((reply or "").translate(LATIN_DIGITS))}
+    return any(v is not None and (v in said or round(v) in said) for v in sums)
+
+
+def _day(value: Any) -> str:
+    try:
+        at = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return ""
+    return f"{lang.number(at.day)} {lang.MONTHS[lang.current()][at.month - 1]}"
+
+
+def _time_of(spending: Dict[str, Any]) -> str:
+    """The time a spending read is of, as he says it: «هالأسبوع», «من ٣ آذار لحد ٩ آذار»."""
+    named = f"spending_{spending.get('period')}"
+    if named in lang.PHRASES:
+        return lang.say(named)
+    first, last = _day(spending.get("from")), _day(spending.get("to"))
+    if first and last:
+        return first if first == last else lang.say("spending_between", first=first, last=last)
+    return (lang.say("spending_since", first=first) if first else lang.say("spending_until", last=last) if last
+            else lang.say("spending_all"))
+
+
 def _spending_chart(spending: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     by = spending.get("by_category")
     if not isinstance(by, dict):
@@ -165,7 +213,11 @@ def _spending_chart(spending: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not MIN_POINTS <= len(points) <= MAX_POINTS:
         return None
     points.sort(key=lambda p: -p["value"])
-    return {"type": "chart", "kind": "bar", "title": lang.say("part_spending_title"), "points": points}
+    from app.brain import currency
+    code = str(spending.get("currency") or "")
+    return {"type": "chart", "kind": "bar", "points": points,
+            "title": lang.say("part_spending_of", title=lang.say("part_spending_title"), period=_time_of(spending)),
+            **({"unit": currency.name(code)} if code else {})}
 
 
 def _table_chart(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
