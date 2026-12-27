@@ -51,3 +51,9 @@ def test_feedback_is_kept_with_the_app_and_device(c, brain_db):  # noqa: F811
     row = brain_db["sandy_feedback"].find_one({})
     assert row["user_id"] == "userA" and row["device"] == "iPhone14,2" and row["text"] == "التطبيق حلو"
     assert c.post("/api/feedback", json={"text": " "}, headers=_h()).status_code == 400
+
+
+def test_a_note_too_long_is_refused_not_cut(c, brain_db):  # noqa: F811
+    r = c.post("/api/feedback", json={"text": "ا" * 5000}, headers=_h())
+    assert r.status_code == 400 and "4000" in r.get_json()["message"]
+    assert brain_db["sandy_feedback"].count_documents({}) == 0

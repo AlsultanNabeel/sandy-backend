@@ -46,6 +46,10 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     }
     /// When listening mode began, for the call screen's timer.
     @Published private(set) var listeningSince: Date?
+    /// The mic is muted by its button: she hears nothing until it is on again, or a new call.
+    @Published var muted = false {
+        didSet { audio.setMuted(muted) }
+    }
     @Published var mouthOpen: CGFloat = 0
     /// She is running a tool; the silence before her answer is work.
     @Published var working = false {
@@ -127,6 +131,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         stopped = false
         saidGoodbye = false
         goingAfterGoodbye = false
+        muted = false
         inCall = true
         address = (baseURL, token)
         answered = false
@@ -158,6 +163,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         address = nil
         phase = .idle
         inCall = false
+        muted = false
         listeningMode = false
         sendText = { _ in }
         mouthOpen = 0

@@ -265,6 +265,8 @@ struct BlockDetailCard: View {
                         }
                     }
                 }
+                // None picked is the day of its time.
+                if isReminder && draft.repeatRule == "weekly" { WeekdayPicker(days: $draft.days) }
             }
         }
     }

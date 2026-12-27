@@ -39,6 +39,12 @@ extension APIClient {
         return r.job
     }
 
+    /// Stops it where it is; the job as it is after.
+    func stopBackgroundJob(id: String) async throws -> BackgroundJob {
+        let r: BackgroundJobResponse = try await fetch("/api/jobs/\(URLEscape.segment(id))/stop", method: "POST")
+        return r.job
+    }
+
     func markBackgroundJobSeen(id: String) async throws {
         try await send("/api/jobs/\(URLEscape.segment(id))/seen", method: "POST")
     }

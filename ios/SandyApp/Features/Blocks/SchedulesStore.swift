@@ -123,7 +123,7 @@ final class SchedulesStore: LoadableStore {
     }
 
     private static func rule(_ name: String?) -> String? {
-        name.map { "FREQ=" + $0.uppercased() }
+        name.map { $0.hasPrefix("FREQ=") ? $0 : "FREQ=" + $0.uppercased() }
     }
 
     /// The alarm flags a reminder carries: none for a plain one.
@@ -195,9 +195,12 @@ final class SchedulesStore: LoadableStore {
         // Measured against the row as it is now: a detail card saves the same row more than once.
         let item = items.first { $0.id == item.id } ?? item
         let moved = NotificationManager.parseISO(item.fireAt).map { abs($0.timeIntervalSince(at)) >= 60 } ?? true
-        // The card knows four plain repeats: only a choice he changed is sent, or «every Monday
-        // and Wednesday» became every week the day he fixed a word.
-        let repeats = EditTimes.repeatName(item.recurrence) == (recurrence ?? "") ? nil : recurrence ?? ""
+        // The card knows four plain repeats and a week's days: only a choice he changed is sent,
+        // or «every two days» became every day when he fixed a word.
+        let picked = Self.rule(recurrence)
+        let same = EditTimes.repeatName(item.recurrence) == EditTimes.repeatName(picked)
+            && EditTimes.weekdays(item.recurrence) == EditTimes.weekdays(picked)
+        let repeats = same ? nil : recurrence ?? ""
         var new = item
         new.text = text
         if let repeats { new.recurrence = repeats.isEmpty ? "" : Self.rule(repeats) }

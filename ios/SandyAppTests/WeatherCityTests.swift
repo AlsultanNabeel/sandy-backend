@@ -40,4 +40,22 @@ final class WeatherCityTests: XCTestCase {
         XCTAssertTrue(last.hasSuffix("city=Amman"), last)
         XCTAssertEqual(today.city, "Amman")
     }
+
+    func testTheSkyIsSaidInTheAppsLanguage() {
+        XCTAssertEqual(WeatherSky.text("Partly cloudy", in: .ar), "غيوم متفرقة")
+        XCTAssertEqual(WeatherSky.text("Patchy rain nearby", in: .ar), "مطر")
+        XCTAssertEqual(WeatherSky.text("Partly cloudy", in: .en), "Partly cloudy")
+        XCTAssertEqual(WeatherSky.symbol(for: "Partly cloudy"), "cloud.sun.fill")
+        for sky in WeatherSky.allCases {
+            XCTAssertFalse(translate(.ar, "weather.sky.\(sky.rawValue)").contains("weather."), sky.rawValue)
+        }
+    }
+
+    func testTheDaysAheadAreRead() async throws {
+        StubNetwork.install(json: #"{"city": "غزة", "description": "Sunny", "temp_c": "20", "sunset": "04:39 PM", "# +
+            #""ahead": [{"description": "Light rain", "max_temp_c": "18", "min_temp_c": "11", "rain": 70}]}"#)
+        let now = try await TestClient.make().weatherNow(city: "غزة")
+        XCTAssertEqual(now.ahead, [WeatherDay(description: "Light rain", maxTempC: "18", minTempC: "11", rain: 70)])
+        XCTAssertEqual(now.sunset(in: .ar), "04:39 م")
+    }
 }

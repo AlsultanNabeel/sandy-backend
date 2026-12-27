@@ -6,8 +6,7 @@ import SwiftUI
 //  المصدر: GET /api/weather?city=<اسم المدينة> — غلاف رفيع حول نفس مُحرّك
 //  الطقس اللي تستعمله ساندي بالشات. الموقع = نص حر للمدينة يكتبه المستخدم،
 //  بنحفظ آخر مدينة بالـ UserDefaults حتى ترجع نفسها كل مرة. الباك-إند يرجّع
-//  لقطة اليوم فقط (الحالة الحالية + عظمى/صغرى اليوم + الغروب) — ما في توقّع
-//  أيام، فما بنخترع شي مش موجود.
+//  لقطة اليوم (الحالة الحالية + عظمى/صغرى اليوم + الغروب) وتوقّع يومين بعده.
 //
 //  نمط الستور المعتمد: الجلب بمهمة يملكها الستور.
 // ─────────────────────────────────────────────────────────────────────────
@@ -25,21 +24,67 @@ struct WeatherSnapshot: Codable {
     let maxTempC: String
     let minTempC: String
     let sunset: String
+    /// Tomorrow, then the day after; none in a snapshot kept before they were read.
+    var ahead: [WeatherDay]?
+}
+
+/// One day ahead: its midday sky, its high and low, and its likeliest rain (percent).
+struct WeatherDay: Codable, Hashable {
+    let description: String
+    let maxTempC: String
+    let minTempC: String
+    let rain: Int
+}
+
+/// What the sky is, read from the source's words (wttr.in's, English): its picture, and its name
+/// in Arabic.
+enum WeatherSky: String, CaseIterable {
+    case thunder, snow, rain, fog, partly, cloudy, clear
+
+    private static let words: [(WeatherSky, [String])] = [
+        (.thunder, ["thunder", "رعد", "عاصف"]),
+        (.snow, ["snow", "ثلج", "sleet", "ice pellets", "blizzard"]),
+        (.rain, ["rain", "drizzle", "مطر", "shower"]),
+        (.fog, ["fog", "mist", "ضباب", "haze"]),
+        (.partly, ["partly", "جزئي"]),
+        (.cloudy, ["overcast", "cloud", "غيوم", "غائم"]),
+        (.clear, ["clear", "sunny", "صافي", "مشمس", "شمس"]),
+    ]
+
+    init?(_ description: String) {
+        let said = description.lowercased()
+        guard let sky = Self.words.first(where: { $0.1.contains { said.contains($0) } })?.0 else { return nil }
+        self = sky
+    }
+
+    var symbol: String {
+        switch self {
+        case .thunder: return "cloud.bolt.rain.fill"
+        case .snow: return "cloud.snow.fill"
+        case .rain: return "cloud.rain.fill"
+        case .fog: return "cloud.fog.fill"
+        case .partly: return "cloud.sun.fill"
+        case .cloudy: return "cloud.fill"
+        case .clear: return "sun.max.fill"
+        }
+    }
+
+    static func symbol(for description: String) -> String {
+        WeatherSky(description)?.symbol ?? "cloud.sun.fill"
+    }
+
+    /// The sky in the app's language: the source's own words in English, ours in Arabic.
+    static func text(_ description: String, in lang: AppLang) -> String {
+        guard lang == .ar, let sky = WeatherSky(description) else { return description }
+        return translate(lang, "weather.sky.\(sky.rawValue)")
+    }
 }
 
 extension WeatherSnapshot {
-    /// أيقونة SF Symbol مناسبة حسب وصف الحالة (عربي/إنجليزي من wttr.in).
-    var symbol: String {
-        let d = description.lowercased()
-        func has(_ words: [String]) -> Bool { words.contains { d.contains($0) } }
-        if has(["thunder", "رعد", "عاصف"]) { return "cloud.bolt.rain.fill" }
-        if has(["snow", "ثلج", "sleet"]) { return "cloud.snow.fill" }
-        if has(["rain", "drizzle", "مطر", "shower"]) { return "cloud.rain.fill" }
-        if has(["fog", "mist", "ضباب", "haze"]) { return "cloud.fog.fill" }
-        if has(["overcast", "غائم كلي", "cloud", "غيوم", "غائم"]) { return "cloud.fill" }
-        if has(["partly", "جزئي"]) { return "cloud.sun.fill" }
-        if has(["clear", "sunny", "صافي", "مشمس", "شمس"]) { return "sun.max.fill" }
-        return "cloud.sun.fill"
+    /// The sunset as the source writes it («04:39 PM»), with the app's own word for the half.
+    func sunset(in lang: AppLang) -> String {
+        guard lang == .ar else { return sunset }
+        return sunset.replacingOccurrences(of: "AM", with: "ص").replacingOccurrences(of: "PM", with: "م")
     }
 
     /// درجة الحرارة الحالية مع رمز الدرجة (مثلاً "24°").
@@ -106,6 +151,7 @@ struct WeatherView: View {
 
                     heroCard(snap)
                     detailsGrid(snap)
+                    if let ahead = snap.ahead, !ahead.isEmpty { aheadCard(ahead) }
                 }
                 .padding(Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.section)
@@ -124,14 +170,14 @@ struct WeatherView: View {
 
     private func heroCard(_ snap: WeatherSnapshot) -> some View {
         VStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: snap.symbol)
+            Image(systemName: WeatherSky.symbol(for: snap.description))
                 .scaledFont(Theme.Icon.xl + 24, relativeTo: .largeTitle)
                 .symbolRenderingMode(.multicolor)
                 .foregroundColor(Theme.Colors.accent)
             Text(snap.tempDisplay)
                 .scaledFont(56, weight: .bold, design: .rounded, relativeTo: .largeTitle)
                 .foregroundColor(Theme.Colors.primaryText)
-            Text(snap.description)
+            Text(WeatherSky.text(snap.description, in: lang.lang))
                 .font(Theme.Typography.headline)
                 .foregroundColor(Theme.Colors.primaryText)
                 .multilineTextAlignment(.center)
@@ -162,9 +208,44 @@ struct WeatherView: View {
                        value: "\(snap.minTempC)°")
             if !snap.sunset.isEmpty {
                 detailCell(icon: "sunset.fill", title: lang.s("weather.sunset"),
-                           value: snap.sunset)
+                           value: snap.sunset(in: lang.lang))
             }
         }
+    }
+
+    /// Tomorrow and the day after, a line each.
+    private func aheadCard(_ days: [WeatherDay]) -> some View {
+        VStack(spacing: Theme.Spacing.md) {
+            ForEach(Array(days.prefix(2).enumerated()), id: \.offset) { n, day in
+                HStack(spacing: Theme.Spacing.md) {
+                    Image(systemName: WeatherSky.symbol(for: day.description))
+                        .scaledFont(Theme.Icon.md, weight: .semibold)
+                        .symbolRenderingMode(.multicolor)
+                        .frame(width: Theme.Icon.lg)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(lang.s(n == 0 ? "weather.tomorrow" : "weather.dayAfter"))
+                            .font(Theme.Typography.headline)
+                            .foregroundColor(Theme.Colors.primaryText)
+                        Text(WeatherSky.text(day.description, in: lang.lang))
+                            .font(Theme.Typography.caption)
+                            .foregroundColor(Theme.Colors.secondaryText)
+                        if day.rain > 0 {
+                            Text(String(format: lang.s("weather.rainChance"), AppLocale.number(day.rain)))
+                                .font(Theme.Typography.caption)
+                                .foregroundColor(Theme.Colors.tertiaryText)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Text(verbatim: "\(day.maxTempC)° / \(day.minTempC)°")
+                        .font(Theme.Typography.callout)
+                        .foregroundColor(Theme.Colors.primaryText)
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .sandyCard(.info)
     }
 
     private func detailCell(icon: String, title: String, value: String) -> some View {

@@ -1772,7 +1772,7 @@ Who calls what:
   /<id>/save`, `/<id>/discard`, `/<id>/tasks` `{which?}` (`{ok, reply}`, a refusal 200 with `ok` false and her words) through
   `tools_listen`'s own handlers, the tasks press being his yes (`ctx.confirmed`),
   what happened on his robot (`api/devices_api.py`, since 16 Dec 2026, §4.5): `POST /api/robot/news/seen` (§4.7) and `GET /api/robot/events?days=&kind=`
-  (`{events: [{at, kind, why, detail, up_s?}], keep_days}`, newest first, his own only; the app's
+  (`{events: [{at, kind, why, detail, up_s?}], more, keep_days}`, the newest 200, `more` when these days hold older ones, his own only; the app's
   «شو صار عالروبوت؟» page in the robot's hub, `RobotEventsView.swift`, reads it),
   her moves between tasks (`api/idle_api.py`, `idle_life`, 404 without it, since 16 Dec 2026, §4.5):
   `GET /api/idle` (`idle_life.settings`: `{on, pace, paces, muted_until, birthday, coming, days,
@@ -1784,7 +1784,7 @@ Who calls what:
   `tools_idle`'s own handlers (`idle_moves`, `birthday_set`, `coming_home`),
   `/api/voice/tts`, `GET/POST /api/robot-voice` (her replies spoken by the robot, §2.4f), and the
   `/voice` socket for live calls. The share extension
-  uses `/api/agent`, `/api/analyze-image`, `/api/photos`, `/api/entries` and
+  uses `/api/agent`, `/api/analyze-image`, `/api/attachments`, `/api/photos`, `/api/entries` and
   `/api/items`. `/api/features` answers `{hidden, on}` (`"scenes"` in `on` is the app's sign to show scenes, §2.4): what the owner hid app-wide
   (`SANDY_HIDDEN_FEATURES`) and the feature switches on for the caller (`utils/flags.py`:
   `SANDY_FLAGS`, a JSON object, `"all"` or a list of account ids per switch; missing or

@@ -137,6 +137,17 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual((body["ids"] as? [String])?.sorted(), ["a", "b"])
     }
 
+    func testOnlyARepeatThatNeverEndsIsLeftToThePhone() {
+        XCTAssertEqual(NotificationRepeat(rrule: "FREQ=DAILY"), .daily)
+        XCTAssertEqual(NotificationRepeat(rrule: "RRULE:FREQ=WEEKLY;BYDAY=MO"), .weekly)
+        XCTAssertEqual(NotificationRepeat(rrule: "FREQ=MONTHLY;BYMONTHDAY=5"), .monthly)
+        for rule in ["FREQ=DAILY;COUNT=5", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270101T000000Z",
+                     "FREQ=MONTHLY;BYMONTHDAY=-1", "FREQ=MONTHLY;BYMONTHDAY=1,15",
+                     "FREQ=DAILY;BYHOUR=8,20", "FREQ=DAILY;INTERVAL=2"] {
+            XCTAssertEqual(NotificationRepeat(rrule: rule), .none, rule)
+        }
+    }
+
     /// S8: a reminder pushed by the server opened Today, not the reminders.
     func testAReminderPushOpensTheReminders() {
         XCTAssertEqual(NotificationManager.route(kind: "reminder", identifier: "x"), .reminders)
@@ -182,6 +193,17 @@ final class NotificationTests: XCTestCase {
         let notes = ItemsStore.habitNotes([habit])
         XCTAssertEqual(notes.map(\.id), ["h1"])
         XCTAssertEqual(notes.first?.repeats, .daily)
+    }
+
+    func testAnArchivedHabitIsQuietAndOffToday() {
+        let habit = ListItem(id: "h1", list: "habits", text: "قراءة", done: false,
+                             data: ["time": .string("07:30"), "archived": .bool(true)])
+        XCTAssertTrue(ItemsStore.habitNotes([habit]).isEmpty)
+        XCTAssertFalse(habit.isScheduled(on: Date()))
+        let store = ItemsStore(list: "habits")
+        store.items = [habit]
+        XCTAssertTrue(store.today.isEmpty)
+        XCTAssertEqual(store.archived.map(\.id), ["h1"])
     }
 
     /// F29: «every day from next Monday» had a daily trigger, which rang from tomorrow. The
@@ -245,7 +267,7 @@ final class NotificationTests: XCTestCase {
             _ = await store.update(api: api, row,
                                    SchedulesStore.Edit(text: text, at: at, recurrence: rule, alarm: ReminderAlarm(row)))
         }
-        await save("الدوا الجديد", EditTimes.repeatName(row.recurrence))
+        await save("الدوا الجديد", BlockDraft(.reminder(row, allowRepeat: true)).reminderEdit.recurrence)
         await waitFor { sent("/api/schedules/s1").count == 1 }
         XCTAssertEqual(sent("/api/schedules/s1").first?["text"] as? String, "الدوا الجديد")
         XCTAssertNil(sent("/api/schedules/s1").first?["recurrence"])

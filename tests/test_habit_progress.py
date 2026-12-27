@@ -80,3 +80,11 @@ def test_the_app_and_sandy_read_the_same_numbers(tenant, monkeypatch):
     monkeypatch.setattr(habits, "progress", lambda now=None: {"committed_days": 2, "streak": 2,
                                                               "base_committed": 2, "base_streak": 2})
     assert "2 يوم التزم" in context.state_block() and "السلسلة هلأ 2" in context.state_block()
+
+
+def test_an_archived_habit_is_not_waited_for(tenant):
+    read, gym = _habit("قراءة"), _habit("الجيم")
+    _keep(read, 1)
+    assert habits.progress(NOW)["base_streak"] == 0
+    items.update(gym["id"] if isinstance(gym, dict) else gym, data={"archived": True})
+    assert habits.progress(NOW)["base_streak"] == 1

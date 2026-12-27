@@ -204,6 +204,8 @@ final class BoardsTests: XCTestCase {
 
     func testALinkOpensOnlyAPlainId() {
         let router = DeepLinkRouter()
+        XCTAssertTrue(router.handle(SandyLinks.reminders))
+        XCTAssertEqual(router.take(), .reminders, "the widget's reminder opens the reminders")
         router.handle(URL(string: "sandy://boards/abc123")!)
         XCTAssertEqual(router.take(), .board("abc123"))
         router.handle(URL(string: "sandy://boards/..%2Fx")!)

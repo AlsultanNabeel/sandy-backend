@@ -11,6 +11,14 @@ extension APIClient {
         let max_temp_c: String?
         let min_temp_c: String?
         let sunset: String?
+        let ahead: [Day]?
+
+        struct Day: Decodable {
+            let description: String?
+            let max_temp_c: String?
+            let min_temp_c: String?
+            let rain: Int?
+        }
     }
 
     /// مدينة فاضية = افتراضي الباك-إند.
@@ -28,6 +36,10 @@ extension APIClient {
             humidity: r.humidity ?? "",
             maxTempC: r.max_temp_c ?? "",
             minTempC: r.min_temp_c ?? "",
-            sunset: r.sunset ?? "")
+            sunset: r.sunset ?? "",
+            ahead: r.ahead?.map {
+                WeatherDay(description: $0.description ?? "", maxTempC: $0.max_temp_c ?? "",
+                           minTempC: $0.min_temp_c ?? "", rain: $0.rain ?? 0)
+            })
     }
 }

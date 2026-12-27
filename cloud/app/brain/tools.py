@@ -95,6 +95,7 @@ DAY = {**_S, "description": "أي يوم صار، بس لو مش اليوم: ك�
 LIST_DATA = {"type": "object", "description": "حقول إضافية حسب القائمة (اختياري)", "properties": {
     "days": {"type": "array", "items": _I, "description": "أيام العادة: 1 الأحد … 7 السبت"},
     "time": {**_S, "description": "وقت العادة HH:MM"},
+    "archived": {"type": "boolean", "description": "أرشفة العادة: true بتوقفها وأيامها محفوظة، false بترجّعها"},
     "repeat": {**_S, "description": "تكرار المهمة: daily|weekly|monthly"},
     "qty": _N, "unit": _S, "notes": _S}}
 

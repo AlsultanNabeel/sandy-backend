@@ -10,6 +10,7 @@ struct TaskEditSheet: View {
     let task: ScheduledTask
     @ObservedObject var store: ScheduledTasksStore
 
+    @State private var name = ""
     @State private var words = ""
     @State private var often = 60
     @State private var inHours = true
@@ -24,6 +25,9 @@ struct TaskEditSheet: View {
         SandySheet(title: lang.s("tasks.editTitle"), detents: [.large]) {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
+            }
+            SheetSection(title: lang.s("tasks.name")) {
+                TextField(lang.s("tasks.name"), text: $name).sheetField()
             }
             SheetSection(title: lang.s("tasks.instructions")) {
                 TextField(lang.s("tasks.instructions"), text: $words, axis: .vertical)
@@ -88,7 +92,7 @@ struct TaskEditSheet: View {
         .animation(Animation.spring(response: 0.35).reduced, value: preview == nil)
         .animation(Animation.spring(response: 0.35).reduced, value: mode)
         // A change after the review is a new question.
-        .onChange(of: "\(words)|\(often)|\(inHours)|\(language)|\(mode)|\(hours)|\(at)") { preview = nil }
+        .onChange(of: "\(name)|\(words)|\(often)|\(inHours)|\(language)|\(mode)|\(hours)|\(at)") { preview = nil }
         .onAppear(perform: fill)
     }
 
@@ -135,7 +139,7 @@ struct TaskEditSheet: View {
     /// What differs from the task as it is: only that is sent.
     var change: TaskChange {
         TaskEditSheet.change(from: task, words: words, minutes: inHours ? often * 60 : often,
-                             way: way, language: language)
+                             way: way, language: language, name: name)
     }
 
     private var way: TaskDelivery {
@@ -147,9 +151,12 @@ struct TaskEditSheet: View {
     }
 
     static func change(from task: ScheduledTask, words: String, minutes: Int, way: TaskDelivery,
-                       language: String? = nil) -> TaskChange {
+                       language: String? = nil, name: String? = nil) -> TaskChange {
         var c = TaskChange()
         if let language, language != (task.lang ?? "ar") { c.lang = language }
+        // An emptied name is no new name.
+        let called = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !called.isEmpty, called != task.title { c.title = called }
         let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
         if said != task.instructions { c.instructions = said }
         if minutes != task.everyMinutes { c.everyMinutes = minutes }
@@ -164,6 +171,7 @@ struct TaskEditSheet: View {
     }
 
     private func fill() {
+        name = task.title
         words = task.instructions
         language = task.lang ?? "ar"
         inHours = task.everyMinutes % 60 == 0

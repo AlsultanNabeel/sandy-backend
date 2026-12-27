@@ -25,18 +25,34 @@ final class SpeechManager: NSObject, ObservableObject {
     /// over the next one or after the chat was left.
     private var fetching: Task<Void, Never>?
 
-    /// Reads `text` in her voice (`voice` fetches it), else in the phone's own.
-    func readReply(_ text: String, localeID: String, voice: @escaping () async -> Data?) {
+    /// Another piece of the reply follows: the session is kept between the two.
+    private var more = false
+
+    /// Reads the whole of `text` in her voice, a piece at a time (`voice` fetches one, the next
+    /// while this one plays), else what is left of it in the phone's own.
+    func readReply(_ text: String, localeID: String, voice: @escaping (String) async -> Data?) {
         fetching?.cancel()
+        let pieces = SpokenReply.pieces(text)
         fetching = Task { @MainActor [weak self] in
-            let wav = await voice()
-            guard !Task.isCancelled else { return }
-            self?.playReply(wav: wav, fallbackText: text, localeID: localeID)
+            for (n, piece) in pieces.enumerated() {
+                let wav = await voice(piece)
+                while !Task.isCancelled, self?.playing == true { try? await Task.sleep(for: .milliseconds(100)) }
+                guard !Task.isCancelled, let self else { return }
+                self.more = wav != nil && n + 1 < pieces.count && !self.callActive()
+                self.playReply(wav: wav, fallbackText: wav == nil ? pieces[n...].joined(separator: "\n") : piece,
+                               localeID: localeID)
+                guard self.more else { return }
+            }
         }
     }
 
+    private var playing: Bool { player != nil || synth.isSpeaking }
+
     func playReply(wav: Data?, fallbackText: String, localeID: String) {
-        guard !callActive() else { return }
+        guard !callActive() else {
+            release()   // a call that began between two pieces
+            return
+        }
         // `.duckOthers` lowers other apps only: the app's own radio is lowered here.
         RadioPlayer.shared.duck("speech", true)
         if let wav, playAudio(wav) { return }
@@ -45,7 +61,8 @@ final class SpeechManager: NSObject, ObservableObject {
 
     func stopSpeaking() {
         fetching?.cancel()
-        let was = player != nil || synth.isSpeaking
+        let was = more || playing
+        more = false
         player?.stop()
         player = nil
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
@@ -54,7 +71,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Done reading: the session goes back, and other apps' sound with it.
     private func release() {
-        guard player == nil, !synth.isSpeaking else { return }
+        guard !playing, !more else { return }
         RadioPlayer.shared.duck("speech", false)
         // A call began meanwhile: the session is the call's.
         guard !callActive() else { return }

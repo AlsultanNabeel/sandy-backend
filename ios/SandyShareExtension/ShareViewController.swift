@@ -3,10 +3,10 @@ import UIKit
 import ImageIO
 import UniformTypeIdentifiers
 
-// «شارك مع ساندي» من أي تطبيق: رابط، نص، أو صورة وحدة. الأفعال:
-//  • لخّصلي     → نص/رابط: POST /api/agent · صورة: POST /api/analyze-image
+// «شارك مع ساندي» من أي تطبيق: رابط، نص، صورة وحدة، أو ملف واحد. الأفعال:
+//  • لخّصلي     → نص/رابط: POST /api/agent · صورة: POST /api/analyze-image · ملف: /api/attachments وبعدها /api/agent
 //  • احفظه      → نص: /api/memory · رابط: /api/share/saved + /api/memory · صورة: /api/photos
-//  • حوّله لمهمة → POST /api/tasks (الصورة بتنوصف أول بسطر قصير)
+//  • حوّله لمهمة → POST /api/tasks (الصورة بتنوصف أول بسطر قصير، والملف باسمه)
 
 final class ShareViewController: UIViewController {
     private var model: ShareModel?
@@ -44,6 +44,9 @@ final class ShareModel: ObservableObject {
     @Published var text: String?
     @Published var url: URL?
     @Published var imageData: Data?
+    @Published var file: SharedFile?
+    /// The file's id on the server, once it got there.
+    private var fileID: String?
     @Published var loadingInput = true
     @Published var busy: ShareAction?
     @Published var result: String?
@@ -62,8 +65,11 @@ final class ShareModel: ObservableObject {
         self.context = context
     }
 
+    /// Keeping it is for a text, a link or a photo: a document has no place of its own to be kept in.
+    var offered: [ShareAction] { file == nil ? ShareAction.allCases : [.summarize, .task] }
+
     var hasContent: Bool {
-        imageData != nil || url != nil || !(text ?? "").isEmpty
+        imageData != nil || file != nil || url != nil || !(text ?? "").isEmpty
     }
 
 
@@ -72,6 +78,7 @@ final class ShareModel: ObservableObject {
         var foundText: String?
         var foundURL: URL?
         var foundImage: Data?
+        var foundFile: SharedFile?
         for item in items {
             if foundText == nil, let t = item.attributedContentText?.string,
                !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -80,7 +87,17 @@ final class ShareModel: ObservableObject {
             for provider in item.attachments ?? [] {
                 if foundImage == nil, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                     foundImage = await Self.loadImage(provider)
-                } else if foundURL == nil, provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                    continue
+                }
+                if foundFile == nil, foundImage == nil {
+                    do {
+                        foundFile = try await SharedFile.load(provider)
+                    } catch {
+                        self.error = error.localizedDescription
+                    }
+                    if foundFile != nil { continue }
+                }
+                if foundURL == nil, provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     if let u = await Self.loadURL(provider), !u.isFileURL { foundURL = u }
                 } else if foundText == nil, provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                     foundText = await Self.loadText(provider)
@@ -97,6 +114,7 @@ final class ShareModel: ObservableObject {
         text = foundText
         url = foundURL
         imageData = foundImage
+        file = foundFile
         loadingInput = false
     }
 
@@ -206,9 +224,28 @@ final class ShareModel: ObservableObject {
             ], timeout: 90)
             return (res["reply"] as? String) ?? ""
         }
+        if let file {
+            let id = try await uploaded(file, api)
+            let res = try await api.post("/api/agent", [
+                "message": ShareText.t("لخّصلي هالملف", "Summarize this file for me"),
+                "attachments": [id], "client_msg_id": ids[.summarize] ?? "",
+            ], timeout: 120)
+            return (res["reply"] as? String) ?? ""
+        }
         let prompt = ShareText.t("لخّصلي هاد: ", "Summarize this for me: ") + contentLine
         let res = try await api.post("/api/agent", ["message": prompt, "client_msg_id": ids[.summarize] ?? ""], timeout: 90)
         return (res["reply"] as? String) ?? ""
+    }
+
+    private func uploaded(_ file: SharedFile, _ api: ShareAPI) async throws -> String {
+        if let fileID { return fileID }
+        let res = try await api.post("/api/attachments", [
+            "id": ids[.summarize] ?? "", "data": file.data.base64EncodedString(),
+            "name": file.name, "mime": file.mime,
+        ], timeout: 120)
+        guard let id = (res["item"] as? [String: Any])?["id"] as? String else { throw ShareError.server(nil) }
+        fileID = id
+        return id
     }
 
     private func save(_ api: ShareAPI) async throws -> String {
@@ -238,6 +275,8 @@ final class ShareModel: ObservableObject {
                     "Write one short task title (under ten words) from this image, with no explanation"),
             ], timeout: 90)
             title = ((res["reply"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if let file {
+            title = ShareText.t("اقرأ: ", "Read: ") + file.name
         } else {
             let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let firstLine = t.split(separator: "\n").first.map(String.init) ?? ""
@@ -340,6 +379,9 @@ struct ShareSheetView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             VStack(alignment: .leading, spacing: 4) {
+                if let file = model.file {
+                    Label(file.name, systemImage: "doc.text").lineLimit(2).foregroundStyle(SharePalette.text)
+                }
                 if let t = model.text, !t.isEmpty {
                     Text(t).lineLimit(3).foregroundStyle(SharePalette.text)
                 }
@@ -358,7 +400,9 @@ struct ShareSheetView: View {
     private var actions: some View {
         VStack(spacing: 10) {
             actionButton(.summarize, icon: "text.alignleft", title: ShareText.t("لخّصلي", "Summarize"))
-            actionButton(.save, icon: "tray.and.arrow.down.fill", title: ShareText.t("احفظه", "Save it"))
+            if model.offered.contains(.save) {
+                actionButton(.save, icon: "tray.and.arrow.down.fill", title: ShareText.t("احفظه", "Save it"))
+            }
             actionButton(.task, icon: "checklist", title: ShareText.t("حوّله لمهمة", "Make it a task"))
         }
     }

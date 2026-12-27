@@ -32,6 +32,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -300,7 +301,8 @@ def screen() -> Dict[str, Any]:
 def picked(key: str) -> Dict[str, Any]:
     """A service of the list as he picks it."""
     return {"key": key, "name": connections_list.name(key), "line": connections_list.line(key),
-            "words": connections_list.by_key()[key]["words"], "status": "off" if ready(key) else "not_ready"}
+            "words": " ".join([*connections_list.names(key), connections_list.by_key()[key]["words"]]),
+            "status": "off" if ready(key) else "not_ready"}
 
 
 # ── Offering one ──
@@ -339,6 +341,17 @@ def _own_key(url: str) -> str:
     return "x" + hashlib.sha256(url.encode()).hexdigest()[:16]
 
 
+_OWN_KEY = re.compile(r"x[0-9a-f]{16}")
+
+
+def _own_address(key: str) -> str:
+    """Where a service he added by its address is; the key itself when he has none under it."""
+    try:
+        return str((_coll().find_one({"key": key}, {"url": 1}) or {}).get("url") or key)
+    except PyMongoError as exc:
+        raise McpError("no_store") from exc
+
+
 def _hashed(state: str) -> str:
     return hashlib.sha256(state.encode()).hexdigest()
 
@@ -353,6 +366,9 @@ def start(wanted: str, language: str = "en") -> Dict[str, Any]:
     wanted = str(wanted or "").strip()
     # One we know, whether he picked it or typed its address.
     wanted = next((k for k in connections_list.by_key() if _address(k).rstrip("/") == wanted.rstrip("/")), wanted)
+    # His own by its key («sign in again»): its address.
+    if _OWN_KEY.fullmatch(wanted):
+        wanted = _own_address(wanted)
     era, name = "", ""
     if _our_app(wanted):
         key, url = wanted, CATALOGUE[wanted].url

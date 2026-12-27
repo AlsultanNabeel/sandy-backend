@@ -13,8 +13,11 @@ final class LogStore: LoadableStore {
     /// `entries` reaches); nil while there is none. Edits and deletes reach it too.
     @Published var found: [LogEntry]?
     @Published var kind: String? {
-        didSet { if kind != oldValue { restored = false } }
+        didSet { if kind != oldValue { restored = false; hasOlder = false } }
     }
+    /// The log goes further back than the rows here.
+    @Published private(set) var hasOlder = false
+    static let page = 200
     private var userId: String?
     private var restored = false
 
@@ -41,12 +44,30 @@ final class LogStore: LoadableStore {
 
     func load(api: APIClient) async {
         restore(api)
-        await loadRows(api: api, { try await api.entries(kind: kind) }, apply: { rows in
+        await loadRows(api: api, { try await api.entries(kind: kind, limit: Self.page) }, apply: { rows in
             let hidden = UndoCenter.shared.hidden
+            hasOlder = rows.count >= Self.page
             applyLoad { entries = rows.filter { !hidden.contains($0.id) } }
         }, loaded: {
             if kind == nil { SpotlightIndexer.indexEntries(entries) }
         })
+    }
+
+    /// The page before the oldest row here, under it.
+    func loadOlder(api: APIClient) async {
+        guard let oldest = NotificationManager.parseISO(entries.last?.at) else { return }
+        let asked = kind
+        // A second later than it, whole seconds being what is sent: the rows beside it come too.
+        guard let rows = try? await api.entries(kind: asked, limit: Self.page,
+                                                until: oldest.addingTimeInterval(1)) else {
+            notify("blocks.errorLoad")
+            return
+        }
+        guard asked == kind else { return }
+        let here = Set(entries.map(\.id)).union(UndoCenter.shared.hidden)
+        let older = rows.filter { !here.contains($0.id) }
+        hasOlder = rows.count >= Self.page && !older.isEmpty
+        applyLoad { entries += older }
     }
 
     /// Every copy an entry of `kind` belongs in: that kind's, and "all" (which leaves

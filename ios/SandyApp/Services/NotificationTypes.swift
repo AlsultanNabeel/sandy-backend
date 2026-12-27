@@ -33,11 +33,19 @@ enum NotificationRepeat {
             let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
             if kv.count == 2 { parts[kv[0]] = kv[1] }
         }
-        // Daily, one weekday, or one day a month. "Every 2 days" or "Mon and Wed" cannot.
+        // Daily, one weekday, or one day a month. "Every 2 days" or "Mon and Wed" cannot, nor one
+        // that ends (a trigger rings for ever), the month's last day, or two times in a day.
         if let n = parts["INTERVAL"], n != "1" { self = .none; return }
+        let ends = parts["COUNT"] != nil || parts["UNTIL"] != nil
+        let manyTimes = ["BYHOUR", "BYMINUTE"].contains { parts[$0]?.contains(",") == true }
+        let day = parts["BYMONTHDAY"].map { Int($0) ?? 0 } ?? 1
+        guard !ends, !manyTimes, day > 0, parts["BYMONTH"] == nil, parts["BYSETPOS"] == nil else {
+            self = .none
+            return
+        }
         let days = parts["BYDAY"].map { $0.split(separator: ",").count } ?? 0
         switch parts["FREQ"] {
-        case "DAILY" where days == 0:   self = .daily
+        case "DAILY" where days == 0 && parts["BYMONTHDAY"] == nil:   self = .daily
         case "WEEKLY" where days <= 1:  self = .weekly
         // A month's last days (the 29th on) carry the days they may fall on: no one trigger does.
         case "MONTHLY" where days == 0 && parts["BYSETPOS"] == nil: self = .monthly

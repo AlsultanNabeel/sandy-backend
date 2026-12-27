@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The card under a reply that started background work: what she is working on, her live line
 /// and the step she is at while it runs (the server gives no total, so the step alone), her face
-/// working; then the same card says how it ended, and the result she wrote is brought right under
+/// working, and a button that stops it; then the same card says how it ended, and the result she wrote is brought right under
 /// it (`ChatStore.refresh(endedJob:)`) instead of landing somewhere below. Read again every `every`
 /// while on screen; its end posts `sandyJobEnded` with its id.
 struct JobCard: View {
@@ -13,6 +13,7 @@ struct JobCard: View {
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.scenePhase) private var phase
     @State private var job: BackgroundJob?
+    @State private var stopping = false
 
     private var running: Bool { job?.isRunning ?? true }
 
@@ -49,15 +50,38 @@ struct JobCard: View {
                 }
             }
             Spacer(minLength: 0)
+            if job?.isRunning == true { stopButton }
         }
         .padding(Theme.Spacing.sm)
         .frame(minHeight: 44)
         .background(Theme.Colors.card, in: shape)
         .overlay(shape.stroke(Theme.Colors.hairline, lineWidth: 1))
         .animation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced, value: job)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.updatesFrequently)
         .task(id: id) { await follow() }
+    }
+
+    /// Stops this job alone; the card then says it was stopped.
+    private var stopButton: some View {
+        Button {
+            guard !stopping else { return }
+            stopping = true
+            Task {
+                // One that just ended is told so by the next look (`follow`).
+                if let now = try? await state.api.stopBackgroundJob(id: id) { job = now }
+                stopping = false
+            }
+        } label: {
+            Image(systemName: "stop.circle")
+                .scaledFont(22)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(stopping)
+        .accessibilityLabel(lang.s("chat.job.stop"))
     }
 
     private func follow() async {

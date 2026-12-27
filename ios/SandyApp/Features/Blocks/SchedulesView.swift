@@ -85,11 +85,9 @@ struct SchedulesView: View {
                                                    allowRepeat: store.kind == "reminder"),
                                 title: title, isNew: true,
                                 save: { new in
-                                    Task { _ = await store.add(api: state.api, text: new.trimmed,
-                                                               at: new.time ?? Date(),
-                                                               recurrence: new.repeatRule.isEmpty
-                                                                   ? nil : new.repeatRule,
-                                                               alarm: new.alarm) }
+                                    let edit = new.reminderEdit
+                                    Task { _ = await store.add(api: state.api, text: edit.text, at: edit.at,
+                                                               recurrence: edit.recurrence, alarm: edit.alarm) }
                                 }, dismiss: { adding = false })
             }
             .environmentObject(lang)

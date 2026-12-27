@@ -312,6 +312,7 @@ def held(node_id: str) -> bool:
 
 # ── The chat's reply ─────────────────────────────────────────────────────────
 
+_CODE = re.compile(r"```.*?(?:```|\Z)", re.S)
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _URL = re.compile(r"https?://\S+")
 _MARKS = re.compile(r"[*_#`>|~]+")
@@ -319,8 +320,8 @@ _SPACE = re.compile(r"[ \t]+")
 
 
 def speakable(text: str) -> str:
-    """What of a chat reply is read aloud: no markdown, no links."""
-    text = _LINK.sub(r"\1", text or "")
+    """What of a chat reply is read aloud: no markdown, no links, no block of code."""
+    text = _LINK.sub(r"\1", _CODE.sub("", text or ""))
     text = _URL.sub("", text)
     text = _MARKS.sub("", text)
     text = "\n".join(_SPACE.sub(" ", ln).strip() for ln in text.splitlines())
