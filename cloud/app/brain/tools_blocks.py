@@ -179,12 +179,50 @@ def _with_purchase(picked: List[Dict[str, Any]], recent: List[Dict[str, Any]]) -
                      and c.get("turn") in turns and c["row"] in linked]
 
 
+def _redo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """«لا رجّعيهم»، «لا كان صح» after an undo: what it took back is made again (`changes.redo`),
+    the last undo's, or the last ``count`` rows, or the one ``match_text`` names."""
+    gone = changes.undone()
+    if not gone:
+        return refused("no undo to take back", reply=lang.say("undo_nothing"))
+    said, count = str(args.get("match_text") or "").strip(), _minutes(args.get("count"))
+    if said:
+        rows = [{"id": c["_id"], "text": decrypt_field(c.get("label") or "")} for c in gone]
+        m = match_rows(said, rows)
+        if m["status"] not in ("matched", "ambiguous") or m.get("tier") == "fuzzy":
+            return refused("nothing by that name was undone", reply=lang.say("undo_not_found", said=said))
+        picked = [next(c for c in gone if c["_id"] == m["matches"][0]["id"])]
+    elif count and count > 0:
+        rows_back = list(dict.fromkeys(c["row"] for c in gone))[:count]
+        picked = [c for c in gone if c["row"] in rows_back]
+    else:
+        picked = [c for c in gone if c["undone_in"] == gone[0]["undone_in"]]
+    picked.sort(key=lambda c: (c["at"], c.get("seq") or 0))
+    try:
+        # The items that undo opened again with an expense it took away are ticked again first.
+        bought = {i for c in picked for i in ((c.get("after") or {}).get("data") or {}).get("item_ids") or []}
+        for turn in dict.fromkeys(c["undone_in"] for c in picked):
+            changes.undo([c for c in changes.of_turn(turn) if c["coll"] == _base.ITEMS
+                          and c["op"] == "updated" and c["row"] in bought], for_good=True)
+        done = changes.redo(picked)
+    except TableError as exc:
+        return refused(exc.code, refused=exc.kind, reply=exc.message())
+    if not done:
+        return refused("nothing made again", reply=lang.say("undo_failed"))
+    names = list(dict.fromkeys(decrypt_field(c.get("label") or "") for c in picked))
+    return {"ok": True, "undone": done, "items": names,
+            "reply": lang.say("undo_done", names=lang.say("sep").join(f"«{n}»" for n in names[:3] if n))}
+
+
 def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """«تراجعي»، «لا رجّعيه»، «غلطت رجّعيها»، «رجّعي الحليب»، «رجّعي آخر تلاتة»: what was
     deleted comes back as it was, what was changed gets its old values, what was added
     goes. With nothing named, everything the last change did (one reply, or one tool of a
     call), however much was said since; `match_text` names a row, `count` takes the last
-    that many rows. Seven days back (`blocks.changes`). Devices are not undone."""
+    that many rows; `again` takes the undo itself back. Seven days back (`blocks.changes`).
+    Devices are not undone."""
+    if args.get("again") is True:
+        return _redo(args, ctx)
     recent = [c for c in changes.recent() if c.get("turn") != ctx.turn_id]
     if not recent:
         return refused("nothing to undo", reply=lang.say("undo_nothing"))

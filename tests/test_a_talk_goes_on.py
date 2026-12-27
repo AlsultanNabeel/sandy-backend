@@ -192,3 +192,60 @@ def test_the_end_of_a_month_with_an_hour_is_not_tomorrow():
 @pytest.mark.parametrize("said", ["the first of march", "you may go at 5", "مع اب احمد الساعة 5"])
 def test_a_word_that_is_also_a_month_is_not_one(said):
     assert not calendar_date.month_alone(said)
+
+
+# ── an undo taken back ───────────────────────────────────────────────────────
+
+def test_what_two_undos_took_away_comes_back(his):
+    _run("list_add", list="tasks", text="تحديث الموقع")
+    _run("list_add", list="tasks", text="نسخ احتياطي")
+    _run("undo"), _run("undo")
+    assert not items.list_items("tasks")
+    out = _run("undo", again=True, count=2)
+    assert out["ok"] and {i["text"] for i in items.list_items("tasks")} == {"تحديث الموقع", "نسخ احتياطي"}
+    _run("undo")                                    # and can be undone once more
+    assert [i["text"] for i in items.list_items("tasks")] == ["تحديث الموقع"]
+
+
+def test_an_edit_undone_and_wanted_after_all(his):
+    i = items.add("tasks", "الموقع", due=datetime(2027, 1, 5, tzinfo=timezone.utc))
+    _run("list_update", id=i, text="موقع نبض", due="2027-01-09 10:00")
+    _run("undo")
+    items.update(i, text="موقعي")                    # his own edit since stays
+    assert _run("undo", again=True)["ok"]
+    row = items.get(i)
+    assert row["text"] == "موقعي" and row["due"].day == 9
+
+
+def test_a_delete_undone_and_wanted_after_all(his):
+    i = items.add("tasks", "الموقع")
+    _run("list_delete", id=i)
+    _run("undo")
+    assert items.get(i)
+    assert _run("undo", again=True)["ok"] and not items.get(i)
+    _run("undo")
+    assert items.get(i)["text"] == "الموقع"
+
+
+def test_a_note_and_a_reminder_come_back_as_they_were(his):
+    _run("remember", kind="note", text="رقم العقد ١٢")
+    _run("schedule", kind="reminder", text="المكالمة", when="بكرا الساعة ٩ الصبح")
+    was, rang = entries.list_entries("note"), _pending()
+    _run("undo"), _run("undo")
+    assert not entries.list_entries("note") and not _pending()
+    assert _run("undo", again=True)["ok"] and _run("undo", again=True)["ok"]
+    assert [e["text"] for e in entries.list_entries("note")] == [e["text"] for e in was]
+    assert [(r["id"], r["fire_at"]) for r in _pending()] == [(r["id"], r["fire_at"]) for r in rang]
+
+
+def test_an_undo_she_did_by_mistake_is_taken_back_in_the_same_reply(his):
+    _run("list_add", list="tasks", text="الموقع")
+    ctx = TurnCtx(user_id="userA", turn_id="the undo")
+    assert tools.execute("undo", {}, ctx)["ok"] and not items.list_items("tasks")
+    assert tools.execute("undo", {"again": True}, ctx)["ok"]
+    assert [i["text"] for i in items.list_items("tasks")] == ["الموقع"]
+
+
+def test_with_no_undo_there_is_nothing_to_take_back(his):
+    _run("list_add", list="tasks", text="الموقع")
+    assert not _run("undo", again=True)["ok"] and items.list_items("tasks")
