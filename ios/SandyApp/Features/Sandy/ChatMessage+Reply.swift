@@ -7,7 +7,7 @@ extension ChatMessage {
         attachments = reply.made
         liveJob = reply.liveJob
         boards = reply.boards
-        job = reply.job
+        jobs = reply.jobs
         parts = reply.parts
         robotVoice = reply.robotVoice
         allowanceLine = reply.allowanceLine

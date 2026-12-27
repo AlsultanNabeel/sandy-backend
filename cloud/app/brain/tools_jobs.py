@@ -55,7 +55,9 @@ def work_later(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                             source=ctx.source, language=lang.current())
     except jobs.Busy as busy:
         return refused(busy.code, reply=lang.say(f"job_{busy.code}"))
-    ctx.artifacts["job"] = job_id
+    begun = ctx.artifacts.setdefault("jobs", [])
+    if job_id not in begun:   # the same request again is the same job
+        begun.append(job_id)
     return {"ok": True, "job": job_id, "reply": lang.say("job_started")}
 
 

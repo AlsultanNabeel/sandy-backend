@@ -1030,7 +1030,7 @@ is marked seen after the reply (`jobs.seen`), so a new chat hears of it too (13 
 nothing told; a job whose process died is failed as `restart` by the minute runner's sweep
 (`schedule_runner._sweep_jobs`, `STALE_S`) and told. Its running line is in her state block
 (`context_state._jobs_lines`) so «شو صار؟» never says done early (`JOBS_RULE`). The chat's turn returns
-the job's id (`state["job"]`, the stream's `done` `job`) for the app's line under the reply; the
+every job's id (`state["jobs"]`, the stream's `done` `jobs`; `job` is the last, for an older app) for the app's cards under the reply; the
 trace carries `spoken_by` and `job_id`.
 
 **Her face on the robot's call** (`features/face_cards.py`, `brain/tools_face.py`, `face_show`).
@@ -1931,7 +1931,7 @@ The contracts, in short:
   the publish script's two; the RevenueCat webhook; the links in his emails.
 - **The chat stream** `POST /api/agent/stream` (SSE): `{"text"}`, `{"step", "line"?}`, then one
   `{..., "done": true}` carrying `reply` and the optional `undo`, `live`, `files`, `boards`,
-  `radio`, `job`, `parts`, `robot_voice`, `image`; `{"error", "message"?}` on a failure.
+  `radio`, `jobs`, `job`, `parts`, `robot_voice`, `image`; `{"error", "message"?}` on a failure.
 - **The voice socket** `/voice` (§3.1): the app's hello `{"type": "hello", "token"}`, the
   robot's signed hello; `auth_ok` or `{"type": "error", "msg": <code>}`.
 - **The control socket** `/robot` (§4.5): the signed hello, then `info`, `beat`, `ack`, `event`,
@@ -3854,8 +3854,8 @@ so folders are organisation only.
   tool and its `line`; the chat (`ChatStore`) and the ask bar (`AskBar`) show the line, else
   `ChatStep.label`, each kept at least 600 ms (`StepPacer`, the newest waiting one shown next, said
   by VoiceOver, faded with Reduce Motion honoured); the app's call shows the `working` frame's
-  `line` (`GeminiLiveManager.workingLine`). A reply that started background work carries `job`
-  (`ChatReply.job`, `ChatMessage.job`): its card under the reply (`JobCard`, `GET /api/jobs/<id>`
+  `line` (`GeminiLiveManager.workingLine`). A reply that started background work carries `jobs`
+  (`ChatReply.jobs`, `ChatMessage.jobs`): a card for each under the reply (`JobCard`, `GET /api/jobs/<id>`
   every five seconds while on screen: her face working, her live line and the step, the server gives
   no total; then how it ended) until it ended and was told, then `sandyJobEnded` with its id and the
   chat fetches the conversation and puts her result right under the card (`ChatStore.refresh(endedJob:)`;
@@ -4310,6 +4310,8 @@ so folders are organisation only.
   when the server has the purchase, asked a few times while the webhook lands; a failed refresh keeps
   the known status; the store's error shows on the paywall).
 - `Localization/`: one `L10n+<Area>.swift` per feature. Arabic/English, RTL/LTR.
+  `App/WindowDirection.swift` puts the app language's direction on the window: sheets, bars and menus
+  take theirs from it, not from the environment, so they are right with the phone in another language.
   `Localization/Digits.swift` is the one reading of a typed number (Arabic-Indic and Persian
   digits; a comma or ٬ groups thousands; a point or ٫ starts the fraction); every numeric field
   goes through it instead of `Int(…)` / `Double(…)`, which return nil for «٥٠».

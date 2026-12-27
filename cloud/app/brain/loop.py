@@ -249,8 +249,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
         "files": ctx.artifacts.get("files") or [],
         # A page she made or changed: the app's «open the page» under the reply.
         "boards": ctx.artifacts.get("boards") or [],
-        # Background work it started (`work_later`): the app's job line under the reply.
-        "job": ctx.artifacts.get("job"),
+        # Background work it started (`work_later`), each its own card under the reply.
+        "jobs": ctx.artifacts.get("jobs") or [],
         # The radio's change: the app's player plays, stops or turns it (`tools_radio.payload`).
         "radio": ctx.artifacts.get("radio"),
         "error": "brain turn failed" if outcome.get("error") else None,

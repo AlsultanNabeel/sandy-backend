@@ -213,7 +213,9 @@ struct BlockDetailCard: View {
                         Image(systemName: "clock").foregroundColor(Theme.Colors.accent)
                         // Said again every half minute, so «بعد ٢٣ دقيقة» stays true while it is open.
                         TimelineView(.periodic(from: .now, by: 30)) { context in
-                            Text(TimeWords.text(time, now: context.date, lang: lang))
+                            // Weekly on chosen days, the day said is the one it rings on.
+                            Text(TimeWords.text((isReminder ? draft.firstRing : nil) ?? time,
+                                                now: context.date, lang: lang))
                                 .font(Theme.Typography.headline)
                                 .foregroundColor(Theme.Colors.primaryText)
                                 .contentTransition(.numericText())

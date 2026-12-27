@@ -22,8 +22,8 @@ struct ChatBubbleRow: View, Equatable {
     var liveJob: String?
     /// The pages the reply made or changed: «open the page» under it.
     var boards: [ChatBoardLink] = []
-    /// Background work the reply started: its line under it.
-    var job: String?
+    /// Background work the reply started: a card for each under it.
+    var jobs: [String] = []
     /// The last line: her face moves there only, not beside every reply above it.
     var newest = false
 
@@ -57,7 +57,7 @@ struct ChatBubbleRow: View, Equatable {
                 }
                 .buttonStyle(.bordered)
             }
-            if let job, !isUser { JobCard(id: job) }
+            if !isUser { ForEach(jobs, id: \.self) { JobCard(id: $0) } }
             if !isUser {
                 ForEach(boards, id: \.id) { page in
                     Button {

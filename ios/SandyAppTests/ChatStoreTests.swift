@@ -292,11 +292,11 @@ final class ChatStoreTests: XCTestCase {
         let api = TestClient.make()
         let store = ChatStore()
         await store.open(api: api, id: "c5")
-        store.messages[1].job = "j1"
+        store.messages[1].jobs = ["j1", "j2"]
         said.append(#"{"role":"sandy","text":"خلصت: النتيجة"}"#)
         await store.refresh(api: api, endedJob: "j1")
         XCTAssertEqual(store.messages.map(\.text), ["قارني", "بشتغل عليها", "خلصت: النتيجة", "وكمان؟", "أكيد"])
-        XCTAssertEqual(store.messages[1].job, "j1")
+        XCTAssertEqual(store.messages[1].jobs, ["j1", "j2"])
     }
 
     /// 8 Dec: the app asked for his fills every five seconds with none open. A conversation where

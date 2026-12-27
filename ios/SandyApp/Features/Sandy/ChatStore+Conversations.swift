@@ -225,12 +225,12 @@ extension ChatStore {
             fresh[i].id = shown[j].id
             // Its buttons too: the history keeps none, and an unused «yes» stays usable.
             if !shown[j].parts.isEmpty { fresh[i].parts = shown[j].parts }
-            // And the job it started: the history does not keep it, and its card would go.
-            fresh[i].job = shown[j].job
+            // And the jobs it started: the history does not keep them, and their cards would go.
+            fresh[i].jobs = shown[j].jobs
             if shown[j].failed { keepFailed(shown[j], in: &fresh[i], answered: answered, api) }
         }
         let before = Set(shown.map(\.id))
-        if let endedJob, let from = fresh.firstIndex(where: { $0.job == endedJob }),
+        if let endedJob, let from = fresh.firstIndex(where: { $0.jobs.contains(endedJob) }),
            let told = fresh.indices.first(where: { !before.contains(fresh[$0].id) && fresh[$0].role == "sandy" }),
            told > from + 1 {
             fresh.insert(fresh.remove(at: told), at: from + 1)

@@ -155,7 +155,8 @@ def run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 messages.append({"role": "tool", "tool_call_id": call.id,
                                  "content": _for_model(result)})
             if held is None and answered and set(used) <= quick_answer.NAMES:
-                return {"text": "\n".join(replies), "pending": None, "tools": used, "quick": True}
+                # Two of the same kind (two jobs, two lamps) say the same sentence: once is enough.
+                return {"text": "\n".join(dict.fromkeys(replies)), "pending": None, "tools": used, "quick": True}
             if on_step and lines:
                 on_step(step_lines.THINK, step_lines.line(step_lines.THINK))
         logger.warning("[brain] step cap (%d) reached; tools=%s", MAX_STEPS, used)

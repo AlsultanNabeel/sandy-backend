@@ -119,6 +119,7 @@ struct SandyApp: App {
             .environmentObject(lang)
             .environment(\.layoutDirection, lang.lang.layoutDirection)
             .environment(\.locale, AppLocale.locale(for: lang.lang))
+            .background(WindowDirection(direction: lang.lang.layoutDirection))
             // Text size, element size and light / dark from Profile › Display.
             .sandyDisplay()
             // A link in her reply is told from the same one opened by another app or a page.
