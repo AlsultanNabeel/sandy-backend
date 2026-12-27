@@ -454,7 +454,6 @@ PHRASES = {
     "state_list": {"ar": "{open} لسا و{done} تم: {names}", "en": "{open} open and {done} done: {names}"},
     "state_all_done": {"ar": "{done} تم، وما في شي لسا", "en": "{done} done, nothing open"},
     "state_more": {"ar": "{names}، وغيرهم", "en": "{names}, and more"},
-    "state_numbers": {"ar": "{pairs}", "en": "{pairs}"},
     "state_nothing": {"ar": "ما في إشي لسا", "en": "nothing yet"},
     "delivery_instant": {"ar": "فوراً كل ما يتغيّر", "en": "right away whenever it changes"},
     "delivery_daily": {"ar": "ملخص مرة باليوم الساعة {at}", "en": "a summary once a day at {at}"},

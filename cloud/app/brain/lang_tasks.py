@@ -14,4 +14,9 @@ PHRASES = {
     "task_skill_missing": {"ar": "ما عندك مهارة شغّالة اسمها «{name}».", "en": "You have no active skill called «{name}»."},
     "task_skill_gone": {"ar": "المهارة اللي بتشتغل فيها هالمهمة موقّفة أو انحذفت، فهالمرة اشتغلت بلاها.",
                         "en": "The skill this task works by is off or was deleted, so this time it ran without it."},
+    "state_of": {"ar": "{name}: {state}", "en": "{name}: {state}"},
+    "state_on": {"ar": "شغّال", "en": "on"},
+    "state_off": {"ar": "مطفي", "en": "off"},
+    "state_unknown": {"ar": "مش معروف وضعه", "en": "state not known"},
+    "state_no_name": {"ar": "بلا اسم", "en": "no name"},
 }

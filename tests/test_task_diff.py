@@ -286,3 +286,27 @@ def test_a_day_with_every_change_logged_is_no_error(world, brain_db, monkeypatch
     clock[0] += timedelta(days=1, minutes=1)
     _run(doc)
     assert _traces(brain_db) == []
+
+
+# How things are now, in his words: never a field's inner name, a device's inner name or a piece
+# of a page.
+@pytest.mark.parametrize("found, ar, en", [
+    ({"ok": True, "count": 0, "rows": []}, "ما في إشي لسا", "nothing yet"),
+    ({"op": "sum", "value": 16, "count": 3}, "١٦", "16"),
+    ({"by": "النوع", "groups": [{"key": "رز", "value": 2, "count": 2}, {"key": None, "value": 1, "count": 1}]},
+     "٢ عنصر: «رز: ٢»، «بلا اسم: ١»", "2 items: «رز: 2», «no name: 1»"),
+    ({"devices": [{"device": "ضو الصالون", "name": "lamp", "state": "ON"}]},
+     "١ عنصر: «ضو الصالون: شغّال»", "1 items: «ضو الصالون: on»"),
+    ({"results": [{"title": "خبر", "url": "u", "text": "قطعة طويلة من الصفحة"}]}, "١ عنصر: «خبر»", "1 items: «خبر»"),
+])
+def test_how_things_are_now_is_in_his_words(found, ar, en):
+    from app.brain import lang
+    for language, said in (("ar", ar), ("en", en)):
+        with lang.using(language):
+            assert task_diff.describe(found) == said
+
+
+def test_a_group_whose_number_moved_is_changed_not_gone_and_new():
+    before = {"groups": [{"key": "رز", "value": 2, "count": 2}]}
+    diff = task_diff.compute(before, {"groups": [{"key": "رز", "value": 3, "count": 3}]})
+    assert diff["changed"] and not diff["added"] and not diff["removed"]

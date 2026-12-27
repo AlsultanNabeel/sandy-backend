@@ -30,7 +30,7 @@ from app.brain import lang
 # Moves by itself between two reads of the same data: no news.
 MOVES_BY_ITSELF = frozenset({"last_seen", "to", "now", "read_at", "checked_at", "ago"})
 # The fields a row's identity is read from, in order.
-_KEYS = ("id", "url", "device", "name", "title")
+_KEYS = ("id", "url", "device", "name", "title", "key")
 # The top-level words compared as text.
 _TEXTS = ("reply", "text", "summary", "answer", "body")
 # A list's change the template tells: rows of a list, added, removed, ticked, renamed or moved.
@@ -161,7 +161,43 @@ def empty(diff: Dict[str, Any]) -> bool:
 
 
 def _name(row: Dict[str, Any]) -> str:
-    return str(row.get("text") or row.get("title") or row.get("name") or row.get("device") or "").strip()
+    """A row as he knows it: a search result or a page's item by its title (its words are a piece
+    of the page), a device by the name he gave it, a table's group by its value."""
+    first = ("title", "text") if row.get("url") else ("text", "title", "device", "name", "key")
+    return str(next((row[k] for k in first if row.get(k) not in (None, "")), "")).strip()
+
+
+# A device's last state as people say it; any other is shown as it is.
+_STATES = {"on": "state_on", "true": "state_on", "off": "state_off", "false": "state_off",
+           "غير معروف": "state_unknown", "": "state_unknown"}
+
+
+def _now_name(row: Dict[str, Any]) -> str:
+    """A row's name in how things are now, with what it says beside it: a device's state, a
+    group's number."""
+    name = _name(row)
+    if "device" in row and "state" in row:
+        raw = str(row.get("state") or "")
+        key = _STATES.get(raw.strip().lower())
+        return lang.say("state_of", name=name, state=lang.say(key) if key else raw)
+    if "key" in row and "value" in row:
+        name = name or lang.say("state_no_name")
+        return name if row["value"] is None else lang.say("state_of", name=name, state=_figure(row["value"]))
+    return name
+
+
+def _figure(value: Any) -> str:
+    return lang.number(f"{value:g}" if isinstance(value, float) and abs(value) < 1e6 else value)
+
+
+def _number_line(found: Any) -> str:
+    """A read that is one number: a table's, or what was spent; "" for anything else."""
+    if not isinstance(found, dict):
+        return ""
+    if "value" in found:
+        return "" if found["value"] is None else _figure(found["value"])
+    spent = found.get("spending") or {}
+    return f"{_figure(spent['total'])} {spent.get('currency', '')}".strip() if "total" in spent else ""
 
 
 def list_name(raw: str) -> str:
@@ -283,7 +319,7 @@ def describe(found: Any, lines: bool = False) -> str:
     if rows:
         ticked = all("done" in r for r in rows)
         open_rows = [r for r in rows if not r.get("done")] if ticked else rows
-        names = [_name(r) for r in open_rows if _name(r)]
+        names = [_now_name(r) for r in open_rows if _name(r) or "key" in r]
         listed = _listed(names if lines else [f"«{n}»" for n in names], lines)
         done = lang.number(len(rows) - len(open_rows))
         if ticked and not open_rows:
@@ -291,10 +327,9 @@ def describe(found: Any, lines: bool = False) -> str:
         if ticked:
             return lang.say("state_list", open=lang.number(len(open_rows)), done=done, names=listed)
         return lang.say("state_rows", n=lang.number(len(rows)), names=listed)
-    numbers = _numbers(found)
-    if numbers:
-        return lang.say("state_numbers", pairs=lang.say("sep").join(
-            f"{k} {v:g}" for k, v in list(numbers.items())[:_SHOWN]))
+    number = _number_line(found)
+    if number:
+        return number
     text = _paragraphs(_texts(found))
     return text[0][:160] if text else lang.say("state_nothing")
 
