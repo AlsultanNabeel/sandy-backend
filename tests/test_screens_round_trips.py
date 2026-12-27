@@ -4,6 +4,7 @@ told stay the same ones."""
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -52,6 +53,16 @@ def test_a_section_that_cannot_be_read_leaves_the_others(on, monkeypatch):
         monkeypatch.setattr("app.brain.pending.waiting", broken)
         got = hub.read("userA")
     assert got["waiting"] == [] and [i["kind"] for i in got["results"]] == ["result"]
+
+
+def test_what_an_earlier_test_left_running_is_not_counted(on, monkeypatch):
+    with slow_db(monkeypatch) as trips:
+        def block():
+            left = threading.Thread(target=lambda: on["sandy_push_tokens"].find_one({}))   # no context of ours
+            left.start()
+            left.join()
+            on["conversations"].find_one({})
+        assert in_a_row(trips, block) == 1 and trips.calls == [("conversations", "find_one")]
 
 
 def test_a_conversations_page_reads_its_lines_beside_its_row(on, monkeypatch):

@@ -34,12 +34,13 @@ _CALLS = ("find_one", "find", "insert_one", "insert_many", "update_one", "update
 
 
 class Trips:
-    """The calls made while the block ran: (collection, method)."""
+    """The calls the block made: (collection, method)."""
 
     def __init__(self) -> None:
         self.calls: List[Tuple[str, str]] = []
         self.waits: List[Tuple[float, float]] = []
         self.on = False
+        self.own = False      # a block is `measured`: only its own calls are kept
         self._lock = threading.Lock()
 
     def note(self, coll: str, method: str) -> None:
@@ -52,11 +53,12 @@ class Trips:
 
     @contextmanager
     def measured(self) -> Iterator[None]:
-        """The waits of what runs in here, and of the jobs it hands the pools, are counted."""
-        token = _measured.set(self)
+        """The calls and waits of what runs in here, and of the jobs it hands the pools, are counted."""
+        token, self.own = _measured.set(self), True
         try:
             yield
         finally:
+            self.own = False
             _measured.reset(token)
 
     def in_a_row(self, since: float = float("-inf"), until: float = float("inf")) -> int:
@@ -80,11 +82,12 @@ def slow_db(monkeypatch) -> Iterator[Trips]:
 
         def slowed(self, *args, _real=real, _method=method, **kwargs):
             outer = not getattr(depth, "n", 0)
-            if outer and trips.on:
+            mine = _measured.get() is trips
+            if outer and trips.on and (mine or not trips.own):
                 trips.note(self.name, _method)
                 began = time.perf_counter()
                 time.sleep(LATENCY)
-                if _measured.get() is trips:
+                if mine:
                     trips.waited(began, time.perf_counter())
             depth.n = getattr(depth, "n", 0) + 1
             try:
