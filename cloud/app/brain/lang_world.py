@@ -9,4 +9,9 @@ PHRASES = {
     "image_no_prompt": {"ar": "احكيلي شو بدك أرسم.", "en": "Tell me what you want me to draw."},
     "image_prompt_too_long": {"ar": "كلامك عن الصورة أطول من {n} حرف. اختصره شوي.",
                               "en": "Your words about the picture are over {n} letters. Make them shorter."},
+    "person_another": {"ar": "حدا تاني اسمه {name} · {relation}", "en": "Someone else called {name} · {relation}"},
+    "person_note_gone": {"ar": "مسحت عن {name}: {note}", "en": "Removed about {name}: {note}"},
+    "person_note_which": {"ar": "أي ملاحظة عن {name}؟ عندي: {notes}",
+                          "en": "Which note about {name}? I have: {notes}"},
+    "person_no_notes": {"ar": "ما عندي ملاحظات عن {name}.", "en": "I have no notes about {name}."},
 }

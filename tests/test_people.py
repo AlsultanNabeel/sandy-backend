@@ -191,3 +191,54 @@ def test_two_changes_in_one_millisecond_keep_their_order(on, monkeypatch):
             changes.keep({"op": "created", "coll": "items", "id": f"row{i}", "before": None, "text": f"n{i}"})
         got = [c["row"] for c in changes.of_turn("t9")]
     assert got == [f"row{i}" for i in range(11, -1, -1)]
+
+
+@pytest.mark.parametrize("message, there", [
+    ("مين محمود؟", True), ("محمود، جاري", True), ("احكيلي عن محمود.", True), ("«محمود»!", True),
+    ("شو جبت لمحمود؟", True), ("who is Sara?", True), ("Sara's birthday", True), ("Sara’s birthday", True),
+    ("وين ابو سامي الكبير؟", True), ("شو الأخبار؟", False)])
+def test_a_mark_or_a_letter_beside_a_name_never_hides_him(on, message, there):
+    for name in ("محمود", "Sara", "أبو سامي الكبير"):
+        _run("person_note", name=name, relation="حدا")
+    with active_user_profile_context(A):
+        assert bool(P.mentioned(message)) == there
+
+
+def test_a_second_person_with_a_name_he_has_does_not_replace_the_first(on, monkeypatch):
+    from flask import Flask
+
+    from app.api import people_api
+    _run("person_note", name="محمود", relation="زميله")
+    asked = _run("person_note", name="محمود", relation="جاره")
+    assert asked["needs_choice"] and [c["id"] for c in asked["candidates"]][1:] == [P.ANOTHER]
+    assert _run("person_note", name="محمود", relation="زميلي بالشغل")["ok"]      # the same one, with more
+    changed = _run("person_note", name="محمود", relation="مديره", ids=[asked["candidates"][0]["id"]])
+    assert changed["ok"]
+    assert _run("person_note", name="محمود", relation="جاره", ids=[P.ANOTHER])["ok"]
+    app = Flask(__name__)
+    monkeypatch.setattr("app.api._common.require_tenant", lambda f: f)
+    people_api.register_people_api(app)
+    with app.test_request_context(json={"name": "محمود", "relation": "ابن خالته"}), active_user_profile_context(A):
+        assert app.view_functions["api_person_add"](claims={"user_id": "userA"})[1] == 201
+        assert {p["relation"] for p in P.listed()} == {"مديره", "جاره", "ابن خالته"}
+
+
+def test_the_same_new_person_twice_at_once_is_one(on, monkeypatch):
+    import threading
+    import time
+    looked = P.find
+    monkeypatch.setattr(P, "find", lambda name: (looked(name), time.sleep(0.05))[0])
+    both = [threading.Thread(target=_run, args=("person_note",), kwargs={"name": "علي"}) for _ in range(2)]
+    [t.start() for t in both]
+    [t.join() for t in both]
+    with active_user_profile_context(A):
+        assert len(P.listed()) == 1
+
+
+def test_one_note_is_forgotten_and_he_stays(on):
+    for note in ("بيحب القهوة", "عيد ميلاده ٣ أيار"):
+        _run("person_note", name="أبو سامي", note=note)
+    assert _run("person_forget", name="ابو سامي", note="السيارة")["ok"] is False
+    out = _run("person_forget", name="ابو سامي", note="القهوة", turn="t9")
+    with active_user_profile_context(A):
+        assert out["ok"] and "بيحب القهوة" in out["reply"] and P.listed()[0]["notes"] == ["عيد ميلاده ٣ أيار"]
