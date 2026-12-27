@@ -3979,7 +3979,7 @@ so folders are organisation only.
   or `do`, a missing key or a link that is not https drops that part alone, and no `parts` is the
   chat as before. `Features/Sandy/ChatParts.swift` draws them under the reply, past the avatar: a
   callout tinted by its tone, a chart in Swift Charts (bars or a line, the labels from the right in
-  Arabic, the number axis in the app's digits, `NumberAxis`, the pages' charts too, read by VoiceOver as its title and each label with its value), a link card that opens in
+  Arabic, the number axis in the app's digits, `numberAxis`, the pages' charts too, read by VoiceOver as its title and each label with its value), a link card that opens in
   the browser, a comparison (`compare`, `ChatCompare`, `CompareCard`, since 14 Dec 2026: title, a
   summary only when the words above do not already say it, the items as columns and a row per
   criterion with the best cell marked, three or four items scrolling sideways with the criteria held,

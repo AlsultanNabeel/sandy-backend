@@ -78,14 +78,16 @@ private struct PartCallout: View {
     }
 }
 
-/// A chart's number axis with every number, zero too, in the app language's digits: the default
-/// labels mixed «3,000» with «٠» in Arabic.
-struct NumberAxis: AxisContent {
-    var body: some AxisContent {
-        AxisMarks { mark in
-            AxisGridLine()
-            if let value = mark.as(Double.self) {
-                AxisValueLabel { Text(verbatim: AppLocale.number(value)) }
+extension View {
+    /// A chart's number axis with every number, zero too, in the app language's digits: the default
+    /// labels mixed «3,000» with «٠» in Arabic.
+    func numberAxis() -> some View {
+        chartYAxis {
+            AxisMarks { mark in
+                AxisGridLine()
+                if let value = mark.as(Double.self) {
+                    AxisValueLabel { Text(verbatim: AppLocale.number(value)) }
+                }
             }
         }
     }
@@ -127,7 +129,7 @@ private struct PartChart: View {
                 }
             }
             .chartXScale(domain: lang.lang.layoutDirection == .rightToLeft ? order.reversed() : order)
-            .chartYAxis { NumberAxis() }
+            .numberAxis()
             .frame(height: height)
         }
         .padding(Theme.Spacing.md)

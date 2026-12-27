@@ -255,7 +255,7 @@ private struct ChartPiece: View {
                 }
             }
             .chartXScale(domain: lang.lang.layoutDirection == .rightToLeft ? order.reversed() : order)
-            .chartYAxis { NumberAxis() }
+            .numberAxis()
             .chartXAxisLabel(xName)
             .chartYAxisLabel(data?.y?.unit.map { "\(yName) (\($0))" } ?? yName)
             .frame(height: 180)
