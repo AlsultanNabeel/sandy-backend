@@ -60,4 +60,10 @@ PHRASES = {
     "fill_file": {"ar": "النموذج على {site} لازمه ملف بـ{fields}، وأنا ما بقدر أرفق ملفات. ما بعتت شي، عبّيه إنت من صفحة الموقع.",
                   "en": "The form on {site} needs a file in {fields}, and I can't attach files. I sent nothing; fill "
                         "it yourself on the site."},
+    "weather_unknown_city": {"ar": "ما لقيت مدينة اسمها «{city}». اكتبلي اسمها كمان مرة.",
+                             "en": "I couldn't find a city called «{city}». Write its name again for me."},
+    "page_at_most": {"ar": "بقرا {n} صفحات بالرسالة الوحدة. ابعتلي الباقي برسالة تانية.",
+                     "en": "I read {n} pages per message. Send me the rest in another message."},
+    "fill_press": {"ar": "أكبس «{button}» على {site}", "en": "press «{button}» on {site}"},
+    "fill_press_plain": {"ar": "أكبس الزر الأخير بالصفحة على {site}", "en": "press the page's last button on {site}"},
 }

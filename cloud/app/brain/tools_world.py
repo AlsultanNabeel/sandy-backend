@@ -287,7 +287,7 @@ def web_search(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    from app.features.weather import format_weather_for_prompt, get_weather, home_city
+    from app.features.weather import UnknownCity, format_weather_for_prompt, get_weather, home_city
 
     # Refused, not answered with today: his «tomorrow» got today's weather until 21 Dec 2026.
     day = {0: 0, 1: 1, 2: 2, "0": 0, "1": 1, "2": 2}.get(args.get("day") or 0)
@@ -296,7 +296,10 @@ def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     city = str(args.get("city") or "").strip() or home_city(ctx.user_id)
     if not city:
         return _no(lang.say("weather_no_city"))
-    data = get_weather(city)
+    try:
+        data = get_weather(city)
+    except UnknownCity:
+        return _no(lang.say("weather_unknown_city", city=city))
     if not data:
         return _no(lang.say("weather_failed", city=city))
     reply = format_weather_for_prompt(data, day)

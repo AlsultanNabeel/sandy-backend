@@ -330,3 +330,10 @@ def test_a_choice_among_the_words_is_still_no_name():
     field = {"type": "text", "label": "الاسم", "choices": ["Large", "Small"]}
     assert fill_values.vet_type(values, "نبيل أحمد لارج", field) == fill_values.A_CHOICE
     assert fill_values.vet_type(values, "نبيل أحمد", field) is None
+
+
+def test_boxes_with_no_title_are_called_by_their_own_words_never_the_pages_code_name():
+    page = ("<form><label><input type=checkbox name=veg value=t> بندورة</label>"
+            "<label><input type=checkbox name=veg value=c> خيار</label><button>أرسل</button></form>")
+    [field] = form_map.read(page)["fields"]
+    assert field["key"] == "veg" and field["label"] == "بندورة / خيار"

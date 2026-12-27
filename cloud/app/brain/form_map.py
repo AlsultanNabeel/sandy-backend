@@ -161,8 +161,8 @@ def _fields(soup, form) -> List[Dict[str, Any]]:
     for g in groups.values():
         if g["kind"] == "radio":
             g["multiple"] = False
-        if len(g["options"]) == 1 and g["label"] == _clean(g["key"]):
-            g["label"] = g["options"][0]       # a box alone is asked by its own words, never its key
+        if g["label"] == _clean(g["key"]):
+            g["label"] = " / ".join(g["options"][:3])   # asked by its own boxes' words, never its key
     return out
 
 

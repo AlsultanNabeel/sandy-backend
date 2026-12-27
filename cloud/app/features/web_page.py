@@ -211,6 +211,9 @@ def check_url(url: str, *, session: bool = False) -> str:
         raise PageError("bad_url")
     if parts.username or parts.password or port not in (None, 80, 443):
         raise PageError("bad_url")
+    literal = _ip(host)
+    if literal and (not literal.is_global or literal.is_multicast):
+        raise PageError("private", host)
     if blocked_site(host):
         raise PageError("blocked", host.removeprefix("www."))
     if session and no_session_site(host):

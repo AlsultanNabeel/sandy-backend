@@ -428,3 +428,18 @@ def test_a_fill_told_to_go_on_has_only_the_steps_it_has_left(world, monkeypatch)
     assert row["steps_used"] == browser_agent.MAX_STEPS
     out, _ = _stops(monkeypatch, steps=1, row=row)
     assert out == {"status": browser_store.FAILED, "reason": "steps"}
+
+
+@pytest.mark.parametrize("language, action, words", [
+    ("ar", "أضف للسلة", "أكبس «أضف للسلة» على x.example"), ("en", "Add to cart", "press «Add to cart» on x.example"),
+    ("ar", "x.example/cart/add", "أكبس الزر الأخير بالصفحة على x.example")])
+def test_a_page_with_a_button_only_is_asked_about_by_its_button(language, action, words):
+    with lang.using(language):
+        assert browser_told.question({"site": "x.example", "summary": "", "action": action}) == words
+
+
+@pytest.mark.parametrize("back_to, words", [(browser_store.HELD, "صارت إلك"), (None, "مسموحلي أعبّي بس")])
+def test_a_page_he_took_from_a_question_is_not_called_fill_only(back_to, words):
+    with lang.using("ar"):
+        said = browser_told.told({"site": "x.example", "status": browser_store.HANDED, "summary": "Name: نبيل", "back_to": back_to})
+    assert words in said
