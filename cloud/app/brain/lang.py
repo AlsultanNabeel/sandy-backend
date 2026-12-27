@@ -147,8 +147,7 @@ def number(n: object) -> str:
 def span(n: int, unit: str) -> str:
     """«دقيقة»، «ساعتين»، «٣ ساعات»، «١٢ مهمة»; «one minute», «2 hours»."""
     size = "one" if n == 1 else "two" if n == 2 else "few" if n <= 10 else "many"
-    text = say(f"span_{size}_{unit}", n=number(n))
-    return f"one {text}" if n == 1 and _current.get() == EN else text
+    return ("one " if n == 1 and _current.get() == EN else "") + say(f"span_{size}_{unit}", n=number(n))
 
 
 # The months as they are said where Sandy speaks Arabic, and their English short names.

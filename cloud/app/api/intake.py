@@ -27,13 +27,17 @@ class JsonRequest(Request):
         return body if isinstance(body, dict) else None
 
 
-def line_refused(message: str):
-    """The answer to a chat line past what she reads, None for one she takes: cut without a
-    word, its end was lost and he never knew."""
-    if len(message) <= MAX_MESSAGE_CHARS:
-        return None
-    return jsonify({"error": "message_too_long",
-                    "message": lang.say("message_too_long", n=MAX_MESSAGE_CHARS)}), 413
+def line_of(body: dict):
+    """The chat line of ``body``, and the answer to one she does not take (None for one she
+    does): nothing said, or past what she reads. Cut without a word, its end was lost and he
+    never knew."""
+    message = str(body.get("message") or "").strip()
+    if not message and not body.get("attachments"):
+        return message, (jsonify({"error": "no message"}), 400)
+    if len(message) > MAX_MESSAGE_CHARS:
+        return message, (jsonify({"error": "message_too_long",
+                                  "message": lang.say("message_too_long", n=MAX_MESSAGE_CHARS)}), 413)
+    return message, None
 
 
 def install_failures(app) -> None:

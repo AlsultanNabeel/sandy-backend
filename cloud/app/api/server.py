@@ -13,7 +13,7 @@ import time
 from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 
-from app.api.intake import JsonRequest, install_failures, line_refused
+from app.api.intake import JsonRequest, install_failures, line_of
 from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
 from app.features import trace_store
@@ -445,11 +445,9 @@ def create_app(*, mongo_db=None):
     def web_agent(claims):
         body = request.get_json(silent=True) or {}
 
-        message = str(body.get("message") or "").strip()
-        if not message and not body.get("attachments"):
-            return jsonify({"error": "no message"}), 400
-        if (too_long := line_refused(message)) is not None:
-            return too_long
+        message, unread = line_of(body)
+        if unread is not None:
+            return unread
 
         role = claims["role"]
         user_id = claims.get("user_id") or ""
@@ -521,11 +519,9 @@ def create_app(*, mongo_db=None):
         from app.brain.model import clear_stream_hooks, set_stream_hooks
 
         body = request.get_json(silent=True) or {}
-        message = str(body.get("message") or "").strip()
-        if not message and not body.get("attachments"):
-            return jsonify({"error": "no message"}), 400
-        if (too_long := line_refused(message)) is not None:
-            return too_long
+        message, unread = line_of(body)
+        if unread is not None:
+            return unread
 
         role = claims["role"]
         user_id = claims.get("user_id") or ""

@@ -816,8 +816,7 @@ def _stops(monkeypatch, cost=0.0, steps=1, row=None):
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     client = FakeCDP({"Runtime.evaluate": {"result": {"value": json.dumps(FORM)}}})
     row = {} if row is None else row
-    row.update({"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "args": {},
-                "created_at": browser_store._now()})
+    row.update(_id="j1", site="forms.example.com", steel_id="st1", args={}, created_at=browser_store._now())
     with trace_store.background("userA", "browser_fill") as trace:
         trace.add_fee("x", cost)
         out = asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
