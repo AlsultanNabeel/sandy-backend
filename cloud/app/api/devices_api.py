@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 PAIR_NEEDS_PRESENCE = True
 
 
+# The newest events the app is sent at once.
+_EVENTS_PAGE = 200
+
 # What a «check for updates» that did not go out answers (`features/ota_check.check_now`).
 _OTA_CODES = {"off": 404, "not_found": 404, "offline": 409, "already_asked": 429,
               "not_sent": 503}
@@ -193,7 +196,7 @@ def register_devices_api(app):
     @require_auth
     def api_robot_events(claims):
         """What happened on his robot (`features/robot_events`): `?days=` (1..30, 7), `?kind=`
-        (one or more, comma separated), newest first."""
+        (one or more, comma separated), newest first; `more` when these days hold older ones."""
         from app.features import robot_events
 
         try:
@@ -201,8 +204,10 @@ def register_devices_api(app):
         except ValueError:
             days = 7
         with active_user_profile_context(build_user_profile(claims)):
-            events = robot_events.recent(days=days, kind=request.args.get("kind") or "")
-        return jsonify({"events": events, "keep_days": robot_events.KEEP_DAYS}), 200
+            events = robot_events.recent(days=days, kind=request.args.get("kind") or "",
+                                         limit=_EVENTS_PAGE + 1)
+        return jsonify({"events": events[:_EVENTS_PAGE], "more": len(events) > _EVENTS_PAGE,
+                        "keep_days": robot_events.KEEP_DAYS}), 200
 
     @app.route("/api/robot/news/seen", methods=["POST"])
     @require_tenant

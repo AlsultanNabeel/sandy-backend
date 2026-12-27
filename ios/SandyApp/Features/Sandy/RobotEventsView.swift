@@ -9,6 +9,8 @@ struct RobotEventsView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @State private var events: [RobotEvent]?
+    /// Older ones in these days than the server sent.
+    @State private var hasOlder = false
     @State private var failed = false
     @State private var days = 2
 
@@ -22,7 +24,7 @@ struct RobotEventsView: View {
                     Text("30").tag(30)
                 }
                 .pickerStyle(.segmented)
-                Text(String(format: lang.s("robot.events.more"), String(days)))
+                Text(String(format: lang.s("robot.events.more"), lang.n("developer.lastDays", days)))
                     .font(Theme.Typography.caption)
                     .foregroundColor(Theme.Colors.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -36,6 +38,12 @@ struct RobotEventsView: View {
                                     row(e)
                                 }
                             }
+                        }
+                        if hasOlder {
+                            Text(String(format: lang.s("robot.events.older"), AppLocale.number(events.count)))
+                                .font(Theme.Typography.caption)
+                                .foregroundColor(Theme.Colors.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 } else if failed {
@@ -54,18 +62,13 @@ struct RobotEventsView: View {
 
     private func load() async {
         do {
-            events = try await state.api.robotEvents(days: days)
+            let page = try await state.api.robotEvents(days: days)
+            events = page.events
+            hasOlder = page.more ?? false
             failed = false
         } catch {
             failed = events == nil
         }
-    }
-
-    /// A word the app has no words for (a status id, a new reason) shows as the board sent it.
-    private func say(_ group: String, _ word: String) -> String {
-        let key = "robot.events.\(group).\(word)"
-        let text = lang.s(key)
-        return text == key || text.isEmpty ? word : text
     }
 
     private func icon(_ kind: String) -> (String, Color) {
@@ -84,11 +87,10 @@ struct RobotEventsView: View {
 
     private func row(_ e: RobotEvent) -> some View {
         let (name, color) = icon(e.kind)
-        let title = e.why.isEmpty ? say("kind", e.kind) : "\(say("kind", e.kind)) · \(say("why", e.why))"
         return HStack(alignment: .top, spacing: Theme.Spacing.sm) {
             Image(systemName: name).foregroundColor(color).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(e.title(in: lang.lang))
                     .font(Theme.Typography.subheadline)
                     .foregroundColor(Theme.Colors.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -97,7 +99,8 @@ struct RobotEventsView: View {
                         .font(Theme.Typography.caption)
                         .foregroundColor(Theme.Colors.tertiaryText)
                 }
-                if !e.detail.isEmpty {
+                // A status row's detail is only the part's inner name.
+                if !e.detail.isEmpty, e.kind != "status" {
                     Text(e.detail)
                         .font(Theme.Typography.caption)
                         .foregroundColor(Theme.Colors.secondaryText)
@@ -128,15 +131,25 @@ struct RobotEvent: Decodable {
         why = (try? c.decode(String.self, forKey: .why)) ?? ""
         detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
     }
+
+    /// What happened and why, in plain words: a reason the app has no words for is left out.
+    func title(in lang: AppLang) -> String {
+        let said = [("kind", kind), ("why", why)].compactMap { group, word -> String? in
+            let key = "robot.events.\(group).\(word)"
+            let text = translate(lang, key)
+            return word.isEmpty || text == key ? nil : text
+        }
+        return said.isEmpty ? translate(lang, "robot.events.other") : said.joined(separator: " · ")
+    }
+}
+
+struct RobotEventsPage: Decodable {
+    let events: [RobotEvent]
+    let more: Bool?
 }
 
 extension APIClient {
-    private struct RobotEventsResponse: Decodable {
-        let events: [RobotEvent]
-    }
-
-    func robotEvents(days: Int) async throws -> [RobotEvent] {
-        let r: RobotEventsResponse = try await fetch("/api/robot/events?days=\(days)")
-        return r.events
+    func robotEvents(days: Int) async throws -> RobotEventsPage {
+        try await fetch("/api/robot/events?days=\(days)")
     }
 }
