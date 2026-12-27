@@ -131,13 +131,19 @@ def _names(rows: List[Dict[str, Any]]) -> str:
     return said(rows)
 
 
+# What reads his tables, by its answer: asked again after a change of the turn, it reads again.
+_READING = {"table_list", "table_query", "table_export"}
+
+
 def _once(name: str, fn):
     """The tool, run once per turn for the same call: the same arguments again get the same
-    answer (the model repeating itself never adds ten twice)."""
+    answer (the model repeating itself never adds ten twice). A read is the same call only while
+    nothing was changed since: a sum asked for again after an edit came back as it was."""
     def run(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if not offered(ctx.user_id):
             return refused("tables are not on for this account", reply=lang.say("table_not_on"))
-        key = json.dumps([name, args, ctx.confirmed, ctx.held_ids], sort_keys=True, ensure_ascii=False,
+        since = sum(n not in _READING for n in ctx.worked) if name in _READING else 0
+        key = json.dumps([name, args, ctx.confirmed, ctx.held_ids, since], sort_keys=True, ensure_ascii=False,
                          default=str)
         done = ctx.artifacts.setdefault("table_calls", {})
         if key in done:

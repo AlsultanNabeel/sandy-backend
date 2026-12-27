@@ -147,10 +147,12 @@ def _out(board: Mapping[str, Any], reply: str, **extra: Any) -> Dict[str, Any]:
 
 
 def _once(name: str, fn):
+    """Run once per turn for the same call; a page read again after a change is another one."""
     def run(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if not offered(ctx.user_id):
             return refused("pages are not on for this account", reply=lang.say("board_not_on"))
-        key = json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str)
+        since = sum(n != "board_list" for n in ctx.worked) if name == "board_list" else 0
+        key = json.dumps([name, args, since], sort_keys=True, ensure_ascii=False, default=str)
         done = ctx.artifacts.setdefault("board_calls", {})
         if key in done:
             return done[key]

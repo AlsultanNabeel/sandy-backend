@@ -389,3 +389,33 @@ def test_a_step_back_is_one_request_with_all_it_changed(brain_db, on):  # noqa: 
     # The rows it was made with are the table itself.
     last = _run("table_restore", table="المخزون")
     assert not last["ok"] and set(_rows()) == {"برازيلي"}
+
+
+@pytest.mark.parametrize("steps", ["one step", "a step each"])
+def test_a_sum_asked_for_again_after_a_change_counts_it(brain_db, on, steps):  # noqa: F811
+    """27 Dec: «the sum, make Ahmad's accepted, and count again» gave 900 twice, not 1300: both sums
+    ran at once before the change, and the second was the first one's answer kept."""
+    _stock(("أحمد", 400, 1), ("سارة", 900, 2))
+    ask = {"table": "المخزون", "where": [{"field": "الحد الأدنى", "op": "eq", "value": "2"}],
+           "aggregate": {"op": "sum", "field": "الكمية"}}
+    calls = [call("table_query", "q1", **ask),
+             call("table_rows_update", "u1", table="المخزون", match_text="أحمد",
+                  set=[{"field": "الحد الأدنى", "value": "2"}]),
+             call("table_query", "q2", **ask)]
+    model = ScriptedModel(*([tools_reply(*calls)] if steps == "one step" else map(tools_reply, calls)),
+                          text_reply("كان تسعمية وصار ألف وتلتمية"))
+    _turn(model, "قديش مجموع المقبولة؟ وغيّري أحمد لمقبول واحسبيها من جديد")
+    said = {m["tool_call_id"]: m["content"] for m in model.seen[-1] if m.get("role") == "tool"}
+    assert "900" in said["q1"] and "1300" not in said["q1"]
+    assert "1300" in said["q2"], said["q2"]
+
+
+def test_a_page_and_an_expense_are_read_after_what_changes_them(brain_db, on, monkeypatch):  # noqa: F811
+    """The same for his spending, lists, tasks and the devices: one step, in the order written."""
+    log = []
+    for name in ("summarize", "recall", "remember", "list_add", "task_list", "task_create", "web_search"):
+        monkeypatch.setitem(tools.HANDLERS, name, lambda args, ctx, n=name: log.append(n) or {"ok": True, "text": n})
+    order = ["summarize", "recall", "remember", "summarize", "recall", "list_add", "recall", "task_create", "task_list"]
+    _turn(ScriptedModel(tools_reply(*(call(n, f"c{i}") for i, n in enumerate(order))), text_reply("هيك")), "كم صرفت؟")
+    assert [sorted(log[a:b]) for a, b in ((0, 2), (3, 5))] == [["recall", "summarize"]] * 2
+    assert [log[i] for i in (2, 5, 6, 7, 8)] == ["remember", "list_add", "recall", "task_create", "task_list"]

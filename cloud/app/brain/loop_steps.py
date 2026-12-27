@@ -8,7 +8,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional
 
-from app.brain import (confirm, honesty, lang, model, quick_answer, refusals, step_lines, tool_groups,
+from app.brain import (confirm, honesty, lang, model, quick_answer, refusals, step_lines, tool_groups, tool_order,
                        tools)
 from app.brain.ctx import TurnCtx
 from app.brain.loop_held import hold, settled_outcome
@@ -74,6 +74,7 @@ def run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
     nudged = False
     used: List[str] = []
     replies: List[str] = []
+    told: List[Dict[str, Any]] = []
     held: Optional[Dict[str, Any]] = None
     with turn_timing.step("tools_spec"):
         # The core, what his message points at, and `more_tools` for the rest (`tool_groups`).
@@ -122,19 +123,23 @@ def run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                     all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
                 said = reply.text
             messages.append(_assistant_msg(reply))
-            slow = [c for c in reply.tool_calls if c.name in SIDE_BY_SIDE]
-            if on_step and lines and len(slow) >= 2:
-                # Run side by side, said in one line before they run.
-                on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
-            with turn_timing.step("tools"):
-                early = _run_side_by_side(reply.tool_calls, ctx)
             # A table made in this step comes before what checks it (its alert) or shows it (a page),
             # and a table's new field before the page that shows it, whatever the order the model
             # wrote them in.
+            in_order = sorted(reply.tool_calls, key=lambda c: _FIRST.get(c.name, len(_FIRST)))
+            starts = {batch[0].id: batch for batch in tool_order.batches(in_order, lambda c: c.name)}
+            early: Dict[str, Dict[str, Any]] = {}
             answered = True
-            for call in sorted(reply.tool_calls, key=lambda c: _FIRST.get(c.name, len(_FIRST))):
+            for call in in_order:
                 if stopped():
                     return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
+                slow = [c for c in starts.get(call.id, ()) if c.name in SIDE_BY_SIDE]
+                if len(slow) >= 2:
+                    if on_step and lines:
+                        # Run side by side, said in one line before they run.
+                        on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
+                    with turn_timing.step("tools"):
+                        early.update(_run_side_by_side(slow, ctx))
                 used.append(call.name)
                 if on_step and not lines:
                     on_step(call.name)
@@ -150,8 +155,9 @@ def run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
                 held, waiting = hold(held, call.name, call.args, result)
                 if waiting:
                     result = {"ok": False, "held": True, "note": HELD_NOTE}
-                elif result.get("reply"):
-                    replies.append(result["reply"])
+                else:
+                    told.append(result)
+                    replies = honesty.standing(told)
                 messages.append({"role": "tool", "tool_call_id": call.id,
                                  "content": _for_model(result)})
             if held is None and answered and set(used) <= quick_answer.NAMES:
@@ -177,13 +183,9 @@ def _joined_line(said: str, text: str) -> str:
     return f"{said}\n\n{text}" if said and text else (text or said)
 
 
-def _run_side_by_side(calls, ctx: TurnCtx) -> Dict[str, Dict[str, Any]]:
-    """{call id: result} for this step's slow independent calls, run at once when there
-    are two or more; every other call runs in order as usual. Each thread gets the turn's
-    context (tenant, undo journal)."""
-    slow = [c for c in calls if c.name in SIDE_BY_SIDE]
-    if len(slow) < 2:
-        return {}
+def _run_side_by_side(slow, ctx: TurnCtx) -> Dict[str, Dict[str, Any]]:
+    """{call id: result} for slow calls that wait for nothing of one another, run at once. Each
+    thread gets the turn's context (tenant, undo journal)."""
     with ThreadPoolExecutor(max_workers=len(slow)) as pool:
         futures = {c.id: pool.submit(contextvars.copy_context().run,
                                      tools.execute, c.name, c.args, ctx) for c in slow}

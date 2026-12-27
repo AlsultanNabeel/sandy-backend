@@ -190,7 +190,11 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    day, a quantity or a repeat goes to the model for its words. A turn ended this way leaves his
    untold results unseen, for the next one to tell. Two or more slow independent calls of one
    step (`loop_steps.SIDE_BY_SIDE`: web_search, weather, recall, summarize, device_state)
-   run side by side, each in a copy of the turn's context; the rest run in order.
+   run side by side, each in a copy of the turn's context; the rest run in order. A read of his data
+   and a change of it keep the order the model wrote them in, here and on a call
+   (`tool_order.batches`), and a table or page read again after a change is read again, so «the sum,
+   change this, the sum again» gives two sums. A lookup's refusal that a later try got past is said
+   nowhere (`tools._got_past`, `honesty.standing`).
    **Her line before a lookup** (since 15 Dec 2026): the chat's prompt asks her to write one short
    line of her own with a slow lookup's call (`prompt_rules.LOOKUP_LINE_RULE`, the chat's only, in its
    steady part), in her voice and his language, about what he asked, never a stock phrase. It
@@ -2377,6 +2381,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `lang_connections.py` | what is said of his outside services, merged into `lang.PHRASES` |
 | `lang.py`, `lang_*.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`, what is outside her in `lang_world.py`); how long her replies are |
 | `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
+| `tool_order.py` | which calls of one step may run together, and which wait for one before them |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
 | `stops.py` | a reply stopped midway from the app |
