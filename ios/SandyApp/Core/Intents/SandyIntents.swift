@@ -22,6 +22,14 @@ enum IntentAPI {
     static func dialog(_ ar: String, _ en: String) -> IntentDialog {
         IntentDialog(stringLiteral: isArabic ? ar : en)
     }
+
+    /// What was added, said as it is: with no internet it waits on the phone.
+    @MainActor
+    static func added(_ ar: String, _ en: String) -> IntentDialog {
+        guard !Outbox.shared.isEmpty else { return dialog(ar, en) }
+        return dialog("ما في نت هلأ. حفظتها عالجوال وبتوصل لساندي لما يرجع.",
+                      "There's no internet now. It's kept on the phone and reaches Sandy when it's back.")
+    }
 }
 
 enum SandyIntentError: Error, CustomLocalizedStringResourceConvertible {
@@ -71,7 +79,7 @@ struct AddTaskIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let api = try IntentAPI.make()
         try await api.addItem(list: "tasks", text: text)
-        return .result(dialog: IntentAPI.dialog("ضفت المهمة: \(text)", "Added task: \(text)"))
+        return .result(dialog: await IntentAPI.added("ضفت المهمة: \(text)", "Added task: \(text)"))
     }
 }
 
@@ -88,7 +96,7 @@ struct AddReminderIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         try await Self.add(api: try IntentAPI.make(), text: text, at: date)
-        return .result(dialog: IntentAPI.dialog("ضفت التذكير: \(text)", "Added reminder: \(text)"))
+        return .result(dialog: await IntentAPI.added("ضفت التذكير: \(text)", "Added reminder: \(text)"))
     }
 
     /// Sent under the phone's own id, and rung on the phone under that id like any reminder
@@ -115,7 +123,7 @@ struct AddHabitIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let api = try IntentAPI.make()
         try await api.addItem(list: "habits", text: name)
-        return .result(dialog: IntentAPI.dialog("ضفت العادة: \(name)", "Added habit: \(name)"))
+        return .result(dialog: await IntentAPI.added("ضفت العادة: \(name)", "Added habit: \(name)"))
     }
 }
 
@@ -135,7 +143,7 @@ struct AddExpenseIntent: AppIntent {
         // The server needs some text; an expense said with no note is just «مصروف».
         let label = note.flatMap { $0.isEmpty ? nil : $0 } ?? (IntentAPI.isArabic ? "مصروف" : "Expense")
         try await api.addEntry(kind: "expense", text: label, data: ["amount": .number(amount)])
-        return .result(dialog: IntentAPI.dialog("سجّلت مصروف بمبلغ \(amount)", "Logged expense: \(amount)"))
+        return .result(dialog: await IntentAPI.added("سجّلت مصروف بمبلغ \(amount)", "Logged expense: \(amount)"))
     }
 }
 
@@ -150,7 +158,7 @@ struct AddJournalIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let api = try IntentAPI.make()
         try await api.addEntry(kind: "journal", text: text)
-        return .result(dialog: IntentAPI.dialog("ضفت الخاطرة بدفترك.", "Added to your journal."))
+        return .result(dialog: await IntentAPI.added("ضفت الخاطرة بدفترك.", "Added to your journal."))
     }
 }
 

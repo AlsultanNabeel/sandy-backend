@@ -94,25 +94,29 @@ extension ChatView {
         .accessibilityLabel(lang.s("a11y.stop"))
     }
 
+    /// He found the menu: the tip that teaches it goes.
+    private func usedMenu() { MessageActionsTip().invalidate(reason: .actionPerformed) }
+
     /// Copy, share and pick text on every message; write the last reply again; edit the
     /// last line of yours.
     @ViewBuilder
     private func menu(for m: ChatMessage) -> some View {
-        Button { UIPasteboard.general.string = words(m) } label: {
+        Button { usedMenu(); UIPasteboard.general.string = words(m) } label: {
             Label(lang.s("chat.copy"), systemImage: "doc.on.doc")
         }
         ShareLink(item: words(m)) { Label(lang.s("chat.share"), systemImage: "square.and.arrow.up") }
-        Button { selecting = SelectableMessage(text: words(m)) } label: {
+        Button { usedMenu(); selecting = SelectableMessage(text: words(m)) } label: {
             Label(lang.s("chat.selectText"), systemImage: "selection.pin.in.out")
         }
         if !store.replying, !store.stopping, m.role == "sandy", m.id == store.messages.last?.id {
-            Button { regenerate() } label: {
+            Button { usedMenu(); regenerate() } label: {
                 Label(lang.s("chat.regenerate"), systemImage: "arrow.clockwise")
             }
         }
         if !store.replying, !store.stopping, m.role == "user",
            m.id == store.messages.last(where: { $0.role == "user" })?.id {
             Button {
+                usedMenu()
                 sentEcho = nil              // the line he edits is no echo
                 input = m.text
                 store.editingLast = true
