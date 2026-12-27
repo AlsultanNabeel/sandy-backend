@@ -271,6 +271,7 @@ def test_the_turn_names_each_job_for_its_card_under_the_reply(on, monkeypatch):
         state = loop.run_turn("قارنيلي أسعار آيفون ودوّريلي على فنادق", user_id="userA", chat_id="userA",
                               complete=model)
     assert len(set(state["jobs"])) == 2
+    assert state["execution_result"]["reply"] == lang.say("job_started"), "said once, not once for each"
     assert [_wait(job)["title"] for job in state["jobs"]] == ["المقارنة", "الفنادق"]
 
 
