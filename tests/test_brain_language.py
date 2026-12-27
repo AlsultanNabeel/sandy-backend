@@ -277,6 +277,8 @@ _PROMPTS = {
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},
     "features/vision.py": {"_VISION_CONTEXT"},
     "utils/text_query.py": {"_SAME", "_MARKS"},
+    # Not said at all: the shapes of an order to an assistant, matched in what a page hides.
+    "features/web_page.py": {"_ASSISTANT", "_DO", "_MUST"},
     "features/weekly_summary.py": {"WEEK_PROMPT"},
     "utils/user_profiles.py": {"HAS_NO_NAME"},
 }
