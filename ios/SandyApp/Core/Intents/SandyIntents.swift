@@ -26,9 +26,14 @@ enum IntentAPI {
     /// What was added, said as it is: with no internet it waits on the phone.
     @MainActor
     static func added(_ ar: String, _ en: String) -> IntentDialog {
-        guard !Outbox.shared.isEmpty else { return dialog(ar, en) }
-        return dialog("ما في نت هلأ. حفظتها عالجوال وبتوصل لساندي لما يرجع.",
-                      "There's no internet now. It's kept on the phone and reaches Sandy when it's back.")
+        IntentDialog(stringLiteral: addedText(ar, en))
+    }
+
+    @MainActor
+    static func addedText(_ ar: String, _ en: String) -> String {
+        guard !Outbox.shared.isEmpty else { return isArabic ? ar : en }
+        return isArabic ? "ما في نت هلأ. حفظتها عالجوال وبتوصل لساندي لما يرجع."
+                        : "There's no internet now. It's kept on the phone and reaches Sandy when it's back."
     }
 }
 
