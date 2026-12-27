@@ -18,6 +18,8 @@ _SENT = re.compile(r"\[صورة: [^\]]*\] \(id=([^)\s]+)\)")
 # He speaks of one he sent («بالفاتورة», "that photo"), not of one to be made.
 _ABOUT_ONE = re.compile(r"(?<!\w)(?:[وف]?(?:ب|ل|ع|من )?(?:هال|ال|لل)|هاي ال|نفس ال)(?:صور[ةه]|فاتور[ةه]|وصل|سكرين\w*|لقط[ةه])(?!\w)"
                         r"|\b(?:the|that|this|my|same|last|previous) (?:\w+ )?(?:photo|picture|image|pic|receipt|invoice|screenshot|bill)\b", re.I)
+# Or points at it with no name for it: «كم سعر القهوة فيها؟», "how much is on it?".
+_OF_IT = re.compile(r"(?<!\w)[وف]?(?:في|من|علي|بي|ب|عن|ل|ال)(?:ها|ه)(?!\w)|(?<!\w)(?:هاي|هاد|هي|هو)(?!\w)|\b(?:in|on|from|of|about) (?:it|this|that)\b", re.I)
 _MAKE_ONE = re.compile(r"(?<!\w)(?:ارسم\w*|ول[ّ]?د\w*|صم[ّ]?م\w*|draw|generate|create)(?!\w)", re.I)
 
 
@@ -26,10 +28,17 @@ def last_user_line(history: List[Dict[str, Any]]) -> str:
                  if m.get("role") == "user"), "")
 
 
+def _just_sent(history: List[Dict[str, Any]]) -> bool:
+    """Whether the message before this one came with a picture: «كم سعر القهوة فيها؟» right after a
+    receipt names no picture, and she asked him to send it again (27 Dec 2026)."""
+    return bool(_SENT.search(last_user_line(history)))
+
+
 def earlier(message: str, history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The last picture he sent before, when this message asks about it: the model is given it again,
-    since what is remembered of it is its name alone. Nothing when it is gone."""
-    if not _ABOUT_ONE.search(message or "") or _MAKE_ONE.search(message or ""):
+    """The last picture he sent before, when this message asks about it or points at it by
+    a pronoun right after it came: the model is given it again, since what is remembered of it is its name alone. Nothing when it is gone."""
+    if _MAKE_ONE.search(message or "") or not (
+            _ABOUT_ONE.search(message or "") or (_OF_IT.search(message or "") and _just_sent(history))):
         return []
     for turn in reversed(history or []):
         sent = _SENT.findall(str(turn.get("content") or "")) if turn.get("role") == "user" else []

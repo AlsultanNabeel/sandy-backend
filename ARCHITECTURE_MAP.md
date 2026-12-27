@@ -2409,7 +2409,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `router.py` | which model takes each chat step: the light deployment for small talk (`small_talk.py`), the big model for everything else |
 | `essentials.py` | the chat's step and a call's tools once the month's allowance is used: the light model, the few tools that matter, and the note that says so |
 | `arabizi.py` | Arabic written in English letters, known and answered in Arabic |
-| `said_with.py` | the pictures and files a message came with, and what is remembered of them |
+| `said_with.py` | the pictures and files a message came with, and what is remembered of them; the picture just sent is given again when his next words point at it (`_just_sent`) |
 | `sources.py` | the sources under an answer: only pages that were read |
 | `lang_small.py` | more of `lang.py`'s sentences, and things counted in Arabic |
 | `hard_talk.py` | a message that plainly says he does not want to live, and what its reply always says |

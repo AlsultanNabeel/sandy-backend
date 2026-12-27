@@ -258,3 +258,16 @@ def test_a_shop_he_says_in_another_script_can_be_picked_by_id(his):
     assert not out["ok"] and [r["id"] for r in out["newest"]] == [eid]
     assert _run("log_update", id=out["newest"][0]["id"], text="كارفور")["ok"]
     assert entries.get(eid)["text"] == "كارفور"
+
+
+# ── the picture just sent ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("message, asked", [
+    ("كم كان سعر القهوة فيها؟", True), ("how much was the coffee on it?", True), ("شو مكتوب عليها", True),
+    ("شو أخبار الشغل؟", False), ("شكراً", False), ("ارسميلي قطة فيها", False)])
+def test_a_picture_just_sent_is_seen_again_when_he_points_at_it(monkeypatch, message, asked):
+    monkeypatch.setattr(said_with.files, "get", lambda i: {"_id": i, "kind": "image", "data": b"x"})
+    history = [{"role": "user", "content": "[صورة: r.png] (id=p1)"}, {"role": "assistant", "content": "سجّلتها"}]
+    assert bool(said_with.earlier(message, history)) is asked
+    later = history + [{"role": "user", "content": "كيفك"}, {"role": "assistant", "content": "منيحة"}]
+    assert not said_with.earlier(message, later)
