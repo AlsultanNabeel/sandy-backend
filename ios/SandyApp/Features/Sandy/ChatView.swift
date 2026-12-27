@@ -77,6 +77,10 @@ struct ChatView: View {
             messageList
             inputBar
         }
+        // With the bar away while he types, the lines went up under the clock.
+        .overlay(alignment: .top) {
+            if chromeHidden { Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top) }
+        }
         // الخلفية موحّدة على مستوى MainTabView — لا نكرّرها هون (طبقة مهدورة).
         .navigationTitle(lang.s("chat.title"))
         .navigationBarTitleDisplayMode(.inline)
