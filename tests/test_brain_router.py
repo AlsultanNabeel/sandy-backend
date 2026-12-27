@@ -190,7 +190,8 @@ def test_a_thanks_after_a_question_of_hers_is_the_big_models(brain_db, steps):  
 
 def test_a_greeting_that_has_something_to_tell_him_is_the_big_models(brain_db, steps, monkeypatch):  # noqa: F811
     asked, _light, big = steps
-    monkeypatch.setattr(loop, "_brief", lambda message, ctx: {"today": ["قسط السيارة"]})
+    monkeypatch.setattr(loop.day_brief, "offered", lambda uid: True)
+    monkeypatch.setattr(loop, "_brief", lambda ctx: {"today": ["قسط السيارة"]})
     monkeypatch.setattr(loop.day_brief, "brief_block", lambda brief: "قسط السيارة اليوم")
     monkeypatch.setattr(loop.day_brief, "seen", lambda brief: None)
     big.append(model.Reply(text="أهلين، عليك قسط السيارة اليوم"))

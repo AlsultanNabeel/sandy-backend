@@ -301,7 +301,7 @@ def create_app(*, mongo_db=None):
         Shared by /api/agent and /api/agent/stream (inside its worker thread). Raises on failure.
         """
         from app.brain import context, pending, stm
-        from app.brain.loop import Writes, run_turn
+        from app.brain.loop import Writes, first_reads, run_turn
         from app.features import allowance, robot_voice
         from app.utils.thread_pool import at_once
         from app.utils.user_profiles import active_user_profile_context, build_user_profile
@@ -325,11 +325,12 @@ def create_app(*, mongo_db=None):
         # (`context.lookup_ahead`): after the wait above, so it sees what the last turn wrote.
         with active_user_profile_context(_profile), context.lookup_ahead(message, thread_id):
             sent = attachments.for_message(body.get("attachments") or [])
-            # The held confirmation and the conversation so far, read at once.
+            # The held confirmation, the conversation so far and the turn's own first reads, at once.
             with turn_timing.step("load"):
-                loaded_pending, (_, history) = (f.result() for f in at_once(
+                loaded_pending, (_, history), trials, complete = (f.result() for f in at_once(
                     lambda: pending.load(thread_id, user_id, mongo_db),
-                    lambda: stm.history(thread_id, user_id)))
+                    lambda: stm.history(thread_id, user_id),
+                    *first_reads(message, user_id, thread_id, sent)))
             state = run_turn(
                 message,
                 user_id=user_id,
@@ -338,6 +339,8 @@ def create_app(*, mongo_db=None):
                 pending_state=loaded_pending,
                 claim=lambda nonce: pending.claim(thread_id, user_id, mongo_db, nonce) is not None,
                 history=history,
+                trials=trials,
+                complete=complete,
                 attachments=sent,
                 client_msg_id=str(body.get("client_msg_id") or ""),
                 deferred=True,
@@ -409,10 +412,11 @@ def create_app(*, mongo_db=None):
                           [attachments.public(a) for a in sent], result, state.get("shown"))
 
         def _saves_and_keep():
+            kept, = at_once(_keep)      # beside them: the next message waits for both
             try:
                 _saves()
             finally:
-                _keep()
+                kept.result()
         if not saves_after:
             _keep()
         return result, (_saves_and_keep if saves_after else (lambda: None)), (lambda: writes.trace() if _here() else None)

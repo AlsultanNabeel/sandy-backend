@@ -43,7 +43,7 @@ def test_the_lookup_starts_while_the_request_still_reads(brain_db, monkeypatch):
     monkeypatch.setattr(pending, "load", slow_load)
     model = ScriptedModel(text_reply("رحتوا عالبحر مع صحابك"))
     real_turn = loop.run_turn
-    monkeypatch.setattr(loop, "run_turn", lambda message, **kw: real_turn(message, complete=model, **kw))
+    monkeypatch.setattr(loop, "run_turn", lambda message, **kw: real_turn(message, **{**kw, "complete": model}))
     with active_user_profile_context(A):
         entries.add("journal", "رحت عالبحر مع صحابي", embed=False)
     c = create_app(mongo_db=brain_db).test_client()

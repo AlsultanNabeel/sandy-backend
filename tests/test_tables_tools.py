@@ -214,7 +214,7 @@ def test_a_resend_runs_no_table_tool_again(brain_db, on, monkeypatch):  # noqa: 
     real = loop.run_turn
     add = call("table_rows_update", table="المخزون", match_text="برازيلي", add=[{"field": "الكمية", "value": "10"}])
     monkeypatch.setattr(loop, "run_turn", lambda message, **kw: real(
-        message, **kw, complete=ScriptedModel(tools_reply(add), text_reply("تم"))))
+        message, **{**kw, "complete": ScriptedModel(tools_reply(add), text_reply("تم"))}))
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
     client = create_app(mongo_db=brain_db).test_client()
     body = {"message": "زيدي عشرة كيلو برازيلي", "client_msg_id": uuid.uuid4().hex}
@@ -286,7 +286,7 @@ def test_an_export_in_the_chat_comes_back_as_its_file(brain_db, on, monkeypatch)
     real = loop.run_turn
     made = call("table_export", table="المخزون")
     monkeypatch.setattr(loop, "run_turn", lambda message, **kw: real(
-        message, **kw, complete=ScriptedModel(tools_reply(made), text_reply("هاد الملف"))))
+        message, **{**kw, "complete": ScriptedModel(tools_reply(made), text_reply("هاد الملف"))}))
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
     client = create_app(mongo_db=brain_db).test_client()
     headers = {"Authorization": f"Bearer {make_token('user', user_id='userA')}"}
