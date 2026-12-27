@@ -228,10 +228,12 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
                 outcome["tools"])
     with turn_timing.step("parts"):
         made_parts = _parts(ctx, outcome, text, undo, shown is not None)
+    # Read when memory is written: a picture that could not be kept is taken out before (`agent_api`).
+    sent = said_with.sent_with(ctx.artifacts) if shown is None else []
     memory = _in_this_context(lambda: stm.save(
         thread_id, user_id, said_with.remembered_line(message, attachments), remembered,
         via="شات التطبيق", source=ctx.source,
-        effects=effects, msg_id=client_msg_id))
+        effects=effects, msg_id=client_msg_id, sent=sent))
     return {
         "writes": Writes(memory, after=_in_this_context(lambda: _each(ctx.artifacts.get("after") or []))),
         "message": message, "user_id": user_id, "chat_id": chat_id,
@@ -247,6 +249,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
         "live": ctx.artifacts.get("live"),
         # A file she made for him this turn (a table's CSV): the app shows it under the reply.
         "files": ctx.artifacts.get("files") or [],
+        # What memory keeps as having gone out with the reply.
+        "sent": sent,
         # A page she made or changed: the app's «open the page» under the reply.
         "boards": ctx.artifacts.get("boards") or [],
         # Background work it started (`work_later`), each its own card under the reply.

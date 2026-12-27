@@ -110,6 +110,20 @@ def register_agent_api(app, *, mongo_db=None):
         # A stand-in turn (the tests') hands back nothing to write.
         writes = state.pop("writes", Writes())
 
+        made = state.get("execution_result") or {}
+        image = None
+        img_bytes = made.get("image_bytes")
+        if img_bytes:
+            # Kept as an attachment: the chat shows it, and its history brings it back.
+            with active_user_profile_context(_profile), turn_timing.step("image_save"):
+                try:
+                    image = attachments.save(img_bytes, "sandy.png", "image/png",
+                                             source=attachments.DRAWN)
+                except attachments.AttachmentError:
+                    logger.warning("[web_agent] generated image not saved")
+                    # It never reached him, so she does not remember sending it.
+                    state.get("sent", [])[:] = [x for x in state.get("sent", []) if x["kind"] != "image"]
+
         # Deleted while she answered, the conversation or the whole account: nothing is written back.
         _here = functools.partial(threads.there, mongo_db, user_id, conversation_id)
 
@@ -124,8 +138,9 @@ def register_agent_api(app, *, mongo_db=None):
         if not saves_after:
             _saves()
         text = state.get("final_response") or ""
-        made = state.get("execution_result") or {}
         result = {"reply": text, "role": role}
+        if image is not None:
+            result["image"] = image
         if state.get("undo"):
             # The «تراجع» the app shows under this reply for a few seconds (`POST /api/undo`).
             result["undo"] = state["undo"]
@@ -158,15 +173,6 @@ def register_agent_api(app, *, mongo_db=None):
         if told is not None:
             # Near the end of his month's allowance, or past it: the app's line under the reply.
             result["allowance"] = told
-        img_bytes = made.get("image_bytes")
-        if img_bytes:
-            # Kept as an attachment: the chat shows it, and its history brings it back.
-            with active_user_profile_context(_profile), turn_timing.step("image_save"):
-                try:
-                    result["image"] = attachments.save(img_bytes, "sandy.png", "image/png",
-                                                       source=attachments.DRAWN)
-                except attachments.AttachmentError:
-                    logger.warning("[web_agent] generated image not saved")
 
         def _keep():
             if not _here():

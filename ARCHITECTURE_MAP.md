@@ -255,7 +255,12 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
 4. Due `message_to_future_self` schedules (`future.py`) are pasted word for word at the end
    of the reply by the code, never shown to the model, and marked `sent` only when the reply
    went out whole (not an error, not stopped).
-5. The turn is written to short-term memory (`stm.save`, with `via`).
+5. The turn is written to short-term memory (`stm.save`, with `via`). What went out under the reply
+   beside its words (a file, a picture, a page's button) is kept on it as `sent`
+   (`said_with.sent_with`), and the next turns and calls read it as the server's own line after that
+   reply (`said_with.sent_note`), never inside her words, which she would write again by habit (since
+   27 Dec 2026: with her words alone she apologised for a file he had opened). A reply cut by his stop
+   loses it, as its line loses what stood under it; a picture that could not be kept is not in it.
 6. **The reply goes out first; the next turn waits for what it reads** (since 15 Dec 2026). The
    chat routes run the turn with `run_turn(deferred=True)`, which hands back its last writes
    (`loop.Writes`, each in the turn's context) instead of making them: the memory, what the answer

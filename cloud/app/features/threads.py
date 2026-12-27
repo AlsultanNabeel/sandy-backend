@@ -54,12 +54,13 @@ def rewind_to(mongo_db, uid: str, cid: str, line: dict) -> Tuple[int, List[dict]
     from what she remembers of it. How many lines went, what her replies among them did to the
     blocks (for the caller to take back), and whether memory still held all of that."""
     from app.blocks import entries
-    from app.brain import stm
+    from app.brain import said_with, stm
     from app.features import chat_lines
     from app.utils.user_profiles import active_user_profile_context, as_user
     since = str(line.get("ts") or "")
     before = [{"role": "assistant" if m.get("role") == "sandy" else "user", "content": m.get("text") or "",
-               "timestamp": str(m.get("ts") or ""), "msg_id": m.get("answered_as") or m.get("client_msg_id") or ""}
+               "timestamp": str(m.get("ts") or ""), "msg_id": m.get("answered_as") or m.get("client_msg_id") or "",
+               **({"sent": sent} if m.get("role") == "sandy" and (sent := said_with.sent_with_line(m)) else {})}
               for m in chat_lines.newest(mongo_db, uid, cid, stm.KEEP_AFTER_TRIM, before=line["seq"])]
     dropped = chat_lines.drop_from(mongo_db, uid, cid, line["seq"])
     with active_user_profile_context(as_user(uid)):

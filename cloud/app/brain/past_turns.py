@@ -6,7 +6,7 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from app.brain import stm
+from app.brain import said_with, stm
 from app.utils.time_awareness import parse_ts
 
 # All the thread keeps, and the other channels' last turns before it.
@@ -19,7 +19,8 @@ def messages(history: Optional[List[Dict[str, Any]]],
              dialect_since: Optional[datetime] = None) -> List[Dict[str, str]]:
     """The turns as messages. What was said before ``dialect_since`` (he changed her dialect then,
     `users_store.dialect_changed_at`) comes first, as one record to read and not as her own turns:
-    a model goes on in the style of the turns it is given as its own."""
+    a model goes on in the style of the turns it is given as its own. What went out with a reply of
+    hers beside its words follows it, in the server's voice (`said_with.sent_note`)."""
     out: List[Dict[str, str]] = []
     before: List[str] = []
     for m in (history or [])[-LIMIT:]:
@@ -28,10 +29,13 @@ def messages(history: Optional[List[Dict[str, Any]]],
         if role not in ("user", "assistant") or not content or _NOISE.search(content):
             continue
         at = parse_ts(m.get("timestamp")) if dialect_since else None
+        sent = said_with.sent_note(m) if role == "assistant" else ""
         if at is not None and at < dialect_since:
             before.append(("هو: " if role == "user" else "إنتِ: ") + content)
+            before.extend([sent] if sent else [])
         else:
             out.append({"role": role, "content": content})
+            out.extend([{"role": "system", "content": sent}] if sent else [])
     if before:
         out.insert(0, {"role": "system", "content": _BEFORE_THE_DIALECT + "\n".join(before)})
     return out

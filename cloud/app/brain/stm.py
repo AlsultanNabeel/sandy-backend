@@ -314,7 +314,8 @@ def cut_last(thread_id: str, user_id: str, text: str, *, msg_id: str = "") -> No
         line = next((t for t in reversed(turns) if t.get("role") == "user"), {})
         if msg_id and line.get("msg_id") != msg_id:
             return None
-        turns[-1] = {**turns[-1], "content": text}
+        # What stood under the whole reply went with it (`conversations_api._cut_line`).
+        turns[-1] = {**{k: v for k, v in turns[-1].items() if k != "sent"}, "content": text}
         return {"history": turns}
     try:
         _change(coll, key, as_he_saw_it)
@@ -324,7 +325,8 @@ def cut_last(thread_id: str, user_id: str, text: str, *, msg_id: str = "") -> No
 
 def save(thread_id: str, user_id: str, user_msg: str, reply: str, *,
          via: str = "", source: str = "chat",
-         effects: Optional[List[Dict[str, Any]]] = None, msg_id: str = "") -> None:
+         effects: Optional[List[Dict[str, Any]]] = None, msg_id: str = "",
+         sent: Optional[List[Dict[str, str]]] = None) -> None:
     """Append the turn to the thread as it is now, read again here: the turn itself may
     have changed it (a rewind takes turns out), and a copy read when the turn began would
     hand them back. Runs in the caller's tenant: the overflow summary is scoped."""
@@ -340,7 +342,9 @@ def save(thread_id: str, user_id: str, user_msg: str, reply: str, *,
     if reply:
         # What the reply did to the blocks, so a regenerate or an edit can take it back.
         turn.append({"role": "assistant", "content": reply, "timestamp": ts, "via": via,
-                     **({"effects": effects} if effects else {})})
+                     **({"effects": effects} if effects else {}),
+                     # What reached him with it beside its words (`said_with.sent_with`).
+                     **({"sent": sent} if sent else {})})
     batch: List[Dict[str, Any]] = []
 
     def with_the_turn(doc: Dict[str, Any]) -> Dict[str, Any]:

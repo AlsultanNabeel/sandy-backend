@@ -1,12 +1,13 @@
 """His message as the model and her memory get it: his words with what he attached to them, and the
-picture he sent earlier in the conversation when he asks about it again.
+picture he sent earlier in the conversation when he asks about it again. And what went out with her
+own reply beside its words, which her memory keeps with it.
 """
 
 from __future__ import annotations
 
 import base64
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Mapping, Tuple
 
 from app.brain import lang
 from app.features import attachments as files
@@ -78,3 +79,34 @@ def remembered_line(message: str, attachments: List[Dict[str, Any]]) -> str:
                      + (f" (id={a['_id']})" if a.get("kind") == "image" and a.get("_id") else "")
                      for a in attachments)
     return (message + " " + marks).strip()
+
+
+# ── what went out with her reply ─────────────────────────────────────────────
+
+_SENT_AS = {"file": "ملف", "image": "صورة", "page": "زر يفتح صفحة"}
+
+
+def sent_with(artifacts: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """What the turn put under her reply (a file, a picture, a page's button), as memory keeps it
+    on that reply. Without it a later turn had her words alone: she said a file was attached, saw
+    no sign of one, and apologised for a file he had opened (27 Dec 2026)."""
+    return [*({"kind": "file", "name": str(f.get("name") or "")} for f in artifacts.get("files") or []),
+            *([{"kind": "image", "name": ""}] if artifacts.get("image_bytes") else []),
+            *({"kind": "page", "name": str(b.get("title") or "")} for b in artifacts.get("boards") or [])]
+
+
+def sent_with_line(line: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """The same, of a reply as its conversation keeps it (`conversations_api.keep_line`)."""
+    return [*({"kind": "image" if f.get("kind") == "image" else "file",
+               "name": "" if f.get("kind") == "image" else str(f.get("name") or "")}
+              for f in line.get("attachments") or []),
+            *({"kind": "page", "name": str(b.get("title") or "")} for b in line.get("boards") or [])]
+
+
+def sent_note(turn: Mapping[str, Any]) -> str:
+    """The server's own word on what reached him with this reply of hers; "" when it was words
+    alone. Never put inside her words: a model writes on in the shape of its own turns, and would
+    write the note itself with no file behind it."""
+    sent = [_SENT_AS[s["kind"]] + (f" «{s['name']}»" if s.get("name") else "")
+            for s in turn.get("sent") or [] if s.get("kind") in _SENT_AS]
+    return f"[سجلّ النظام: مع هالرد وصله فعلاً {'، '.join(sent)}]" if sent else ""

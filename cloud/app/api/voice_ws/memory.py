@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 from pymongo.errors import PyMongoError
 
 from app.api.voice_ws._config import logger
-from app.brain import essentials, stm
+from app.brain import essentials, said_with, stm
 from app.brain.context import RECENT_TURNS
 from app.features import allowance
 from app.utils import request_cache
@@ -104,6 +104,8 @@ def _load_stm_context(history: Optional[List[Dict[str, Any]]] = None) -> str:
                 else f"{role_label}: {content}")
         ago = turn_stamp({"timestamp": m.get("timestamp")})
         turns.append(f"({ago}) {line}" if ago else line)
+        sent = said_with.sent_note(m) if m.get("role") == "assistant" else ""
+        turns.extend([sent] if sent else [])
     if turns:
         return "\nآخر المحادثات عبر كل القنوات:\n" + "\n".join(turns)
     return ""
