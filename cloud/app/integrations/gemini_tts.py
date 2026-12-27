@@ -63,12 +63,16 @@ _MOODS = ("neutral", "calm", "happy", "playful", "excited", "sad", "stressed", "
           "frustrated", "empathetic")
 
 
-def _style(mood: str) -> str:
+def _style(mood: str, text: str = "") -> str:
     """How a piece is read: in the dialect of whoever it is for, in this mood (one of `_MOODS`,
-    each with its own words in SANDY_TTS_STYLE_<MOOD>)."""
+    each with its own words in SANDY_TTS_STYLE_<MOOD>). An English ``text`` is read in English: asked
+    for in an Arabic dialect, no sound came back."""
+    from app.brain import lang
     from app.brain.persona import DIALECT_PRESETS, dialect_of
     from app.utils.user_profiles import current_user_id
     mood = mood if mood in _MOODS else "neutral"
+    if text and lang.of(text) == lang.EN:
+        return f"Speak natural, warm English. {mood.capitalize()} mood."
     own = os.getenv(f"SANDY_TTS_STYLE_{mood.upper()}")
     if own:
         return own
@@ -114,7 +118,7 @@ def _do_synthesize(text: str, mood: str, api_key: str) -> Optional[bytes]:
 def _ask(text: str, mood: str, api_key: str, timeout_ms: int) -> Optional[bytes]:
     from google.genai import types
 
-    style = _style(mood)
+    style = _style(mood, text)
     client = _get_genai_client(api_key)
 
     # TTS models don't support system_instruction.

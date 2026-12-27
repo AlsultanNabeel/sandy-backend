@@ -114,7 +114,7 @@ def register_email_auth_api(app):
         if why == "signup" and not may_sign_up(email):
             return auth_refused("signup_closed", 403, "signup_closed")
         try:
-            if not email_codes.ready():
+            if not (email_codes.ready() and email_codes.can_leave()):
                 return auth_refused("code_unavailable", 503, "code_unavailable")
             if not email_codes.may_ask(email):
                 return auth_refused("codes_too_many", 429, "codes_too_many")
