@@ -48,6 +48,94 @@ def _soonest(weekdays, hour, minute=0):
     return next(d for d in days if d > now and d.weekday() in weekdays)
 
 
+# ── a repeat ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("first", range(7))
+def test_a_repeat_on_two_days_starts_on_the_nearer_one(his, first):
+    """«كل أحد وأربعا» was read as the next Sunday, and the Wednesday before it was missed."""
+    days = [first, (first + 3) % 7]
+    said = f"كل {NAMES[days[0]]} و{NAMES[days[1]]}"
+    rule = "RRULE:FREQ=WEEKLY;BYDAY=" + ",".join(BYDAY[d] for d in days)
+    _run("schedule", kind="reminder", text="اجتماع", when=f"{said} الساعة ١٠ الصبح", recurrence=rule)
+    assert _local(_pending()[0]) == _soonest(days, 10)
+
+
+def test_a_repeat_with_a_start_of_its_own_keeps_it(his):
+    day = datetime.now(USER_TZ).date() + timedelta(days=20)
+    rule = f"FREQ=WEEKLY;BYDAY={BYDAY[day.weekday()]}"
+    _run("schedule", kind="reminder", text="دورة", when=f"{day} 10:00", recurrence=rule)
+    assert _local(_pending()[0]).date() == day
+
+
+@pytest.mark.parametrize("new", range(7))
+def test_other_days_for_a_repeat_count_from_now(his, new):
+    """The day he put in was left out until the week after the ring the old days had."""
+    old = (datetime.now(USER_TZ).weekday() + 6) % 7
+    _run("schedule", kind="reminder", text="اجتماع", when=f"كل {NAMES[old]} الساعة ١٠ الصبح",
+         recurrence=f"FREQ=WEEKLY;BYDAY={BYDAY[old]}")
+    _run("schedule_update", match_text="اجتماع", recurrence=f"كل {NAMES[new]}")
+    assert _local(_pending()[0]) == _soonest([new], 10)
+
+
+def test_a_repeat_made_daily_rings_on_the_next_day(his):
+    day = (datetime.now(USER_TZ).weekday() + 5) % 7
+    _run("schedule", kind="reminder", text="الدوا", when=f"كل {NAMES[day]} الساعة ١٠ الصبح",
+         recurrence=f"FREQ=WEEKLY;BYDAY={BYDAY[day]}")
+    _run("schedule_update", match_text="الدوا", recurrence="daily")
+    assert _local(_pending()[0]) == _soonest(range(7), 10)
+
+
+def _meeting():
+    _run("schedule", kind="reminder", text="اجتماع", when="الساعة ١٠ الصبح", recurrence="كل اتنين واربعا")
+
+
+def test_every_ring_moves_when_he_changes_its_hour(his):
+    _meeting()
+    _run("schedule_update", match_text="اجتماع", shift_minutes=-15, every_time=True)
+    [row] = _pending()
+    assert row["recurrence"] == "FREQ=WEEKLY;BYDAY=MO,WE" and _local(row) == _soonest([0, 2], 9, 45)
+
+
+def test_one_ring_moved_and_then_all_of_them_leaves_one_reminder(his):
+    """In one turn she moved this ring alone, saw it was not what he asked, and moved the series:
+    both stayed, and he would have been reminded twice."""
+    _meeting()
+    ctx = TurnCtx(user_id="userA", turn_id="one")
+    row_id = _pending()[0]["id"]
+    _run("schedule_update", ctx, id=row_id, shift_minutes=-15)
+    assert len(_pending()) == 2
+    _run("schedule_update", ctx, id=row_id, when="الساعة ٩:٤٥ الصبح", recurrence="كل اتنين واربعا")
+    [row] = _pending()
+    assert row["id"] == row_id and _local(row) == _soonest([0, 2], 9, 45)
+
+
+def test_one_day_of_a_repeat_is_let_go_and_the_rest_ring(his):
+    _meeting()
+    [row] = _pending()
+    first = _local(row)
+    second = _soonest([2 if first.weekday() == 0 else 0], 10)
+    third = first + timedelta(days=7)
+    out = _run("schedule_update", match_text="اجتماع", skip_day=str(second.date()))
+    assert out["ok"] and [_local(r) for r in _pending()] == [first, third]
+    assert [bool(r["recurrence"]) for r in _pending()] == [False, True]
+
+
+def test_the_next_day_of_a_repeat_let_go_leaves_the_series_alone(his):
+    _meeting()
+    first = _local(_pending()[0])
+    assert _run("schedule_update", match_text="اجتماع", skip_day=str(first.date()))["ok"]
+    [row] = _pending()
+    assert _local(row) > first and row["recurrence"]
+
+
+def test_a_day_it_does_not_ring_on_changes_nothing(his):
+    _meeting()
+    was = _pending()
+    friday = _soonest([4], 10).date()
+    assert not _run("schedule_update", match_text="اجتماع", skip_day=str(friday))["ok"]
+    assert _pending() == was
+
+
 # ── a day in his words ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("said", [

@@ -4,7 +4,7 @@ device on a timer) and `schedule_update`. Split from `tools_blocks`, which keeps
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from app.blocks import items, schedules
@@ -15,13 +15,15 @@ from app.brain.ctx import TurnCtx, refused
 from app.brain.matching import match_key
 from app.brain.tools_blocks import _minutes, _named, _names, _same
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
+from app.utils.time import USER_TZ
 
 # ── schedules ────────────────────────────────────────────────────────────────
 
 # A time the tool could not read goes back to the model as what to do next, never a dead end.
 _ASK_TIME = ("could not read the time: in_minutes is a whole number of minutes from now above 0 "
-             "(«in half an hour» = 30), when is the user's own words («at 5», «بكرا الصبح»); if "
-             "neither is clear, ask the user when")
+             "(«in half an hour» = 30), when is the user's own words («at 5», «بكرا الصبح»); a day counted "
+             "from something of his («ليلة السفر», «قبل العيد») is yours to work out from what he told you, sent "
+             "as YYYY-MM-DD HH:MM; if it is not known, ask the user when")
 _ASK_REPEAT = ("could not read the repeat: daily|weekly|monthly|yearly, the user's own words with every "
                "day he said («كل اتنين واربعا»), or an RRULE")
 RANG_WINDOW = timedelta(hours=2)
@@ -123,6 +125,8 @@ def _schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     rule = repeats.recurrence_rule(args.get("recurrence"))
     if rule is None:
         return refused(_ASK_REPEAT)
+    if rule and args.get("when"):
+        fire_at = repeats.from_now(rule, fire_at, str(args["when"]))
     fire_at = repeats.starts(rule, fire_at)
     if fire_at is None:
         return refused("the repeat ends before its first time: ask him until when")
@@ -207,7 +211,36 @@ def picked_of(args: Dict[str, Any], pool: List[Dict[str, Any]], getter) -> Dict[
     return picked
 
 
-def _this_time(row: Dict[str, Any], minutes: int) -> Optional[Any]:
+# A day of a repeat is let go by ringing the ones before it by themselves: more than this many and
+# he is asked nearer the day.
+_RINGS_BEFORE = 7
+# A series that began, or begins within a week, is running: a new repeat of it is counted from now.
+_RUNNING = timedelta(days=7)
+
+
+def _without_day(row: Dict[str, Any], day: date, ctx: TurnCtx) -> Dict[str, Any]:
+    """«هالأربعا ما في اجتماع» of a repeat: that day's ring alone goes. The rings before it are kept as
+    rings of their own and the series goes on after it, for a phone repeats by the rule it holds and
+    has no way to leave one day out."""
+    at, before = W.aware_utc(row["fire_at"]), []
+    while at is not None and at.astimezone(USER_TZ).date() < day and len(before) <= _RINGS_BEFORE:
+        before.append(at)
+        at = _skipped({**row, "fire_at": at})
+    if len(before) > _RINGS_BEFORE:
+        return refused("that day is too far ahead to let go now: tell him to ask again in its week")
+    if at is None or at.astimezone(USER_TZ).date() != day:
+        return refused("it does not ring on that day, so nothing was changed", next=W.local_text(at))
+    after = _skipped({**row, "fire_at": at})
+    if after is None:
+        return refused("no ring is left after that day; cancel it instead")
+    for ring in before:
+        schedules.snooze(row, ring)
+    schedules.update(row["id"], fire_at=after, keep_series=True)
+    return {"ok": True, "changed": 1, "when": W.local_text(after), "still_rings": [W.local_text(b) for b in before],
+            "reply": lang.say("ring_let_go", names=_names([row]), day=W.said_day(day), time=W.said((before or [after])[0]))}
+
+
+def _this_time(row: Dict[str, Any], minutes: int, ctx: TurnCtx) -> Optional[Any]:
     """«أجّليه عشر دقايق» of a repeat that has not rung yet: this ring moves, as a copy of its own,
     and the series goes on from the one after at its own hour. The time it rings; None when no ring
     is left after this one, and the row itself is moved."""
@@ -215,9 +248,20 @@ def _this_time(row: Dict[str, Any], minutes: int) -> Optional[Any]:
     if after is None:
         return None
     at = W.aware_utc(row["fire_at"]) + timedelta(minutes=minutes)
-    schedules.snooze(row, at)
+    copy = schedules.snooze(row, at)
     schedules.update(row["id"], fire_at=after, keep_series=True)
+    if copy:
+        ctx.artifacts.setdefault("moved_once", {})[row["id"]] = copy
     return at
+
+
+def _series_from(row: Dict[str, Any], every: str, at: Any, words: str) -> Any:
+    """Where a changed repeat is counted from (`repeats.from_now`): a running series from now, not
+    from the next ring it had, or a day he just put in («الاتنين والأربعا» for «الأحد والأربعا») is
+    left out for a week. One that is to begin later begins then."""
+    if not row.get("recurrence") or W.aware_utc(schedules.series_anchor(row)) > W.now_utc() + _RUNNING:
+        return at
+    return repeats.from_now(every, at, words)
 
 
 def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -249,6 +293,11 @@ def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if fire_at is None:
             return refused("could not read the time; pass shift_minutes or the user's words",
                            when=args["when"])
+    if args.get("skip_day"):
+        day = W.parse_day(args["skip_day"])
+        if day is None or len(rows) != 1 or not rows[0].get("recurrence"):
+            return refused("skip_day is one day of one reminder that repeats: his words («الأربعا») or YYYY-MM-DD")
+        return _without_day(rows[0], day, ctx)
     now = W.now_utc()
     if shift and any(W.aware_utc(r["fire_at"]) + timedelta(minutes=shift) <= now
                      for r in rows if not _rang_lately(r) and W.aware_utc(r["fire_at"]) > now):
@@ -269,15 +318,22 @@ def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                 schedules.snooze(r, W.now_utc() + timedelta(minutes=shift))
                 moved = W.now_utc() + timedelta(minutes=shift)
                 continue
-            if r.get("recurrence") and rule is None:
-                moved = _this_time(r, shift)
+            if r.get("recurrence") and rule is None and args.get("every_time") is not True:
+                moved = _this_time(r, shift, ctx)
                 once = moved is not None
             # From its own time, not from now: «أجّليه كمان نص ساعة» adds to what is set.
             at = None if once else max(W.aware_utc(r["fire_at"]), now) + timedelta(minutes=shift)
         every = rule if rule is not None else str(r.get("recurrence") or "")
         if every and not args.get("skip_next") and (at or rule):
             # The row's next time is one its repeat rings on.
-            at = repeats.starts(every, at or W.aware_utc(r["fire_at"])) or at
+            at = at or W.aware_utc(r["fire_at"])
+            if rule:
+                at = _series_from(r, every, at, str(args.get("when") or "") if fire_at else "")
+            at = repeats.starts(every, at) or at
+            # The turn moved this ring alone first, and now all of them: the one alone goes.
+            alone = ctx.artifacts.get("moved_once", {}).pop(r["id"], None)
+            if alone:
+                schedules.delete(alone)
         status = "pending" if r.get("status") == "sent" and at else None
         payload = None
         flags = {k: args[k] for k in ("important", "break_focus") if isinstance(args.get(k), bool)}
