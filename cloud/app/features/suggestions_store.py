@@ -181,7 +181,7 @@ def _offer_part(row: Dict[str, Any]) -> str:
 def _said(row: Dict[str, Any]) -> str:
     from app.features import routines
     words = ltm_crypto.decrypt_field(row.get("said") or "") if row.get("said") else ""
-    if not words or words.startswith(ltm_crypto._PREFIX):
+    if not words or words.startswith(ltm_crypto.SEAL):
         words = routines.described(row)
     return " ".join(words.split())[:120]
 
@@ -326,6 +326,21 @@ def _note(suggestion_id: str, did: str) -> None:
 
 
 # ── his answer ──────────────────────────────────────────────────────────────
+
+def claim(row: Dict[str, Any]) -> bool:
+    """His yes, taken by one caller only: the status moves here, before the call runs."""
+    coll = _coll()
+    return coll is not None and bool(coll.update_one(
+        {"_id": row["id"], "kind": SUGGESTION, "status": row["status"]},
+        {"$set": {"status": ACCEPTED}}).modified_count)
+
+
+def unclaim(row: Dict[str, Any]) -> None:
+    """Its call did not work: the offer is as it was."""
+    coll = _coll()
+    if coll is not None:
+        coll.update_one({"_id": row["id"], "status": ACCEPTED}, {"$set": {"status": row["status"]}})
+
 
 def accepted(suggestion_id: str, made_id: Optional[str]) -> None:
     coll = _coll()

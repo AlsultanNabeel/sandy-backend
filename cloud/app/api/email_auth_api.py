@@ -34,7 +34,7 @@ from app.api.auth_handlers import (
 )
 from app.brain import lang
 from app.features import email_codes, sign_ins, users_store
-from app.utils.thread_pool import submit_background
+from app.utils.thread_pool import submit_background, submit_soon
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +114,7 @@ def register_email_auth_api(app):
         if why == "signup" and not may_sign_up(email):
             return auth_refused("signup_closed", 403, "signup_closed")
         try:
-            if not email_codes.ready():
+            if not (email_codes.ready() and email_codes.can_leave()):
                 return auth_refused("code_unavailable", 503, "code_unavailable")
             if not email_codes.may_ask(email):
                 return auth_refused("codes_too_many", 429, "codes_too_many")
@@ -122,7 +122,7 @@ def register_email_auth_api(app):
             logger.warning("[auth] a code was not asked for: the database did not answer")
             return auth_refused("code_unavailable", 503, "code_unavailable")
         language = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
-        submit_background(_mail_code, email, why, language, _label="email_code")
+        submit_soon(_mail_code, email, why, language, _label="email_code")
         return jsonify({"ok": True}), 200
 
     @app.route("/api/auth/email/confirm", methods=["POST"])
@@ -166,8 +166,9 @@ def register_email_auth_api(app):
         body, email = _asked_email()
         password = str(body.get("password") or "")
 
-        # Failures only, per address, per (email, address) and per email alone, checked
-        # before any password: a stranger's guesses never keep the owner out.
+        # Failures only, per address, per (email, address) and per email alone, checked before any
+        # password. Guesses at one email from everywhere close its password for the window, the right
+        # one too; the mailed code still lets the owner in.
         ip = _client_ip()
         limits = ((ip, "email_login"), (f"{email or 'unknown'}|{ip}", "email_login_pair"),
                   (email or "unknown", "email_login_acct"))

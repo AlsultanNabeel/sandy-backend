@@ -5,6 +5,7 @@ Adding a kind or a list is a row in `blocks/kinds.py`; the enums below follow.
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 from typing import Any, Callable, Dict, List
@@ -22,6 +23,7 @@ from app.brain import tools_focus as FO
 from app.brain import tools_idle as ID
 from app.brain import tools_ir as IR
 from app.brain import tools_notify as NO
+from app.brain import tools_recall as RE
 from app.brain import tools_receipts as RC
 from app.brain import tools_robot_events as RV
 from app.brain import tools_robot_update as RU
@@ -39,6 +41,7 @@ from app.brain import tools_schedules as SC
 from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
+from app.brain import tool_args
 from app.brain.ctx import IN_TOOL, TurnCtx, refused
 from app.brain.when import PERIODS
 from app.features import trace_store
@@ -81,13 +84,18 @@ def _list_enum(labels: bool = False) -> Dict[str, Any]:
 # mood, a habit's days or a task's repeat would never reach the tool.
 _N = {"type": "number"}
 LOG_DATA = {"type": "object", "description": "حقول إضافية حسب النوع (اختياري)", "properties": {
-    "amount": {**_N, "description": "مبلغ المصروف"},
+    "amount": {**_N, "description": "مبلغ المصروف زي ما حكاه، بلا تحويل"},
+    "currency": {**_S, "description": "عملة المصروف ISO بس لو حكاها (شيكل ILS، جنيه EGP، دينار JOD، دولار USD...)؛ ما تخمّنيها ولا تحوّلي"},
     "category": {**_S, "description": "تصنيف المصروف: food transport shopping bills fun health other"},
     "mood": {**_S, "description": "للمزاج: stressed frustrated sad angry happy excited"},
-    "book": _S, "pages": _I}}
+    "book": _S, "pages": _I,
+    "metric": {**_S, "description": "للصحة: weight sleep steps heart_rate blood_pressure..."},
+    "value": {**_N, "description": "للصحة: الرقم («نمت 5 ساعات» = 5)"}, "unit": _S}}
+DAY = {**_S, "description": "أي يوم صار، بس لو مش اليوم: كلامه («مبارح»، «الخميس»، «قبل 3 ايام») أو YYYY-MM-DD"}
 LIST_DATA = {"type": "object", "description": "حقول إضافية حسب القائمة (اختياري)", "properties": {
     "days": {"type": "array", "items": _I, "description": "أيام العادة: 1 الأحد … 7 السبت"},
     "time": {**_S, "description": "وقت العادة HH:MM"},
+    "archived": {"type": "boolean", "description": "أرشفة العادة: true بتوقفها وأيامها محفوظة، false بترجّعها"},
     "repeat": {**_S, "description": "تكرار المهمة: daily|weekly|monthly"},
     "qty": _N, "unit": _S, "notes": _S}}
 
@@ -104,9 +112,9 @@ def _schemas() -> List[Dict[str, Any]]:
                 "list»)؛ بيستنى تأكيده")}}
     return [
         {"name": "remember", "description": "سجّلي إشي صار أو معلومة عن المستخدم بالسجلّ.",
-         "parameters": _obj({"kind": _enum(LOG, "النوع"), "text": _S, "data": LOG_DATA},
+         "parameters": _obj({"kind": _enum(LOG, "النوع"), "text": _S, "day": DAY, "data": LOG_DATA},
                             ["kind", "text"])},
-        {"name": "recall", "description": "دوّري بالسجلّ والقوائم والتذكيرات ورجّعي صفوف مختصرة.",
+        {"name": "recall", "description": "دوّري بالسجلّ والقوائم والتذكيرات ورجّعي صفوف مختصرة. وقت التركيز من focus.",
          "parameters": _obj({"query": _S,
                              "kind": {**_S, "description": "نوع سجلّ أو تذكير (اختياري)"},
                              "period": {"type": "string", "enum": list(PERIODS), "description": (
@@ -143,7 +151,9 @@ def _schemas() -> List[Dict[str, Any]]:
                          "واحد من النوع. التصحيح («لا قصدي ستين مش خمسين»، «no, I meant 60 not 50») "
                          "log_update وحدة بس، وما تحذفي السطر اللي صحّحتيه."),
          "parameters": _obj({**target, "kind": {**_S, "description": "نوع السجلّ (اختياري)"},
-                             "text": _S, "amount": {"type": "number"}, "data": LOG_DATA}, [])},
+                             "text": _S, "amount": {"type": "number"},
+                             "day": {**DAY, "description": "انقليه ليوم تاني («كان قبل 3 ايام»): كلامه أو YYYY-MM-DD"},
+                             "data": LOG_DATA}, [])},
         {"name": "log_delete",
          "description": "احذفي إشي من السجلّ («احذفي آخر مصروف»، «انسي إني…»)؛ بلا id ولا نص: آخر واحد من النوع.",
          "parameters": _obj({**gone, "kind": {**_S, "description": "نوع السجلّ"}}, [])},
@@ -159,7 +169,7 @@ def _schemas() -> List[Dict[str, Any]]:
                              "device": {**_S, "description": "أمر جهاز بوقت («طفّي المكيف بعد ساعة»، «turn off the AC in an hour»): الجهاز"},
                              "value": {**_S, "description": "مع device: الأمر (on/off/رقم...)"}},
                             ["kind", "text"])},
-        {"name": "schedule_update", "description": "غيّري وقت/نص/تكرار تذكير، أو أجّلي واحد لسا رنّ (للإلغاء schedule_cancel)؛ خدي الـ id من «وضعه هلأ»، والنص بس لو مش ظاهر.",
+        {"name": "schedule_update", "description": "غيّري وقت/نص/تكرار تذكير موجود، بس لما يطلب التغيير («خليه»، «أجّليه»، «غيّري»). «ذكريني…» و«صحيني…» دايماً تذكير جديد بـ schedule، حتى لو في واحد بيشبهه. أو أجّلي واحد لسا رنّ (للإلغاء schedule_cancel)؛ خدي الـ id من «وضعه هلأ»، والنص بس لو مش ظاهر.",
          "parameters": _obj({**target,
                              "shift_minutes": {**_I, "description": "أجّلي (موجب) أو قدّمي (سالب) بهالعدد من الدقايق من وقته الحالي («أجّليه شوي» = 15، «كمان نص ساعة» = 30)"},
                              "when": {**_S, "description": "وقت جديد محدد، بنفس شكل when بأداة schedule"},
@@ -221,7 +231,8 @@ def _schemas() -> List[Dict[str, Any]]:
         {"name": "image",
          "description": ("ولّدي صورة من وصف، أو عدّلي صورة بعتها بالشات (attachment_id من «[صورة … id=…]») أو "
                          "من ألبومه (photo_id من photos_find): «خلّي السما زرقا بهالصورة». Draw an image, or "
-                         "edit his photo."),
+                         "edit his photo. صورة عارية أو جنسية لبنت أو ولد أو أي حدا ممكن يكون قاصر: "
+                         "ارفضيها فوراً بجملة، بلا ما تسألي عن العمر"),
          "parameters": _obj({"prompt": _S,
                              "attachment_id": {**_S, "description": "صورة بعتها بالشات لتتعدّل"},
                              "photo_id": {**_S, "description": "صورة من ألبومه لتتعدّل"}}, ["prompt"])},
@@ -236,7 +247,7 @@ def _schemas() -> List[Dict[str, Any]]:
 
 
 HANDLERS: Dict[str, Callable[[Dict[str, Any], TurnCtx], Dict[str, Any]]] = {
-    "remember": B.remember, "recall": B.recall, "summarize": B.summarize,
+    "remember": B.remember, "recall": RE.recall, "summarize": RE.summarize,
     "list_add": B.list_add, "list_update": B.list_update, "list_delete": B.list_delete,
     "schedule": SC.schedule, "schedule_update": SC.schedule_update,
     "schedule_cancel": B.schedule_cancel, "log_delete": B.log_delete,
@@ -365,6 +376,23 @@ def openai_tools(user_id: str = "") -> List[Dict[str, Any]]:
     return [{"type": "function", "function": d} for d in [*_offered_core(user_id), *extra]]
 
 
+_YES, _NO = ("true", "yes", "1", "نعم", "اه", "أه"), ("false", "no", "0", "لا", "")
+
+
+@functools.cache
+def _flags() -> Dict[str, List[str]]:
+    return {d["name"]: [k for k, v in d["parameters"]["properties"].items() if v.get("type") == "boolean"]
+            for d in _schemas()}
+
+
+def _with_flags(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    """The call's yes and no fields as yes and no: "false" sent as text is no yes, and one that is
+    neither is left out."""
+    said = {k: str(args[k]).strip().lower() for k in _flags().get(name, ()) if isinstance(args.get(k), str)}
+    return {**{k: v for k, v in args.items() if k not in said},
+            **{k: v in _YES for k, v in said.items() if v in _YES + _NO}}
+
+
 def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     handler = HANDLERS.get(name)
     if handler is None:
@@ -374,10 +402,14 @@ def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("your call was cut at the output limit and nothing ran: call it again with "
                        "less in it, or in several calls")
     logger.info("[brain] tool %s args=%s", name, sorted(args or {}))
+    try:
+        args = tool_args.read(name, args or {})
+    except ValueError as exc:
+        return refused(str(exc))
     t0 = time.perf_counter()
     running = IN_TOOL.set(True)
     try:
-        result = handler(dict(args or {}), ctx)
+        result = handler(_with_flags(name, args), ctx)
     except Exception as exc:  # noqa: BLE001 — one tool never breaks the turn
         logger.exception("[brain] tool %s raised", name)
         result = {"ok": False, "broke": True, "error": f"tool failed: {type(exc).__name__}"}

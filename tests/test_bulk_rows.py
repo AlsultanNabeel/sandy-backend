@@ -5,7 +5,7 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 from round_trips import slow_db
 
-from app.blocks import _base, changes, events, table_query, tables
+from app.blocks import _base, changes, events, table_query, tables, table_fields
 from app.utils.user_profiles import active_user_profile_context
 
 FIELDS = [{"name": "Item", "type": "text"}, {"name": "Amount", "type": "number"}]
@@ -73,7 +73,7 @@ def test_a_bulk_delete_empties_the_count_and_comes_back(table):
 def test_another_accounts_rows_are_not_touched(table):
     ids = _ids(table)
     with active_user_profile_context({**A, "chat_id": "userB"}):
-        with pytest.raises(tables.TableError):
+        with pytest.raises(table_fields.TableError):
             tables.update_rows(table, ids, set_values=[{"field": "Item", "value": "x"}])
         assert tables.delete_rows(table, ids) == []
     assert len(_ids(table)) == 120

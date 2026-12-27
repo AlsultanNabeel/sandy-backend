@@ -26,17 +26,22 @@ _NAME_JS = """(e) => {
   }"""
 # Every field of the page as it is filled, read back from it: its name, its value (the options
 # ticked of a group, the one picked of a list) and whether it is required; never a password or a
-# hidden field.
+# hidden field, and a file only when the form requires one and has none (``file``).
 _FILLED_JS = """(() => {
   const name = %(name)s;
   const out = [], groups = {};
   for (const el of document.querySelectorAll("input, select, textarea")) {
     const type = (el.type || "").toLowerCase();
-    if (["password", "hidden", "submit", "button", "reset", "image", "file"].includes(type)) continue;
+    if (["password", "hidden", "submit", "button", "reset", "image"].includes(type)) continue;
+    if (type === "file") {
+      if (el.required && !el.files.length) out.push({field: name(el), value: "", required: true, file: true});
+      continue;
+    }
     if (type === "radio" || type === "checkbox") {
       const set = el.closest("fieldset"), legend = set && set.querySelector("legend");
       const title = (legend ? legend.innerText.trim() : "") || el.name || name(el);
-      const g = groups[title] || (groups[title] = {at: out.push(null) - 1, field: title, value: [], required: false});
+      const g = groups[title] || (groups[title] = {at: out.push(null) - 1, field: legend ? title : "", value: [], all: [], required: false});
+      g.all.push(name(el));
       if (el.checked) g.value.push(name(el));
       g.required = g.required || el.required;
       continue;
@@ -45,7 +50,10 @@ _FILLED_JS = """(() => {
       : String(el.value || "");
     out.push({field: name(el), value: value.slice(0, 200), required: !!el.required});
   }
-  for (const g of Object.values(groups)) out[g.at] = {field: g.field, value: g.value.join(", "), required: g.required};
+  for (const g of Object.values(groups)) out[g.at] = {
+    // With no words of its own it is called by its boxes, never by the page's code name for it.
+    field: g.field || g.all.slice(0, 3).join(" / "), value: g.field || g.all.length > 1 ? g.value.join(", ") : g.value.length ? "✓" : "",
+    required: g.required};
   return out.filter(Boolean);
 })()""" % {"name": _NAME_JS}
 # The field an action is on (a label's own control), and every choice the page offers: what

@@ -69,7 +69,7 @@ def test_a_task_changed_anywhere_tells_the_phone_its_tasks_changed(pushes):
             "tools": ["web_search"], "lang": "en", "urgent": False}
     tid = tasks.add("Gold", spec, every_minutes=60, first_at=LATER)
     tasks.pause(tid)
-    tasks.set_every(tid, 120)
+    tasks.edit(tid, every=120)
     notify.deliver(tid, "Gold", "Gold is up", "en")
     tasks.remove(tid)
     assert [d for _, d in pushes] == [{"sync": "tasks"}] * 5

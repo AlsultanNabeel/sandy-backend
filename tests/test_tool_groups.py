@@ -116,6 +116,9 @@ def test_a_group_near_a_core_tool_says_it_is_not_that_tool(group, core_tool):
     ("علّمي زر الريموت تبع المكيف", "home", "ir_remote"),
     ("رتبيلي الشاشة الرئيسية", "app", "screen_layout"),
     ("اعمليلي صفحة للمصاريف", "pages", "board_create"),
+    ("ضيفي الطقس على صفحة اليوم", "app", "screen_layout"),
+    ("كرري الروبوت بصفحة اليوم", "app", "screen_layout"),
+    ("put the weather on the today page", "app", "screen_layout"),
 ])
 def test_the_message_sends_the_group_it_points_at(everything_on, message, group, tool):  # noqa: F811
     assert group in tool_groups.pointed_at(message)
@@ -157,22 +160,3 @@ def test_the_core_comes_first_whatever_the_message_adds(everything_on):  # noqa:
     core = json.dumps([s for s in offered if s["function"]["name"] in tool_groups.CORE],
                       ensure_ascii=False)[:-1]
     assert plain.startswith(core) and tables.startswith(core)
-
-
-@pytest.mark.parametrize("message", [
-    "ضيفي حليب", "وضيفي خبز", "بدي تذكّريني بالدوا", "احذفي آخر مصروف", "شو سعر الذهب اليوم؟",
-    "كيف الطقس بكرا؟", "صرفت خمسين على الغدا", "طفّي المكيف بعد ساعة", "اعمليلي صفحة للمصاريف",
-    "دوري على الذهب", "وين صورة البحر؟", "remind me tomorrow at 9am", "please add milk",
-    "what's the weather tomorrow?", "look up gold prices in Amman", "show me my photos"])
-def test_words_only_a_tool_can_answer_are_known(message):
-    assert tool_groups.asks(message)
-
-
-@pytest.mark.parametrize("message", [
-    "مرحبا", "كيفك؟", "احكيلي نكتة", "ضفت الملح وطلعت الطبخة زاكية", "عندي ضيوف اليوم",
-    "رجعت من الشغل تعبان", "بحب صوت المطر", "اعمليلي خطة دراسة", "علي صاحبي اجا", "وقفت السيارة",
-    "دوري بكرا", "I added salt and it was great", "in order to win you need luck",
-    "the light in the room is nice", "tell me a joke", "",
-    "لخصي هالنص: " + "كلام طويل " * 40 + "ضيفي ملح"])
-def test_plain_talk_and_stories_ask_for_nothing(message):
-    assert not tool_groups.asks(message)

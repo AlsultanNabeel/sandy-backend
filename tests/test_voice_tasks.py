@@ -10,7 +10,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from app.blocks import tasks
 from app.brain import lang, voice
-from app.brain.context import TASKS_RULE
+from app.brain.prompt_rules import TASKS_RULE
 from app.utils.user_profiles import active_user_profile_context
 
 TASK_TOOLS = {"task_create", "task_list", "task_update", "task_cancel"}

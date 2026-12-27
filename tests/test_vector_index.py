@@ -10,7 +10,7 @@ from pymongo.errors import OperationFailure
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app.blocks import entries, vector_index
-from app.brain import context
+from app.brain import context_memory
 from app.utils.tenant_db import ScopedCollection
 from app.utils.user_profiles import active_user_profile_context
 
@@ -104,7 +104,7 @@ def _search_finds_nothing(monkeypatch, indexes):
     monkeypatch.setattr(entries, "embed_text", lambda text: [0.9, 0.1])
     with active_user_profile_context(A):
         entries.add("journal", "رحت عالبحر مع صحابي")
-        return [e["text"] for e in context.similar_entries("بدي أروح عالبحر بكرا")]
+        return [e["text"] for e in context_memory.similar_entries("بدي أروح عالبحر بكرا")]
 
 
 def test_a_missing_index_is_named_in_the_log_not_skipped_silently(brain_db, monkeypatch, caplog):  # noqa: F811

@@ -33,7 +33,7 @@ def _claim_daily_lock(mongo_db, uid: str, day: str) -> bool:
         return True  # single-process/dev: no contention
     from pymongo.errors import DuplicateKeyError
     try:
-        coll.insert_one({"_id": f"send:{uid}:{day}", "created_at": datetime.now(timezone.utc)})
+        coll.insert_one({"_id": f"send:{uid}:{day}", "user_id": str(uid), "created_at": datetime.now(timezone.utc)})
         return True
     except DuplicateKeyError:
         return False

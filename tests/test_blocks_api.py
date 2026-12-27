@@ -75,7 +75,7 @@ def test_entries_crud(c):
                                      "data": {"amount": 3.5}}, headers=_h())
     assert r.status_code == 200
     item = r.get_json()["item"]
-    assert item["text"] == "قهوة" and item["data"] == {"amount": 3.5}
+    assert item["text"] == "قهوة" and item["data"] == {"amount": 3.5, "currency": "ILS"}
     assert item["source"] == "app" and "user_id" not in item and "embedding" not in item
     eid = item["id"]
     r = c.patch(f"/api/entries/{eid}", json={"text": "شاي", "data": {"amount": 2}}, headers=_h())
@@ -675,7 +675,7 @@ def test_an_entry_comes_back_as_saved_before_its_category_is_filled(c, monkeypat
     r = c.post("/api/entries", json={"kind": "expense", "text": "قهوة", "data": {"amount": 3}},
                headers=_h())
     item = r.get_json()["item"]
-    assert item["data"] == {"amount": 3}
+    assert item["data"] == {"amount": 3, "currency": "ILS"}
     r = c.patch(f"/api/entries/{item['id']}", json={"data": {"amount": 4}}, headers=_h())
     assert r.get_json()["item"]["data"] == {"amount": 4}
 

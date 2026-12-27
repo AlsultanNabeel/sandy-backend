@@ -18,7 +18,7 @@ from brain_fakes import brain_db  # noqa: F401 (fixture)
 from firmware_source import face_source
 from test_idle_life import MINE, NOON, beat, beats, run, sent  # noqa: F401 (fixture)
 
-from app.features import idle_life, weather
+from app.features import idle_life, idle_moves, weather
 
 FACE = face_source()
 BOARD_MOVES = set(re.findall(r'\{"(\w+)",\s*LIFE_\w+,\s*\d+,', FACE))
@@ -33,11 +33,11 @@ def steps(b):
 
 
 def test_every_scene_is_made_of_moves_the_board_knows():
-    for name, scene in {**idle_life.SCENES, **idle_life.BORED_SCENES}.items():
+    for name, scene in {**idle_moves.SCENES, **idle_moves.BORED_SCENES}.items():
         names = [s.split(":")[0] for s in scene.split("+")]
         assert name in names and set(names) <= BOARD_MOVES, name
-    assert set(idle_life.QUIRKS) <= BOARD_MOVES
-    assert set(idle_life.SCENES) >= {m for m, (_, w) in idle_life.QUIRKS.items() if any(w)}
+    assert set(idle_moves.QUIRKS) <= BOARD_MOVES
+    assert set(idle_moves.SCENES) >= {m for m, (_, w) in idle_moves.QUIRKS.items() if any(w)}
 
 
 def test_a_board_that_plays_scenes_gets_scenes_an_older_one_the_move(sent, brain_db):  # noqa: F811
@@ -65,13 +65,13 @@ def test_bored_she_plays_long_scenes_of_her_own(sent, brain_db):  # noqa: F811
     run(brain_db, 1)
     sent.clear()
     run(brain_db, 10, start=NOON + timedelta(minutes=1))
-    assert not any(steps(b)[0] in idle_life.BORED_SCENES and "+" in b["move"]
-                   and b["move"] == idle_life._scene(idle_life.BORED_SCENES[steps(b)[0]], 30)
+    assert not any(steps(b)[0] in idle_moves.BORED_SCENES and "+" in b["move"]
+                   and b["move"] == idle_moves.scene_of(idle_moves.BORED_SCENES[steps(b)[0]], 30)
                    for b in beats(sent))
     sent.clear()
     run(brain_db, 60, start=NOON + idle_life.BORED_SCENE_AFTER)
     bored = [b for b in beats(sent) if b["move"] in
-             {idle_life._scene(s, 30) for s in idle_life.BORED_SCENES.values()}]
+             {idle_moves.scene_of(s, 30) for s in idle_moves.BORED_SCENES.values()}]
     assert len(bored) >= len(beats(sent)) // 2
     assert any("fly:" in b["move"] for b in beats(sent))
 
@@ -80,7 +80,7 @@ def _share(brain_db, start, moves, hours=6, seed=3):  # noqa: F811
     from app.utils.user_profiles import active_user_profile_context
     from test_idle_life import A
     with active_user_profile_context(A):
-        state = {"learned": idle_life.unlocked(30), "recent": []}
+        state = {"learned": idle_moves.unlocked(30), "recent": []}
         rng = random.Random(seed)
         from zoneinfo import ZoneInfo
         local = start.astimezone(ZoneInfo("Africa/Cairo"))
@@ -92,24 +92,24 @@ def _share(brain_db, start, moves, hours=6, seed=3):  # noqa: F811
 def test_at_night_she_is_sleepy_and_on_a_cold_day_cold(brain_db):  # noqa: F811
     day = _share(brain_db, NOON, "")
     night = _share(brain_db, NOON + timedelta(hours=13), "")      # 23:00 in Cairo
-    sleepy = set(idle_life.SLEEPY_MOVES)
+    sleepy = set(idle_moves.SLEEPY_MOVES)
     assert sum(m in sleepy for m in night) > 2 * sum(m in sleepy for m in day)
     cold = _share(brain_db, NOON, "cold")
-    assert sum(m in idle_life.COLD_MOVES for m in cold) > 2 * sum(m in idle_life.COLD_MOVES for m in day)
+    assert sum(m in idle_moves.COLD_MOVES for m in cold) > 2 * sum(m in idle_moves.COLD_MOVES for m in day)
 
 
 def test_the_cold_comes_from_the_weather_she_already_has(monkeypatch):
     monkeypatch.setattr(weather, "home_city", lambda uid: "Cairo")
     monkeypatch.setattr(weather, "cached", lambda city: {"temp_c": 6})
-    assert idle_life._cold("userA") is True
+    assert idle_moves.cold_now("userA") is True
     monkeypatch.setattr(weather, "cached", lambda city: {"temp_c": 24})
-    assert idle_life._cold("userA") is False
+    assert idle_moves.cold_now("userA") is False
     monkeypatch.setattr(weather, "cached", lambda city: None)
-    assert idle_life._cold("userA") is False
+    assert idle_moves.cold_now("userA") is False
 
 
 def test_she_never_falls_asleep_on_her_own(sent, brain_db):  # noqa: F811
     scenes_on()
     run(brain_db, 12 * 60)
     assert not any("sleep" in steps(b) for b in beats(sent))
-    assert "blanket" in idle_life.unlocked(0)
+    assert "blanket" in idle_moves.unlocked(0)

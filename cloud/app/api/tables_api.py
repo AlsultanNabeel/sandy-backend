@@ -19,7 +19,7 @@
                                                aggregate}
   GET    /api/tables/<id>/export?format=csv   the file, named after the table
   GET    /api/tables/<id>/versions            {fields: [version], rows: [change]}
-  POST   /api/tables/<id>/restore             {steps}: back that many changes (the app asks first)
+  POST   /api/tables/<id>/restore             {steps}: back that many requests, each whole (the app asks first)
 
 A refused value is 400 {error: its code, message: its sentence in his language}; another user's
 table or row is 404, since every read is his own (`scoped`).
@@ -38,7 +38,7 @@ from flask import Response, jsonify, request
 
 from app.api._common import flagged
 from app.blocks import table_query, table_versions, tables
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain import lang
 
 _CLIENT_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -95,6 +95,18 @@ def _body() -> Dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
+def _shaped(body: Mapping[str, Any], lists=(), maps=()) -> Mapping[str, Any]:
+    """``body``, its ``lists`` lists of objects and its ``maps`` objects when they are given."""
+    for key in lists:
+        given = body.get(key)
+        if given and not (isinstance(given, list) and all(isinstance(one, dict) for one in given)):
+            raise TableError("bad_request")
+    for key in maps:
+        if body.get(key) and not isinstance(body[key], dict):
+            raise TableError("bad_request")
+    return body
+
+
 def _client_id(body: Mapping[str, Any]) -> Optional[str]:
     value = body.get("id")
     if value in (None, ""):
@@ -112,6 +124,20 @@ def _arg(name: str) -> Any:
         return json.loads(raw)
     except ValueError:
         raise TableError("bad_request") from None
+
+
+def _changed(table_id: str, wanted: Dict[str, Any]) -> Dict[str, Any]:
+    """The table after the change. The same change sent twice at once: the second finds it made."""
+    try:
+        return tables.change(table_id, **wanted)
+    except TableError as exc:
+        now = tables.get(table_id)
+        if exc.code != "busy" or now is None or wanted.get("add_fields"):
+            raise
+        plan = tables.plan_change(now, **wanted)
+        if any(plan[k] != now.get(k) for k in ("name", "fields", "key_field", "pinned")):
+            raise
+        return now
 
 
 def _whole_number(raw: Any, default: int) -> int:
@@ -144,11 +170,13 @@ def register_tables_api(app):
     @_switched
     def api_table_change(claims, table_id):
         _table(table_id)
-        body = _body()
+        body = _shaped(_body(), lists=("add_fields", "rename_fields", "options"))
+        if not isinstance(body.get("drop_fields") or [], list):
+            raise TableError("bad_request")
         keys = ("rename", "add_fields", "rename_fields", "drop_fields", "options", "key_field", "pinned")
         if not any(body.get(k) for k in keys):
             raise TableError("bad_request")
-        return jsonify({"table": _shown(tables.change(table_id, **{k: body.get(k) for k in keys}))}), 200
+        return jsonify({"table": _shown(_changed(table_id, {k: body.get(k) for k in keys}))}), 200
 
     @app.route("/api/tables/<table_id>", methods=["DELETE"])
     @_switched
@@ -161,7 +189,8 @@ def register_tables_api(app):
     @_switched
     def api_table_rows(claims, table_id):
         t = _table(table_id)
-        found = table_query.select(t, {"where": _arg("where") or [], "sort": _arg("sort") or []})
+        found = table_query.select(t, _shaped({"where": _arg("where") or [], "sort": _arg("sort") or []},
+                                              lists=("where", "sort")))
         start = _whole_number(request.args.get("cursor"), 0)
         limit = min(_whole_number(request.args.get("limit"), _PAGE) or _PAGE, _PAGE)
         out: Dict[str, Any] = {"rows": found["rows"][start:start + limit], "count": found["count"]}
@@ -173,8 +202,16 @@ def register_tables_api(app):
     @_switched
     def api_table_row_add(claims, table_id):
         t = _table(table_id)
-        body = _body()
-        done = tables.add_rows(t, [body.get("values") or {}], ids=[_client_id(body)])
+        body = _shaped(_body(), maps=("values",))
+        row_id = _client_id(body)
+        try:
+            done = tables.add_rows(t, [body.get("values") or {}], ids=[row_id], anyway=True)
+        except TableError:
+            # The same row sent twice at once: the other one made it.
+            made = tables.row(t, row_id) if row_id else None
+            if made is None:
+                raise
+            done = {"added": [], "existing": [made]}
         made = (done["added"] or done["existing"])[0]
         return jsonify({"row": _json(made)}), 201 if done["added"] else 200
 
@@ -183,7 +220,7 @@ def register_tables_api(app):
     def api_table_row_change(claims, table_id, row_id):
         t = _table(table_id)
         _row_of(t, row_id)
-        body = _body()
+        body = _shaped(_body(), maps=("set", "add"))
         if not body.get("set") and not body.get("add"):
             raise TableError("bad_request")
         after = tables.update_rows(t, [row_id], set_values=body.get("set"), add_values=body.get("add"))
@@ -201,7 +238,7 @@ def register_tables_api(app):
     @_switched
     def api_table_query(claims, table_id):
         t = _table(table_id)
-        body = _body()
+        body = _shaped(_body(), lists=("where", "sort"))
         spec = {k: body[k] for k in ("where", "sort", "limit", "columns", "aggregate") if body.get(k)}
         return jsonify(_json(table_query.select(t, spec))), 200
 

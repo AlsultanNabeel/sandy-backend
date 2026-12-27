@@ -178,3 +178,44 @@ def test_a_goodbye_that_never_finishes_still_hangs_up():
         return state
 
     assert asyncio.run(run())["ended"] == "user_ended"
+
+
+def test_a_tools_turn_that_ends_with_nothing_said_waits_for_her_goodbye(call):
+    sess, gemini = call
+
+    async def receive():
+        gemini.turns += 1
+        if gemini.turns > 1:
+            await asyncio.sleep(3600)
+        yield NS(server_content=None, go_away=None, session_resumption_update=None,
+                 tool_call=NS(function_calls=[NS(id="1", name="end_call", args={})]))
+        await gemini.answered.wait()
+        yield _content(turn_complete=True)              # the tool's own turn, with nothing said
+        yield _content(model_turn=NS(parts=[NS(inline_data=NS(data=b"\x00\x00" * 24000), text=None)]),
+                       output_transcription=NS(text="يلا باي"))
+        yield _content(turn_complete=True)
+    gemini.receive = receive
+    ws = _Socket()
+    asyncio.run(asyncio.wait_for(sess._live_session(ws, "test"), 10))
+    assert sum(len(d) for d in ws.sent if isinstance(d, bytes)) > 24000, "the goodbye was never played"
+
+
+def test_what_was_done_as_the_call_dropped_is_remembered(monkeypatch):
+    from app.api.voice_ws import carried as C
+    kept = []
+    monkeypatch.setattr(C, "get_voice_identity", lambda: "u1")
+    monkeypatch.setattr(C, "get_voice_channel", lambda: "مكالمة التطبيق")
+    monkeypatch.setattr(C, "submit_background", lambda fn, *a, _label="": fn(*a))
+    monkeypatch.setattr(C, "_save_voice_turn", lambda *a: kept.append(a))
+    monkeypatch.setattr(C.trace_store.Trace, "finish", lambda *a, **k: None)
+
+    async def drop(heard, *results):
+        call = C._Carried()
+        call.heard += heard
+        for r in results:
+            call.untold.append(call.tools.submit(lambda r=r: (time.sleep(0.05), r)[1]))
+        call.close()
+    asyncio.run(drop(["ضيفي حليب"], {"ok": True, "reply": "ضفت الحليب ✅"}, {"ok": False, "reply": "ما زبط"}))
+    assert len(kept) == 1 and kept[0][0] == "ضيفي حليب" and "ضفت الحليب" in kept[0][1] and "ما زبط" not in kept[0][1]
+    asyncio.run(drop(["كيفك"]))
+    assert len(kept) == 1

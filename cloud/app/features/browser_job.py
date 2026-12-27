@@ -62,9 +62,9 @@ from app import config
 from app.db import get_db
 from app.features import allowance
 from app.features.browser_agent import NUDGES, STEP_S, _agent
-from app.features.browser_ask import _breach, _first, _hold
+from app.features.browser_ask import _asked_again, _breach, _first, _hold
 from app.features.browser_fast import _fast
-from app.features.browser_page import LOAD_S
+from app.features.browser_page import LOAD_S, _filled_now
 from app.features.browser_sessions import (
     CLOSE_S, HOLDER, STOP_S, _HELD, _HELD_LOCK, _beating, _release, _session_left, _shut, _spent,
 )
@@ -74,6 +74,7 @@ from app.features.browser_store import (
 )
 from app.features.browser_view import _last_look, _logged, _note
 from app.utils import timed
+from app.utils.tenant_db import scoped_for
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +141,7 @@ def _admitted(job_id: str, user_id: str, began: datetime) -> None:
             **_base.written_before(job_id, began)}
     db = get_db()
     try:
-        if db[COLLECTION].count_documents({**held, "user_id": str(user_id)}) >= config.SANDY_BROWSER_FILLS_EACH:
+        if scoped_for(db, user_id, COLLECTION).count_documents(held) >= config.SANDY_BROWSER_FILLS_EACH:
             raise Busy("busy")
         # Across every account and every process of the server.
         if db[COLLECTION].count_documents(held) >= config.SANDY_BROWSER_FILLS:
@@ -247,8 +248,9 @@ def _run(job_id: str, user_id: str) -> None:
 def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
     from app.features import browser_told
     from app.brain import browser_gate
+    from app.errors import SandyError
     from app.features import trace_store
-    from app.integrations.steel_client import SteelError
+    from openai import OpenAIError
     with trace_store.background(user_id, "browser_fill", keep=True):
         try:
             # Its session is closed in there, before the gate comes off it.
@@ -257,7 +259,7 @@ def _drive_and_tell(job_id: str, user_id: str, row: Dict[str, Any]) -> None:
             outcome = {"status": FAILED, "reason": "gate", "error": _fault(exc)}
         # A browser call past `browser_cdp.CALL_S` (asyncio.TimeoutError, an OSError) is a fault,
         # never the fill's own time, which `_drive` tells itself.
-        except (SteelError, OSError, RuntimeError, ValueError, KeyError) as exc:
+        except (*browser_gate._WIRE_ERRORS, AttributeError, LookupError, PyMongoError, OpenAIError, SandyError) as exc:
             logger.warning("[browser] a fill failed: %s", type(exc).__name__)
             outcome = {"status": FAILED, "reason": "broke", "error": _fault(exc)}
         _save(job_id, **_ending(job_id, outcome))
@@ -327,8 +329,8 @@ async def _watching(job_id: str, user_id: str, stopped: asyncio.Event) -> None:
 
 
 async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
-    from app.brain import browser_gate, browser_guard
-    from app.features import browser_sites, web_page
+    from app.brain import browser_gate, browser_gate_urls, browser_guard
+    from app.features import browser_sites, web_page, page_hidden
     from app.integrations import browser_cdp, driver_link, steel_client
     client, beat = None, asyncio.ensure_future(_beating(row["_id"]))
     driver_link.begin(row["_id"], row["steel_id"])
@@ -373,7 +375,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             outcome = {"status": FAILED, "reason": why}
             return outcome
         # Read as the browser drew it: hidden words that give orders stop the fill before any step.
-        seen = web_page.extract(str(await browser_cdp.evaluate(client, tab, web_page.MARK_HIDDEN_JS) or ""), row["url"])
+        seen = web_page.extract(str(await browser_cdp.evaluate(client, tab, page_hidden.MARK_HIDDEN_JS) or ""), row["url"])
         if web_page.warned(seen):
             _note("browser_orders", {"site": row["site"]}, ok=False)
             outcome = {"status": FAILED, "reason": "orders"}
@@ -432,13 +434,17 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                 outcome = await _hold(row, gate, client, tab, asked, stopped, user_id, again=waiting)
             waiting = False
             for method, url in gate.blocked:
-                _note("browser_blocked", {"method": method, "site": browser_gate.root_of(url)}, ok=False)
+                _note("browser_blocked", {"method": method, "site": browser_gate_urls.root_of(url)}, ok=False)
             if gate.breach is not None:
                 _note("browser_gate_stop", {"site": row["site"], "why": gate.breach}, ok=False)
                 outcome = _breach(gate)
             outcome = _ending(row["_id"], outcome or {"status": STOPPED})
             if outcome.get("status") == HANDED:
+                before = await _filled_now(client, tab) if asked else []
                 outcome = await _handing(row, gate, stopped, user_id)
+                if outcome.get("status") == HELD and asked:
+                    # What he typed himself while the question waited is what it asks about now.
+                    await _asked_again(row, gate, asked, before, await _filled_now(client, tab))
             if outcome.get("status") in (HELD, APPROVED) and asked:
                 # He gave the page back while his yes was awaited: the same question still waits.
                 waiting = True
@@ -446,6 +452,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             if outcome.get("more"):
                 # His yes opened the next page of the order: she goes on there, at most `MORE_PAGES`.
                 more += 1
+                row["steps_used"] = 0
                 if more > MORE_PAGES:
                     return {"status": FAILED, "reason": "more"}
                 gate.next_page()

@@ -62,8 +62,10 @@ def world(brain_db, monkeypatch):  # noqa: F811
     push_tokens_store.init_push_tokens_store(brain_db)
     monkeypatch.setattr(email_auth_api, "generate_password_hash", lambda p: "h:" + p)
     monkeypatch.setattr(email_auth_api, "check_password_hash", lambda h, p: h == "h:" + p)
-    monkeypatch.setattr(email_auth_api, "submit_background", lambda fn, *a, _label="": fn(*a))
+    for pool in ("submit_soon", "submit_background"):
+        monkeypatch.setattr(email_auth_api, pool, lambda fn, *a, _label="": fn(*a))
     monkeypatch.setattr(mail, "ready", lambda: True)
+    monkeypatch.setattr(mail, "answers", lambda: True)
     monkeypatch.setattr(mail, "_post", lambda to, subject, body, html="": w.sent.append((to, subject, body)))
     monkeypatch.setattr(email_codes, "_now", lambda: w.at)
     monkeypatch.setattr(social_auth_api, "_expected_audience", lambda *a: "aud")
@@ -399,3 +401,35 @@ def test_the_accounts_that_share_an_address_are_counted_and_nothing_is_written(w
     found = split_accounts.shared(world.db)
     assert list(found) == [HIS] and [u["robots"] for u in found[HIS]] == [1, 0]
     assert HIS not in split_accounts._hidden(HIS) and list(world.db.sandy_users.find({})) == before
+
+
+def test_a_mail_server_that_lets_nobody_in_is_said_and_costs_no_code(world, monkeypatch):
+    monkeypatch.setattr(mail, "answers", lambda: False)
+    for email in (HIS, "nobody@example.com"):       # the same for any address: it tells nothing of his
+        r = world.ask(email=email)
+        assert (r.status_code, r.get_json()["error"]) == (503, "code_unavailable")
+    assert not world.sent and not world.db.sandy_auth.count_documents({"_id": {"$regex": "^codes:"}})
+
+
+def test_the_mail_server_is_asked_once_a_minute(monkeypatch):
+    asked = []
+
+    class Server:
+        def __init__(self, *a, **k):
+            asked.append(1)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self, **k):
+            pass
+
+        def login(self, *a):
+            if len(asked) == 1:
+                raise mail.smtplib.SMTPAuthenticationError(535, b"no")
+    monkeypatch.setattr(mail, "_within", lambda smtp: Server)
+    monkeypatch.setattr(mail, "_answered_at", None)
+    assert [mail.answers() for _ in range(4)] == [False, True, True, True] and len(asked) == 2

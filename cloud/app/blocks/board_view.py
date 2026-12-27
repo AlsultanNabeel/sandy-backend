@@ -14,10 +14,10 @@ from typing import Any, Dict, List, Mapping, Optional
 from pymongo.errors import PyMongoError
 
 from app import config
-from app.blocks import table_query, tables
+from app.blocks import table_query, tables, table_fields
 from app.blocks.board_spec import _field_name, _query_of
 from app.blocks.boards import BUTTON_TOOLS, _coll, _say
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ def _table_data(p: Mapping[str, Any], reads: _Reads) -> Dict[str, Any]:
         values = [r["values"].get(src["field"]) for r in found["rows"]]
         nums = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
         avg = round(sum(nums) / len(nums), 2) if nums else None
-        return {"data": {"value": avg, "max": fields[src["field"]].get("max") or tables.RATING_MAX,
+        return {"data": {"value": avg, "max": fields[src["field"]].get("max") or table_fields.RATING_MAX,
                          "count": len(nums)}}
     if kind == "chart":
         x, y = fields[src["x"]], fields.get(src.get("y") or "")
@@ -165,13 +165,16 @@ def _task_data(p: Mapping[str, Any]) -> Dict[str, Any]:
 def _spending_data(p: Mapping[str, Any]) -> Dict[str, Any]:
     from app.blocks import entries
     from app.brain import when as W
+    from app.features import users_store
     from app.utils.time import USER_TZ
+    from app.utils.user_profiles import current_user_id
     src = p["source"]
+    mine = users_store.get_currency(current_user_id() or "")
     since, until = W.period_range(src.get("period") or "month")
     total, by = 0.0, {}
     for e in entries.each_in_range("expense", since=since, until=until):
         amount = (e.get("data") or {}).get("amount")
-        if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not entries.in_currency(e["data"], mine):
             continue
         total += amount
         if src.get("by") == "day":
@@ -182,10 +185,10 @@ def _spending_data(p: Mapping[str, Any]) -> Dict[str, Any]:
             key = str((e.get("data") or {}).get("category") or "other")
         by[key] = by.get(key, 0) + amount
     if p["type"] == "stat":
-        value = tables._whole(round(total, 2))
+        value = table_fields.whole(round(total, 2))
         return {"data": {"value": value, "unit": p.get("unit"), "alert": _alert(p.get("alert"), value)}}
     points = [{"x": k if src["by"] == "day" else _say(f"board_category_{k}") if f"board_category_{k}" in _phrases()
-               else k, "y": tables._whole(round(v, 2))} for k, v in sorted(by.items())]
+               else k, "y": table_fields.whole(round(v, 2))} for k, v in sorted(by.items())]
     return {"data": {"style": p["style"], "x": {"name": _say(f"board_by_{src['by']}"),
                                                 "type": "date" if src["by"] == "day" else "choice"},
                      "y": {"name": _say("board_spent")}, "points": points[:config.BOARD_CHART_POINTS]}}

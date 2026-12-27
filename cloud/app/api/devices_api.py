@@ -31,9 +31,12 @@ logger = logging.getLogger(__name__)
 PAIR_NEEDS_PRESENCE = True
 
 
+# The newest events the app is sent at once.
+_EVENTS_PAGE = 200
+
 # What a «check for updates» that did not go out answers (`features/ota_check.check_now`).
 _OTA_CODES = {"off": 404, "not_found": 404, "offline": 409, "already_asked": 429,
-              "not_sent": 503}
+              "not_sent": 503, "turned_down": 409, "weak_signal": 409}
 
 
 def _bad(error: str, extra: dict | None = None, code: int = 400):
@@ -41,6 +44,11 @@ def _bad(error: str, extra: dict | None = None, code: int = 400):
     if extra:
         body.update(extra)
     return jsonify(body), code
+
+
+def _texts(body: dict, *keys: str) -> bool:
+    """Whether each of ``keys`` that ``body`` gives is a text."""
+    return all(isinstance(body.get(k) or "", str) for k in keys)
 
 
 def register_devices_api(app):
@@ -59,6 +67,8 @@ def register_devices_api(app):
         from app.features.device_store import add_device
 
         body = request.get_json(silent=True) or {}
+        if not _texts(body, "name", "label", "control_type"):
+            return _bad("invalid_request")
         r = add_device(
             name=body.get("name", ""),
             label=body.get("label", ""),
@@ -193,7 +203,7 @@ def register_devices_api(app):
     @require_auth
     def api_robot_events(claims):
         """What happened on his robot (`features/robot_events`): `?days=` (1..30, 7), `?kind=`
-        (one or more, comma separated), newest first."""
+        (one or more, comma separated), newest first; `more` when these days hold older ones."""
         from app.features import robot_events
 
         try:
@@ -201,8 +211,10 @@ def register_devices_api(app):
         except ValueError:
             days = 7
         with active_user_profile_context(build_user_profile(claims)):
-            events = robot_events.recent(days=days, kind=request.args.get("kind") or "")
-        return jsonify({"events": events, "keep_days": robot_events.KEEP_DAYS}), 200
+            events = robot_events.recent(days=days, kind=request.args.get("kind") or "",
+                                         limit=_EVENTS_PAGE + 1)
+        return jsonify({"events": events[:_EVENTS_PAGE], "more": len(events) > _EVENTS_PAGE,
+                        "keep_days": robot_events.KEEP_DAYS}), 200
 
     @app.route("/api/robot/news/seen", methods=["POST"])
     @require_tenant
@@ -282,6 +294,8 @@ def register_devices_api(app):
             return _bad("bad_transport")
 
         body = request.get_json(silent=True) or {}
+        if not _texts(body, "image_base64"):
+            return _bad("bad_base64")
         raw_b64 = body.get("image_base64") or ""
         if not raw_b64:
             return _bad("no_image")
@@ -304,6 +318,8 @@ def register_devices_api(app):
         from app.features.device_store import learn_ir_button
 
         body = request.get_json(silent=True) or {}
+        if not _texts(body, "button", "code"):
+            return _bad("invalid_request")
         r = learn_ir_button(name, body.get("button", ""), body.get("code", ""))
         if not r.get("ok"):
             return _bad(r.get("error", "learn_failed"))
@@ -368,7 +384,7 @@ def register_devices_api(app):
     def api_nodes_pair_confirm(claims):
         """Finish pairing with the six digits shown on the robot's screen."""
         from app.api.auth_handlers import check_rate_limit
-        from app.features import pair_presence
+        from app.features import pair_presence, robot_hands
         from app.features.node_store import pair_node, pair_precheck
 
         who = str(claims.get("user_id") or "") or request.remote_addr or "unknown"
@@ -386,12 +402,16 @@ def register_devices_api(app):
         if pre.get("state") not in ("free", "ours"):
             return _bad(pre.get("state") or "bad_code")
         if pre.get("state") == "free":
-            ok = pair_presence.confirm(pre["node_id"], str(claims.get("user_id") or ""),
-                                       str(body.get("presence", "")))
-            if not ok.get("ok"):
-                return jsonify({"ok": False, "error": ok.get("error"),
-                                "tries_left": ok.get("tries_left")}), 400
-        r = pair_node(code, body.get("label", ""))
+            # The code and the claim in one turn: nothing else about the board in between.
+            with robot_hands.turn(pre["node_id"]):
+                ok = pair_presence.confirm(pre["node_id"], str(claims.get("user_id") or ""),
+                                           str(body.get("presence", "")))
+                if not ok.get("ok"):
+                    return jsonify({"ok": False, "error": ok.get("error"),
+                                    "tries_left": ok.get("tries_left")}), 400
+                r = pair_node(code, body.get("label", ""))
+        else:
+            r = pair_node(code, body.get("label", ""))
         if not r.get("ok"):
             return _bad(r.get("error", "pair_failed"))
         return jsonify(r), 200
@@ -402,6 +422,8 @@ def register_devices_api(app):
         from app.features.node_store import rename_node
 
         body = request.get_json(silent=True) or {}
+        if not _texts(body, "label"):
+            return _bad("invalid_request")
         r = rename_node(node_id, body.get("label", ""))
         if not r.get("ok"):
             return _bad(r.get("error", "rename_failed"), code=404)

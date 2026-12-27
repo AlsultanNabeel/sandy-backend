@@ -142,7 +142,7 @@ struct ConnectionsView: View {
         }
     }
 
-    /// Disconnect, or sign in again; his own whose sign-in ended is added again by its address.
+    /// Disconnect, or sign in again.
     @ViewBuilder
     private func action(for service: ConnectedService) -> some View {
         if store.busy == service.key {
@@ -151,7 +151,7 @@ struct ConnectionsView: View {
             Button(lang.s("connections.remove")) { removing = BubbleAsk(id: service.key) }
                 .foregroundColor(Theme.Colors.danger)
                 .buttonStyle(.borderless)
-        } else if !service.own {
+        } else {
             connectButton(service.key, "connections.again", of: service.name)
         }
     }

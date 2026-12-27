@@ -102,6 +102,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 header
+                if tasks.offline || reminders.offline || habits.offline { OfflineBanner() }
                 // In his order and sizes (`PageCanvas`, the page `today`): this page's own parts,
                 // and any feature, device, part of another page or page of his he put here.
                 PageCanvas(model: page, editor: editor, devices: devices, family: "today",
@@ -165,6 +166,7 @@ struct TodayView: View {
 
     private func done(_ source: RibbonMoment.Source) {
         Haptics.play(.success)
+        RowActionsTip().invalidate(reason: .actionPerformed)
         switch source {
         case .task(let t): withAnimation { tasks.toggle(api: state.api, t) }
         case .reminder(let r): withAnimation { reminders.complete(api: state.api, r) }
@@ -172,6 +174,7 @@ struct TodayView: View {
     }
 
     private func open(_ source: RibbonMoment.Source) {
+        RowActionsTip().invalidate(reason: .actionPerformed)
         switch source {
         case .task(let t): editingTask = t
         case .reminder(let r): editingReminder = r
@@ -180,7 +183,8 @@ struct TodayView: View {
 
     private var spentToday: Double {
         expenses.entries.reduce(0) { sum, e in
-            guard let at = NotificationManager.parseISO(e.at ?? ""), Calendar.current.isDateInToday(at) else {
+            guard e.isIn(LifeStatsStore.shared.stats.currency),
+                  let at = NotificationManager.parseISO(e.at ?? ""), Calendar.current.isDateInToday(at) else {
                 return sum
             }
             return sum + (e.amount ?? 0)

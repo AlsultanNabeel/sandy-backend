@@ -32,11 +32,12 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
@@ -49,7 +50,7 @@ from app.integrations import mcp_auth, mcp_client
 from app.integrations.mcp_auth import Door
 from app.integrations.mcp_client import McpError
 from app.utils import flags
-from app.utils.tenant_db import scoped
+from app.utils.tenant_db import scoped, scoped_for
 from app.utils.thread_pool import submit_background
 from app.utils.user_profiles import current_user_id
 
@@ -105,7 +106,7 @@ CATALOGUE: Dict[str, Service] = {
         writes=("create_event", "update_event", "delete_event", "respond_to_event"),
         # Without both it gives no refresh token, and the sign-in ends within the hour.
         page={"access_type": "offline", "prompt": "consent"},
-        asks=True, links=("google.com",)),
+        asks=True, links=("google.com",), named={"eventId": "get_event"}),
     # A go-between: it posts to the Facebook, Instagram and other pages he linked there.
     "buffer": Service(
         url="https://mcp.buffer.com/mcp", setting="BUFFER",
@@ -265,6 +266,18 @@ def _nothing_picked(token: str) -> bool:
     return isinstance(found, dict) and found.get("total_count") == 0
 
 
+def sees_project(row: Dict[str, Any], owner: str, repo: str) -> bool:
+    """Whether GitHub lets her see this project at all: its «not found» says the same of a project
+    she was not let into and of a wrong number in one she was."""
+    try:
+        return mcp_client.send("GET", f"https://api.github.com/repos/{quote(owner, safe='')}/{quote(repo, safe='')}",
+                               within=PICK_CHECK_S, headers={
+                                   "Authorization": f"Bearer {_tokens(row).get('access') or ''}",
+                                   "Accept": "application/vnd.github+json"}).status == 200
+    except McpError:
+        return False
+
+
 def waits_for_pick(row: Dict[str, Any]) -> bool:
     """Whether this service still waits for him to pick what she may see, looked at again for a while."""
     since = row.get("connected_at")
@@ -288,7 +301,8 @@ def screen() -> Dict[str, Any]:
 def picked(key: str) -> Dict[str, Any]:
     """A service of the list as he picks it."""
     return {"key": key, "name": connections_list.name(key), "line": connections_list.line(key),
-            "words": connections_list.by_key()[key]["words"], "status": "off" if ready(key) else "not_ready"}
+            "words": " ".join([*connections_list.names(key), connections_list.by_key()[key]["words"]]),
+            "status": "off" if ready(key) else "not_ready"}
 
 
 # ── Offering one ──
@@ -327,6 +341,17 @@ def _own_key(url: str) -> str:
     return "x" + hashlib.sha256(url.encode()).hexdigest()[:16]
 
 
+_OWN_KEY = re.compile(r"x[0-9a-f]{16}")
+
+
+def _own_address(key: str) -> str:
+    """Where a service he added by its address is; the key itself when he has none under it."""
+    try:
+        return str((_coll().find_one({"key": key}, {"url": 1}) or {}).get("url") or key)
+    except PyMongoError as exc:
+        raise McpError("no_store") from exc
+
+
 def _hashed(state: str) -> str:
     return hashlib.sha256(state.encode()).hexdigest()
 
@@ -341,6 +366,9 @@ def start(wanted: str, language: str = "en") -> Dict[str, Any]:
     wanted = str(wanted or "").strip()
     # One we know, whether he picked it or typed its address.
     wanted = next((k for k in connections_list.by_key() if _address(k).rstrip("/") == wanted.rstrip("/")), wanted)
+    # His own by its key («sign in again»): its address.
+    if _OWN_KEY.fullmatch(wanted):
+        wanted = _own_address(wanted)
     era, name = "", ""
     if _our_app(wanted):
         key, url = wanted, CATALOGUE[wanted].url
@@ -398,7 +426,8 @@ def _room_for(key: str) -> None:
 def _keep_start(key: str, name: str, url: str, state: str, held: Dict[str, Any]) -> None:
     pending = {"state": _hashed(state), "until": datetime.now(timezone.utc) + timedelta(seconds=START_S),
                "held": _seal(held, current_user_id() or "", key)}
-    _write(key, {"$set": {"pending": pending}, "$setOnInsert": {"key": key, "name": name, "url": url}},
+    # Its address too when the row is there: one she offered, or he let go, holds only its key.
+    _write(key, {"$set": {"pending": pending, "name": name, "url": url}, "$setOnInsert": {"key": key}},
            make=True)
 
 
@@ -459,11 +488,11 @@ def remove(key: str) -> bool:
 
 def end_for(user_id: str) -> None:
     """Every sign-in of the account ended at its service, as its rows are about to be erased."""
-    db = get_db()
-    if db is None:
+    his = scoped_for(get_db(), user_id, COLLECTION)
+    if his is None:
         return
     # بلا سقف: a sign-in left out would stay open at its service.
-    for row in db[COLLECTION].find({"user_id": user_id, "auth": {"$nin": ["", None]}}):
+    for row in his.find({"auth": {"$nin": ["", None]}}):
         submit_background(_end, row, user_id, _label="connection-end")
 
 

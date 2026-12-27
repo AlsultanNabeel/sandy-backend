@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cloud"))
 
 from app.integrations.robot_link import Sent
 from app.features import wifi_switch  # noqa: E402
+from app.utils.user_profiles import active_user_profile_context  # noqa: E402
 
 
 # These tests are about the checks before anything is sent; what is sent is
@@ -135,7 +136,8 @@ def test_the_service_channels_are_named_one_by_one():
     links._command = lambda address, value: sent.append(address) or Sent(True)
     for ok in ("8421/wifi", "8421/screen_img",
                "8421/factory_reset", "8421/pair_code"):
-        assert links.send_service(ok, "x"), ok
+        with active_user_profile_context({"chat_id": "u1"}):
+            assert links.send_service(ok, "x"), ok
     for bad in ("8421/cam/wifi", "8421/cam/command",
                 "8421/room/light_arm", "8421/wifi/extra",
                 "/wifi", "evil/8421/wifi", "84 21/wifi"):

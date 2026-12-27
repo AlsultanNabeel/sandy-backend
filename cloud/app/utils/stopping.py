@@ -36,7 +36,11 @@ def in_a_turn(fn: Callable[..., Any], *args: Any) -> None:
             _turns.discard(thread)
     thread = threading.Thread(target=run, daemon=True, name="SandyTurn")
     _turns.add(thread)
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError:         # the machine has no thread left: never one the end waits for
+        _turns.discard(thread)
+        raise
 
 
 def when_ending(stop: Callable[[], None]) -> None:

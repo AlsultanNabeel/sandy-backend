@@ -77,9 +77,12 @@ class _Line:
         self.held_until = 0.0     # a call keeps its socket open between her turns
         self.busy_until = 0.0     # when the robot should be done saying what it was given
         self.coming_until = 0.0   # her speech is being made (`coming`): its socket waits for it
+        self.whose = ""           # the account whose replies it says (`robot`)
 
 
 _lines: Dict[str, _Line] = {}
+# How many replies each robot was given: the newest is the one it says (`reply`).
+_reply_no: Dict[str, int] = {}
 _lock = threading.Lock()
 _wanted: Dict[str, Tuple[bool, float]] = {}
 
@@ -138,6 +141,8 @@ def robot(user_id: str) -> Tuple[Optional[str], str]:
     node_id = str(node.get("node_id") or "")
     if calls.device_on_call(user_id) == node_id:
         return None, ON_CALL
+    with _lock:
+        _line(node_id).whose = user_id
     return node_id, ""
 
 
@@ -189,13 +194,18 @@ def coming(node_id: str, seconds: float) -> None:
 
 def _ask_to_open(node_id: str) -> None:
     """In the background: the ask waits for the robot's answer, and a call's loop never does."""
-    from app.utils.thread_pool import submit_background
-    submit_background(_open, node_id, _label="robot_voice_open")
+    from app.utils.thread_pool import submit_soon
+    submit_soon(_open, node_id, _label="robot_voice_open")
 
 
 def _open(node_id: str) -> None:
     from app.features import radio_store as R
-    if not R.open_on_robot(node_id):
+    with _lock:
+        whose = _line(node_id).whose
+    # Asked in his name: a robot that is another's by now is not his to open.
+    with active_user_profile_context(as_user(whose) if whose else None):
+        asked = R.open_on_robot(node_id)
+    if not asked:
         logger.warning("[robot_voice] %s was not asked to open its socket", node_id)
 
 
@@ -208,6 +218,17 @@ def cut(node_id: str) -> None:
         line.q.clear()
         line.cut = True
         line.busy_until = 0.0
+
+
+def forget(node_id: str) -> None:
+    """The robot changed hands: words waiting for it, or still being made, are not said on it."""
+    with _lock:
+        _reply_no[node_id] = _reply_no.get(node_id, 0) + 1
+        line = _lines.get(node_id)
+        if line is not None:
+            line.q.clear()
+            line.whose = ""
+            line.busy_until = line.held_until = line.coming_until = 0.0
 
 
 def hold(node_id: str, seconds: float) -> None:
@@ -310,6 +331,7 @@ def held(node_id: str) -> bool:
 
 # ── The chat's reply ─────────────────────────────────────────────────────────
 
+_CODE = re.compile(r"```.*?(?:```|\Z)", re.S)
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _URL = re.compile(r"https?://\S+")
 _MARKS = re.compile(r"[*_#`>|~]+")
@@ -317,8 +339,8 @@ _SPACE = re.compile(r"[ \t]+")
 
 
 def speakable(text: str) -> str:
-    """What of a chat reply is read aloud: no markdown, no links."""
-    text = _LINK.sub(r"\1", text or "")
+    """What of a chat reply is read aloud: no markdown, no links, no block of code."""
+    text = _LINK.sub(r"\1", _CODE.sub("", text or ""))
     text = _URL.sub("", text)
     text = _MARKS.sub("", text)
     text = "\n".join(_SPACE.sub(" ", ln).strip() for ln in text.splitlines())
@@ -374,19 +396,19 @@ def _speech(words: str) -> Optional[bytes]:
         return None
 
 
-def say(user_id: str, node_id: str, text: str) -> bool:
+def say(user_id: str, node_id: str, text: str, number: int = 0) -> bool:
     """``text`` in her voice on the robot, piece by piece (`pieces`): each goes to the robot as
     soon as it and those before it are made. A piece that cannot be made ends her words there,
-    so she never skips a part. It spends voice minutes as `/api/voice/tts` does."""
+    so she never skips a part, and so does a newer reply (``number``, `_reply_no`). It spends voice minutes as `/api/voice/tts` does."""
     from app.features import trace_store
     parts = pieces(speakable(text))
     if not parts:
         return False
     with active_user_profile_context(as_user(user_id)), trace_store.background(user_id, "robot_voice"):
-        return _say(user_id, node_id, parts)
+        return _say(user_id, node_id, parts, number)
 
 
-def _say(user_id: str, node_id: str, parts: List[str]) -> bool:
+def _say(user_id: str, node_id: str, parts: List[str], number: int = 0) -> bool:
     from app.features.usage_store import add_voice_seconds
     t0 = time.monotonic()
     coming(node_id, OPEN_WAIT_S)
@@ -400,6 +422,8 @@ def _say(user_id: str, node_id: str, parts: List[str]) -> bool:
                 logger.warning("[robot_voice] no speech made for piece %d of %d", said + 1,  # gate: not private, a count
                                len(parts))
                 break
+            if number and _reply_no.get(node_id) != number:
+                break
             push(node_id, pcm)
             coming(node_id, OPEN_WAIT_S)   # the next piece is on its way
             add_voice_seconds(user_id, len(pcm) / radio_stream.BYTES_PER_S)
@@ -409,7 +433,8 @@ def _say(user_id: str, node_id: str, parts: List[str]) -> bool:
     finally:
         for job in made:
             job.cancel()
-        coming(node_id, 0)
+        if not number or _reply_no.get(node_id) == number:
+            coming(node_id, 0)
     logger.info("[robot_voice] %s: %d of %d pieces, %d chars, first speech after %.0f ms, "
                 "all after %.0f ms", node_id, said, len(parts), sum(map(len, parts)), first_ms,  # gate: not private, a count
                 (time.monotonic() - t0) * 1000)
@@ -421,7 +446,7 @@ def reply(user_id: str, text: str) -> Optional[Dict[str, Any]]:
     ``{"spoken": True}`` (the speech is made in the background, so the reply is not held up)
     or ``{"spoken": False, "why": …}`` and the reply stays in the chat alone."""
     from app.api.metering import voice_seconds_left
-    from app.utils.thread_pool import submit_background
+    from app.utils.thread_pool import submit_soon
     if not text or not wanted(user_id):
         return None
     node_id, why = robot(user_id)
@@ -431,11 +456,15 @@ def reply(user_id: str, text: str) -> Optional[Dict[str, Any]]:
         return {"spoken": False, "why": MINUTES}
     if allowance.over(user_id):
         return {"spoken": False, "why": allowance.CODE}
-    submit_background(say, user_id, node_id, text, _label="robot_voice")
+    with _lock:
+        _reply_no[node_id] = number = _reply_no.get(node_id, 0) + 1
+    cut(node_id)        # what is left of the reply before it gives way to this one
+    submit_soon(say, user_id, node_id, text, number, _label="robot_voice")
     return {"spoken": True}
 
 
 def _reset_for_tests() -> None:
     with _lock:
         _lines.clear()
+        _reply_no.clear()
     _wanted.clear()

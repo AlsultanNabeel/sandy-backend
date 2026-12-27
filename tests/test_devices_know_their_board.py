@@ -140,7 +140,7 @@ def test_a_command_the_board_did_not_take_is_never_said_done(robot, robots, why,
     assert device_store.get_device("sandy_buzzer")["state"] == "happy"
 
 
-def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, robots, monkeypatch):
+def test_a_scene_goes_on_without_the_retired_room_light_and_says_so(robot, robots, monkeypatch):
     """A scene saved with the room board's «light» still runs the rest and says what it
     did not reach, instead of failing whole."""
     # Scenes are behind their switch since 14 Dec 2026 (`scene_store.offered`).
@@ -153,7 +153,7 @@ def test_a_scene_goes_on_without_the_retired_room_light_and_names_it(robot, robo
                                               {"device": "light", "value": "on"}])
     out = tools.execute("scene_apply", {"name": "evening"}, TurnCtx(user_id="userA"))
     assert robots.sent == [(f"{NODE}/volume", "30")]
-    assert "light" in out["reply"] and "ما وصل" in out["reply"]
+    assert "ما عاد عندك" in out["reply"] and "light" not in out["reply"] and "ما وصل" in out["reply"]
 
 
 def test_the_app_is_told_not_connected_apart_from_not_reached(robot, robots, monkeypatch):

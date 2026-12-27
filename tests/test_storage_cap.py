@@ -56,7 +56,7 @@ def _h(uid):
 
 
 def _photo(size=100):
-    return {"image": base64.b64encode(b"\xff\xd8" + b"p" * (size - 2)).decode()}
+    return {"image": base64.b64encode(b"P6 1 1 255\n".ljust(size, b"p")).decode()}
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])

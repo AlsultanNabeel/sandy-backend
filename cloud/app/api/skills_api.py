@@ -58,9 +58,8 @@ def _row(r: Dict[str, Any], allowed) -> Dict[str, Any]:
 
 
 def _failed(exc: S.SkillError):
-    slots = {k: lang.number(v) for k, v in exc.slots.items() if k != "field"}
-    key = f"skill_{exc.code}" if exc.code in ("version_gone", "no_older", "is_current") else "skill_not_saved"
-    return jsonify({"error": exc.code, "message": lang.say(key, **slots)}), 400
+    slots = {k: lang.number(v) if isinstance(v, int) else v for k, v in exc.slots.items() if k != "field"}
+    return jsonify({"error": exc.code, "message": lang.say(exc.phrase(), **slots)}), 400
 
 
 def register_skills_api(app):

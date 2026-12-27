@@ -189,6 +189,7 @@ class Desk:
         self.repeats = Repeats()
         self.reason: Dict[str, str] = {}
         self.steps = 0
+        self.may = MAX_STEPS - int(row.get("steps_used") or 0)     # what earlier runs of this fill left
         self.began = time.monotonic()
         self._asking = asyncio.Lock()
 
@@ -308,7 +309,7 @@ class Desk:
         self.began = time.monotonic()
         if self.asked or self.gate.breach is not None:
             return True
-        if self.steps > MAX_STEPS:
+        if self.steps > self.may:
             self.reason.update(status=FAILED, reason="steps")
             return True
         if self.over_cost():
@@ -388,7 +389,9 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
     if machine is not None:
         await machine.ready()          # its start is no step's time
     desk = Desk(row, gate, client, tab, user_id, asked)
-    job = job_of(row)
+    if desk.may <= 0:
+        return {"status": FAILED, "reason": "steps"}
+    job = {**job_of(row), "max_steps": desk.may}
     if machine is not None:
         run = asyncio.ensure_future(machine.run(job, desk))
     else:
@@ -414,15 +417,19 @@ async def _agent(row: Dict[str, Any], gate, client, tab: str, user_id: str, aske
     finally:
         watch.cancel()
         run.cancel()
+        row["steps_used"] = MAX_STEPS - desk.may + desk.steps
     if reason:
         return {"status": reason.pop("status"), **reason}
     if desk.browsing:
         found = _found(said)
-        return {"status": DONE, "result": found} if found else {"status": FAILED, "reason": "unfinished"}
+        short = "steps" if desk.steps >= desk.may else "unfinished"
+        return {"status": DONE, "result": found} if found else {"status": FAILED, "reason": short}
     if gate.refused and not asked:
         # It stopped short of sending for what he never gave: he is asked for it, nothing sent.
         from app.brain import fill_values
         return {"status": FAILED, "reason": "needs", "asked": fill_values.asked(gate.refused)}
+    if desk.steps >= desk.may and not asked:
+        return {"status": FAILED, "reason": "steps"}       # cut at its last step, not done
     return {"status": DONE}
 
 

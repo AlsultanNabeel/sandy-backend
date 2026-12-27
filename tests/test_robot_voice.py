@@ -34,7 +34,7 @@ def home(monkeypatch, brain_db):  # noqa: F811
     monkeypatch.setattr(R, "open_on_robot", lambda node_id: opened.append(node_id) or True)
     brain_db.opened = opened
     # Asked in the background (`_ask_to_open`): here, at once.
-    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+    monkeypatch.setattr("app.utils.thread_pool.submit_soon",
                         lambda fn, *a, _label=None, **k: fn(*a, **k))
     yield brain_db
     V._reset_for_tests()
@@ -82,9 +82,9 @@ def client(monkeypatch, home):
     monkeypatch.setattr("app.brain.loop.run_turn", lambda message, **kw: {"final_response": "**هلا** فيك"})
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
     said = []
-    monkeypatch.setattr(V, "say", lambda uid, node, text: said.append((uid, node, text)) or True)
+    monkeypatch.setattr(V, "say", lambda uid, node, text, number=0: said.append((uid, node, text)) or True)
     # The speech is made in the background; here at once, or a busy pool races the assert.
-    monkeypatch.setattr("app.utils.thread_pool.submit_background",
+    monkeypatch.setattr("app.utils.thread_pool.submit_soon",
                         lambda fn, *a, _label=None, **k: fn(*a, **k))
     monkeypatch.setattr("app.api.metering.voice_seconds_left", lambda uid: 60.0)
     home.said = said
@@ -133,6 +133,7 @@ def test_a_robot_on_its_own_call_is_busy(client, home, monkeypatch):
 
 def test_what_is_read_aloud_has_no_markdown_or_links():
     assert V.speakable("**هلا** [هون](https://x.y/z) شوف `كود` https://a.b") == "هلا هون شوف كود"
+    assert V.speakable("هاي الطريقة:\n```python\nx = 1\n```\nوخلص") == "هاي الطريقة:\n\nوخلص"
 
 
 # ── a long reply, a few sentences at a time ──
@@ -407,3 +408,17 @@ def test_while_the_robot_speaks_the_phones_microphone_is_silence(home, monkeypat
     assert turn_detector._without_her_echo({"robot_node": "n1"}, voice) == voice   # nothing given to it
     V.push("n1", WORDS)
     assert turn_detector._without_her_echo({"robot_node": "n1"}, voice) == bytes(len(voice))
+
+
+def test_a_new_reply_takes_the_place_of_the_one_playing(home, monkeypatch):
+    pushed = []
+    _fake_speech(monkeypatch, [])
+    monkeypatch.setattr(V, "_reply_no", {"n1": 1})
+
+    def push(node, pcm):
+        pushed.append(pcm)
+        V._reply_no["n1"] = 2           # his next message is answered while this one plays
+    monkeypatch.setattr(V, "push", push)
+    V.say("userA", "n1", _story(), 1)
+    assert len(pushed) == 1
+    assert V.say("userA", "n1", "هلا. كيفك؟", 2)

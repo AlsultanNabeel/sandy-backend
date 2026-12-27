@@ -13,7 +13,7 @@ from board_fixtures import FLAGS, build, load, set_up, specs
 from brain_fakes import A, B, brain_db  # noqa: F401
 
 from app import config
-from app.blocks import board_spec, board_view, boards, tables, tasks
+from app.blocks import board_spec, board_view, boards, tables, table_fields, tasks
 from app.blocks.boards import BoardError
 from app.brain import lang
 from app.utils.user_profiles import active_user_profile_context
@@ -258,7 +258,7 @@ def test_five_hundred_mutated_specs_are_refused_and_none_saved(on):
                 assert exc.code and exc.message()
                 broken += 1
                 continue
-            except tables.TableError as exc:  # pragma: no cover - only a BoardError may come back
+            except table_fields.TableError as exc:  # pragma: no cover - only a BoardError may come back
                 pytest.fail(f"a table's error came back: {exc.code}")
             pytest.fail(f"saved: {json.dumps(bad, ensure_ascii=False)[:300]}")
         assert boards.all_boards() == []

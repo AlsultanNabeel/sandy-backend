@@ -31,7 +31,9 @@ def _short_url(u: str) -> str:
 
 def _with_sources(body: str, sources: List[str]) -> str:
     body = str(body or "").strip() or lang.say("research_no_summary")
-    lines = [f"{i}. {_short_url(url)}" for i, url in enumerate(sources[:5], 1)]
+    # The whole address behind the site's name: the source cards, and «وين المصدر؟», come from it.
+    lines = [f"{i}. [{_short_url(url)}]({url.replace('(', '%28').replace(')', '%29')})"
+             for i, url in enumerate(sources[:5], 1)]
     if lines:
         return "\n\n".join((lang.say("research_summary", body=body),
                              lang.say("research_sources") + "\n" + "\n".join(lines)))

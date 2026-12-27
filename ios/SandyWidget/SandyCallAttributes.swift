@@ -17,6 +17,7 @@ enum SandyLinks {
     static let endCall = URL(string: "sandy://call/end")!
     static let chat = URL(string: "sandy://chat")!
     static let quickAdd = URL(string: "sandy://quickadd")!
+    static let reminders = URL(string: "sandy://reminders")!
 }
 
 // MARK: - Live voice call

@@ -99,80 +99,41 @@ def make_token(role: str, user_id: Optional[str] = None, gen: int = 0) -> str:
     return jwt.encode(payload, server_secret(), algorithm=_JWT_ALGO)
 
 
-# A signed-in token is honoured only while its account exists on the same generation.
-# The answer is kept a minute at most per account and forgotten at once when the account
-# is deleted (`forget_generation`); a read that fails serves the last answer kept, and with
-# none the request goes through, so a database hiccup does not sign everyone out.
-GENERATION_TTL_S = 60
-_generations: dict[str, Tuple[float, Optional[int]]] = {}
-_generations_lock = threading.Lock()
-_clock = time.monotonic
-
-
-def account_generation(user_id: str) -> Optional[int]:
-    """The account's generation, None when there is no account; raises
-    `GenerationUnreadable` when it cannot be read and no answer is kept."""
-    from app.features import users_store
-    with _generations_lock:
-        kept = _generations.get(user_id)
-    if kept and _clock() - kept[0] < GENERATION_TTL_S:
-        return kept[1]
-    try:
-        gen = users_store.token_generation(user_id)
-    except users_store.GenerationUnreadable:
-        if kept:
-            return kept[1]
-        raise
-    with _generations_lock:
-        _generations[user_id] = (_clock(), gen)
-    return gen
-
-
-def forget_generation(user_id: str) -> None:
-    """The account changed (deleted): its next token is checked against the database."""
-    with _generations_lock:
-        _generations.pop(user_id, None)
-
-
+# A signed-in token is honoured only while its account exists on the same generation, read with
+# the account's own row, which every request reads once anyway. An account that cannot be read is
+# asked again later (503), never let in on trust and never signed out.
 def account_allows(claims: dict) -> bool:
     """False when a token is not a signed-in account's, or the account is gone or moved to
-    another generation."""
+    another generation. Raises `AccountUnreadable` when that cannot be known."""
     user_id = claims.get("user_id")
     if claims.get("role") not in ROLES or not user_id:
         return False
-    from app.features.users_store import GenerationUnreadable
-    try:
-        gen = account_generation(str(user_id))
-    except GenerationUnreadable:
-        logger.warning("[auth] generation unreadable for %s; letting the request through", user_id)
-        return True
-    return gen is not None and gen == int(claims.get("gen") or 0)
+    from app.features import users_store
+    user = users_store.account_row(str(user_id))
+    return bool(user) and int(user.get(users_store.TOKEN_GEN_FIELD) or 0) == int(claims.get("gen") or 0)
 
 
 def _role_now(claims: dict) -> str:
-    """The token's role as it stands today: an owner whose address left the list is a user. An
-    account that cannot be read keeps what it had."""
+    """The token's role as it stands today: an owner whose address left the list is a user."""
     role = str(claims.get("role"))
     if role != "owner":
         return role
     from app.features import users_store
-    try:
-        email = (users_store.get_user(str(claims.get("user_id"))) or {}).get("email")
-    except PyMongoError:
-        return role
+    email = (users_store.get_user(str(claims.get("user_id"))) or {}).get("email")
     return role_for_email(email) if email else role
 
 
 def renewed_token(claims: dict) -> Optional[str]:
     """A new token for a signed-in account whose token is RENEW_AFTER_HOURS old, on the
-    same generation. None for a fresh token; a revoked, orphaned or expired one
+    same generation. None for a fresh token, or an account that cannot be read now (the next
+    request renews it); a revoked, orphaned or expired one
     never gets here (`require_auth` refused it)."""
     if time.time() - float(claims.get("iat") or 0) < RENEW_AFTER_HOURS * 3600:
         return None
     try:
         return make_token(_role_now(claims), user_id=str(claims["user_id"]),
                           gen=int(claims.get("gen") or 0))
-    except RuntimeError:
+    except (RuntimeError, PyMongoError):
         return None
 
 
@@ -229,14 +190,10 @@ CONSENT_FREE = frozenset({
 
 def consent_missing(uid: str) -> bool:
     """True for an account whose row says it has not agreed; every request and the app's call
-    ask here. A row that cannot be read lets it through, as the generation check does: a
-    database hiccup must not send everyone back to the consent screen."""
+    ask here. A row that cannot be read raises `AccountUnreadable`, as the generation check does:
+    asked again later, neither sent on without his yes nor back to the consent screen."""
     from app.features import users_store
-    try:
-        user = users_store.get_user(uid)
-    except PyMongoError as exc:
-        logger.warning("[auth] consent not read, the request goes on: %s", exc)
-        return False
+    user = users_store.account_row(uid)
     return user is not None and users_store.needs_ai_consent(user)
 
 

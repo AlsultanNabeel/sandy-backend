@@ -27,68 +27,36 @@ from __future__ import annotations
 import csv
 import io
 import logging
-import math
 import re
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Mapping, Optional
 
 from pymongo.errors import PyMongoError
 
 from app import config
 from app.blocks import _base
 from app.brain.matching import match_key, match_rows
-from app.utils.nlp_normalizer import LATIN_DIGITS
+from app.blocks.table_fields import (NAMING, TableError, clean_value, field_of, new_field, own_field,
+                                     read_name, whole)
 
 logger = logging.getLogger(__name__)
 
 TABLES, ROWS = _base.TABLES, _base.TABLE_ROWS
 SWITCH = "tables"
-TYPES = ("text", "number", "date", "choice", "rating")
 OPS = ("eq", "ne", "lt", "lte", "gt", "gte", "contains", "in", "between", "empty", "not_empty")
 AGGREGATES = ("count", "sum", "avg", "min", "max")
 SCHEMA_HISTORY = 20
 # A deleted table and its rows wait this long for an undo, then the TTL takes them.
 KEEP_DAYS = 7
-RATING_MAX = 5
 # His word for the grid's fixed column going back to the row's number (`pinned`).
 ROW_NUMBER = "#"
-# A key field named so is the row's name or title, and is pinned with no word of his (`_pinned`).
-_NAMING = {"اسم", "عنوان", "name", "title"}
 # Two amounts this close (a share of the larger) are «about the same» (`same_one`).
 SAME_AMOUNT = 0.1
-YEARS = 10
 READ_MS = 3000
 # A date compared with a period's name is compared with the whole period.
 PERIOD_WORDS = ("today", "yesterday", "tomorrow", "week", "last_week", "next_week", "month",
                 "last_month", "next_month", "year")
-
-
-class TableError(ValueError):
-    """Refused, with its phrase (`table_<code>`, in both languages) and its slots; `kind` is what
-    the trace and the routes read (bad_type, limit, not_found, exists, guess)."""
-
-    KINDS = {"bad_number": "bad_type", "bad_date": "bad_type", "bad_choice": "guess",
-             "bad_choice_none": "bad_type", "bad_rating": "bad_type", "bad_text": "bad_type",
-             "required": "bad_type", "bad_field_type": "bad_type", "bad_name": "bad_type",
-             "bad_query": "bad_type", "bad_request": "bad_type", "not_a_number_field": "bad_type",
-             "limit_tables": "limit", "limit_fields": "limit", "limit_rows": "limit",
-             "limit_total": "limit", "limit_call": "limit", "limit_options": "limit",
-             "exists": "exists", "field_exists": "exists", "missing": "not_found",
-             "no_field": "not_found", "no_row": "not_found", "busy": "busy",
-             "no_old_version": "not_found", "key_field": "bad_type"}
-
-    def __init__(self, code: str, **slots: Any):
-        super().__init__(code)
-        self.code, self.slots = code, slots
-
-    @property
-    def kind(self) -> str:
-        return self.KINDS.get(self.code, "bad_type")
-
-    def message(self) -> str:
-        from app.brain import lang
-        return lang.say(f"table_{self.code}", **self.slots)
 
 
 def init_tables(mongo_db) -> None:
@@ -118,187 +86,8 @@ def _now() -> datetime:
 
 # ── values ───────────────────────────────────────────────────────────────────
 
-_NUMBER = re.compile(r"^([+-]?\d+(?:\.\d+)?)\s*(.*)$")
-_STARS = re.compile(r"^[⭐★✩☆✭\s️]+$")
-
-
-def _number(raw: Any, field: Mapping[str, Any]) -> float:
-    if isinstance(raw, bool):
-        raise TableError("bad_number", field=field["name"], got=str(raw).lower())
-    if isinstance(raw, (int, float)):
-        if not math.isfinite(raw):
-            raise TableError("bad_number", field=field["name"], got=str(raw))
-        return float(raw)
-    text = str(raw or "").strip().translate(LATIN_DIGITS).replace("٫", ".")
-    # «١٢٬٠٠٠», «12,000»: a thousands' mark, not a decimal one.
-    text = re.sub(r"(?<=\d)[٬,](?=\d{3}\b)", "", text)
-    found = _NUMBER.match(text)
-    unit = str(field.get("unit") or "").strip()
-    if found:
-        rest = match_key(found[2])
-        # His field's unit, or, with none set, one short word for a unit («10 كيلو», "3 bags").
-        if not rest or (rest == match_key(unit) if unit else (
-                len(rest) <= 12 and " " not in rest and not re.search(r"\d", rest))):
-            return float(found[1])
-    raise TableError("bad_number", field=field["name"], got=str(raw).strip())
-
-
-def _whole(value: float) -> Any:
-    return int(value) if float(value).is_integer() else round(value, 6)
-
-
-def parse_day(raw: Any) -> Optional[date]:
-    """A day from ISO or his words, by the code (`when.parse_day`), within ten years of today."""
-    from app.brain import when as W
-
-    if isinstance(raw, datetime):
-        day: Optional[date] = raw.date()
-    elif isinstance(raw, date):
-        day = raw
-    else:
-        day = W.parse_day(str(raw or ""))
-    if day is None:
-        return None
-    today = datetime.now(timezone.utc).date()
-    return day if abs((day - today).days) <= YEARS * 366 else None
-
-
-def _choice(raw: Any, field: Mapping[str, Any]) -> str:
-    said = str(raw or "").strip()
-    options = [str(o) for o in field.get("options") or []]
-    found = match_rows(said, [{"id": o, "text": o} for o in options])
-    if found["status"] == "matched" and found.get("tier") != "fuzzy":
-        return found["row"]["id"]
-    near = found.get("row") or (found.get("matches") or [None])[0]
-    if near is not None:
-        raise TableError("bad_choice", field=field["name"], got=said, closest=near["id"])
-    from app.brain import lang
-    raise TableError("bad_choice_none", field=field["name"], got=said,
-                     options=lang.say("sep").join(f"«{o}»" for o in options))
-
-
-def _rating(raw: Any, field: Mapping[str, Any]) -> int:
-    top = int(field.get("max") or RATING_MAX)
-    text = str(raw if not isinstance(raw, bool) else "").strip()
-    if not isinstance(raw, bool) and isinstance(raw, (int, float)):
-        value: Optional[float] = float(raw)
-    elif text and _STARS.match(text):
-        value = float(len(re.findall(r"[⭐★✭]", text)))
-    else:
-        try:
-            value = _number(text, {"name": field["name"]})
-        except TableError:
-            value = None
-    if value is None or not value.is_integer() or not 1 <= value <= top:
-        raise TableError("bad_rating", top=top, got=str(raw).strip())
-    return int(value)
-
-
-def clean_value(field: Mapping[str, Any], raw: Any) -> Any:
-    """The value as its field keeps it, or TableError with a sentence for him. An empty value
-    is None (the field left blank), refused when the field is required."""
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
-        if field.get("required"):
-            raise TableError("required", field=field["name"])
-        return None
-    kind = field.get("type")
-    if kind == "number":
-        return _whole(_number(raw, field))
-    if kind == "date":
-        day = parse_day(raw)
-        if day is None:
-            raise TableError("bad_date", field=field["name"], got=str(raw).strip())
-        return day.isoformat()
-    if kind == "choice":
-        return _choice(raw, field)
-    if kind == "rating":
-        return _rating(raw, field)
-    text = str(raw).strip()
-    if len(text) > config.TABLE_VALUE_CHARS:
-        raise TableError("bad_text", field=field["name"], n=config.TABLE_VALUE_CHARS)
-    return text
-
 
 # ── fields ───────────────────────────────────────────────────────────────────
-
-def _name(raw: Any) -> str:
-    name = " ".join(str(raw or "").split())
-    if not name or len(name) > config.TABLE_NAME_CHARS or not match_key(name):
-        raise TableError("bad_name", got=name[:80], n=config.TABLE_NAME_CHARS)
-    return name
-
-
-def _field(spec: Mapping[str, Any], field_id: str) -> Dict[str, Any]:
-    name = _name(spec.get("name"))
-    kind = str(spec.get("type") or "text").strip().lower()
-    if kind not in TYPES:
-        raise TableError("bad_field_type", field=name, got=kind)
-    out: Dict[str, Any] = {"id": field_id, "name": name, "type": kind}
-    if kind == "choice":
-        options = list(dict.fromkeys(_name(o) for o in _options(spec.get("options"))))
-        if not options:
-            raise TableError("bad_choice_none", field=name, got="", options="")
-        if len(options) > config.TABLE_OPTIONS_MAX:
-            raise TableError("limit_options", field=name, n=config.TABLE_OPTIONS_MAX)
-        out["options"] = options
-    if kind == "number" and str(spec.get("unit") or "").strip():
-        out["unit"] = str(spec["unit"]).strip()[:20]
-    if kind == "rating":
-        top = spec.get("max") or RATING_MAX
-        out["max"] = int(top) if str(top).isdigit() and 2 <= int(top) <= 10 else RATING_MAX
-    if spec.get("required"):
-        out["required"] = True
-    return out
-
-
-def _options(raw: Any) -> List[str]:
-    if isinstance(raw, str):
-        return [o for o in re.split(r"[،,|\n]", raw) if o.strip()]
-    return [str(o) for o in raw or [] if str(o).strip()]
-
-
-def field_of(table: Mapping[str, Any], ref: Any, *, every: bool = False) -> Dict[str, Any]:
-    """A field by its id or his name for it (exact, then contained); ``every`` finds a dropped
-    one too, by its id. TableError no_field otherwise."""
-    said = str(ref or "").strip()
-    fields = list(table.get("fields") or [])
-    by_id = next((f for f in fields if f["id"] == said), None)
-    if by_id is None and every:
-        by_id = next((f for v in table.get("history") or [] for f in v.get("fields") or []
-                      if f["id"] == said), None)
-    if by_id is not None:
-        return by_id
-    found = match_rows(said, [{**f, "text": f["name"]} for f in fields])
-    if found["status"] == "matched" and found.get("tier") != "fuzzy":
-        return {k: v for k, v in found["row"].items() if k != "text"}
-    from app.brain import lang
-    raise TableError("no_field", table=table.get("name", ""), field=said,
-                     fields=lang.say("sep").join(f"«{f['name']}»" for f in fields))
-
-
-def _own(fields: List[Dict[str, Any]], table: Mapping[str, Any], ref: Any) -> Dict[str, Any]:
-    """The field itself in ``fields`` (not a copy), found as `field_of` finds it."""
-    found = field_of({"fields": fields, "name": table.get("name", "")}, ref)
-    return next(f for f in fields if f["id"] == found["id"])
-
-
-def type_name(kind: str) -> str:
-    from app.brain import lang
-    return lang.say(f"table_type_{kind}")
-
-
-def describe_fields(fields: Iterable[Mapping[str, Any]]) -> str:
-    """«الصنف (نص)، الكمية (رقم، كيلو)…», «Item (text), Quantity (number, kg)…»."""
-    from app.brain import lang
-    said = []
-    for f in fields:
-        extra = [type_name(f["type"])]
-        if f.get("unit"):
-            extra.append(f["unit"])
-        if f.get("options"):
-            extra.append(lang.say("sep").join(f["options"]))
-        said.append(lang.say("table_field_line", field=f["name"], what=lang.say("sep").join(extra)))
-    return lang.say("sep").join(said)
 
 
 # ── the table's own row ──────────────────────────────────────────────────────
@@ -393,7 +182,7 @@ def _pinned(fields: List[Dict[str, Any]], key_field: Any, said: Any = None) -> s
     if said:
         return field_of({"fields": fields}, said)["id"]
     key = next((f for f in fields if f["id"] == key_field), None)
-    if key and key["type"] == "text" and set(match_key(key["name"]).split()) & _NAMING:
+    if key and key["type"] == "text" and set(match_key(key["name"]).split()) & NAMING:
         return key["id"]
     return ""
 
@@ -416,13 +205,13 @@ def _live_name_taken(name: str, but: str = "") -> Optional[Dict[str, Any]]:
 
 def plan_create(name: Any, fields: Any, key_field: Any = None, pinned: Any = None) -> Dict[str, Any]:
     """The table a create would make, checked, without writing: what the question shows."""
-    clean_name = _name(name)
+    clean_name = read_name(name)
     specs = [f for f in fields or [] if isinstance(f, Mapping)]
     if not specs:
         raise TableError("bad_name", got="", n=config.TABLE_NAME_CHARS)
     if len(specs) > config.TABLE_FIELDS_MAX:
         raise TableError("limit_fields", n=config.TABLE_FIELDS_MAX)
-    built = [_field(s, f"f{n}") for n, s in enumerate(specs, start=1)]
+    built = [new_field(s, f"f{n}") for n, s in enumerate(specs, start=1)]
     _unique_names(built)
     if _live_name_taken(clean_name):
         raise TableError("exists", name=clean_name)
@@ -456,7 +245,7 @@ def create(name: Any, fields: Any, key_field: Any = None, *, rows: Any = None,
         _base.write("created", TABLES, doc["_id"], coll, created=doc, text=doc["name"],
                     apply=lambda s: coll.insert_one(doc, session=s))
         if first:
-            add_rows(_public(doc), first)
+            add_rows(_public(doc), first, anyway=True)
 
     try:
         _base.together(coll, both)
@@ -481,19 +270,19 @@ def plan_change(table: Mapping[str, Any], *, rename: Any = None, add_fields: Any
     fields = [dict(f) for f in table.get("fields") or []]
     out: Dict[str, Any] = {"name": table["name"], "dropped": [], "added": [], "renamed": []}
     if rename:
-        out["name"] = _name(rename)
+        out["name"] = read_name(rename)
         if match_key(out["name"]) != match_key(table["name"]) and _live_name_taken(out["name"], table["id"]):
             raise TableError("exists", name=out["name"])
     for pair in rename_fields or []:
-        f = _own(fields, table, (pair or {}).get("field"))
-        new = _name((pair or {}).get("name"))
+        f = own_field(fields, table, (pair or {}).get("field"))
+        new = read_name((pair or {}).get("name"))
         out["renamed"].append((f["name"], new))
         f["name"] = new
     for pair in options or []:
-        f = _own(fields, table, (pair or {}).get("field"))
+        f = own_field(fields, table, (pair or {}).get("field"))
         if f["type"] != "choice":
             raise TableError("bad_field_type", field=f["name"], got=f["type"])
-        f["options"] = _field({"name": f["name"], "type": "choice",
+        f["options"] = new_field({"name": f["name"], "type": "choice",
                                "options": (pair or {}).get("options")}, f["id"])["options"]
     for ref in drop_fields or []:
         f = field_of({"fields": fields, "name": table["name"]}, ref)
@@ -503,7 +292,7 @@ def plan_change(table: Mapping[str, Any], *, rename: Any = None, add_fields: Any
         out["dropped"].append(f)
     n = int(table.get("next_field") or len(fields) + 1)
     for spec in add_fields or []:
-        made = _field(spec or {}, f"f{n}")
+        made = new_field(spec or {}, f"f{n}")
         n += 1
         fields.append(made)
         out["added"].append(made)
@@ -593,12 +382,14 @@ def drop(table_id: str) -> Dict[str, Any]:
 
 def _text_of(values: Mapping[str, Any], key_field: str) -> str:
     value = values.get(key_field)
-    return "" if value is None else str(_whole(value) if isinstance(value, float) else value)
+    return "" if value is None else str(whole(value) if isinstance(value, float) else value)
 
 
 def clean_values(table: Mapping[str, Any], pairs: Any, *, partial: bool = False) -> Dict[str, Any]:
     """[{field, value}] (or {field: value}) as {field id: clean value}. A required field left
     out of a whole row is refused."""
+    if not isinstance(pairs, Mapping) and (bare := [p for p in pairs or [] if isinstance(p, Mapping) and "value" not in p]):
+        raise TableError("no_value", field=str(bare[0].get("field") or "")[:40])
     items = pairs.items() if isinstance(pairs, Mapping) else [
         ((p or {}).get("field"), (p or {}).get("value")) for p in pairs or [] if isinstance(p, Mapping)]
     out: Dict[str, Any] = {}
@@ -695,8 +486,8 @@ def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = 
              anyway: bool = False) -> Dict[str, Any]:
     """Add rows ([{field, value}] each), all or none: {added: [row], existing: [row]}. A row
     named as one already there (its key field), and the same one by `same_one`, is not added
-    twice unless ``anyway`` (he said it is another); an id the app sent again gives back the
-    row it made."""
+    twice unless ``anyway`` (he said it is another), nor is a row equal in everything to one of
+    the same call: both are told in `existing`. An id sent again gives back the row it made."""
     rows = _coll(ROWS)
     if rows is None:
         raise TableError("busy")
@@ -706,19 +497,15 @@ def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = 
     new: List[Dict[str, Any]] = []
     for n, values in enumerate(cleaned):
         given = str(ids[n]) if n < len(ids) and ids[n] else ""
-        again = row(table, given) if given else None
         text = _text_of(values, table["key_field"])
         key = match_key(text)
-        if again is not None:
-            out["existing"].append(again)
+        there = row(table, given) if given else None
+        if there is None and key and not anyway:
+            there = (next((r for r in by_text(table, text) if same_one(table, values, r)), None)
+                     or next((_row_out(d) for d in new if d["values"] == values), None))
+        if there is not None:
+            out["existing"].append(there)
             continue
-        if key and not anyway:
-            there = next((r for r in by_text(table, text) if same_one(table, values, r)), None)
-            if there is not None:
-                out["existing"].append(there)
-                continue
-            if any(d["text_key"] == key and same_one(table, values, d) for d in new):
-                continue
         now = _now()
         new.append({"_id": given or _base.new_id(), "table": table["id"], "values": values,
                     "text": text, "text_key": key, "created_at": now, "updated_at": now})

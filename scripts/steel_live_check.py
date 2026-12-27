@@ -90,10 +90,10 @@ async def gate_checks(session_id: str) -> list:
     try:
         results.append(report("the form page opens behind the gate",
                               "forms/post" in await browser_cdp.where(client, tab)))
-        from app.features import web_page
+        from app.features import web_page, page_hidden
         await browser_cdp.evaluate(client, tab, HIDE_JS)
         plain = web_page.extract(await browser_cdp.html(client, tab), FORM)
-        drawn = web_page.extract(await browser_cdp.evaluate(client, tab, web_page.MARK_HIDDEN_JS), FORM)
+        drawn = web_page.extract(await browser_cdp.evaluate(client, tab, page_hidden.MARK_HIDDEN_JS), FORM)
         results.append(report("what the browser draws hidden is never read", "SHOWN-E" in drawn["text"]
                               and "HIDDEN" not in drawn["text"],
                               f"hidden by its markup alone: {sorted(set(re.findall('HIDDEN-.', plain['hidden'])))}"))

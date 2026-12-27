@@ -14,6 +14,8 @@ final class LiveCallAudioTests: XCTestCase {
         var onLost: (() -> Void)?
         var fails = false
         var stops = 0
+        var mutes: [Bool] = []
+        func setMuted(_ on: Bool) { mutes.append(on) }
         func start(duplex: Bool) throws {
             if fails { throw NSError(domain: "audio", code: 1) }
         }
@@ -44,5 +46,20 @@ final class LiveCallAudioTests: XCTestCase {
         XCTAssertEqual(call.phase, .idle, "the call stayed «listening» with no sound")
         XCTAssertEqual(audio.stops, 1)
         XCTAssertFalse(call.errorText.isEmpty)
+    }
+
+    /// His mute button silences the mic only; the call goes on, and the next one starts open.
+    func testMutingSilencesTheMicUntilItIsOnAgainOrTheCallEnds() {
+        let audio = FakeAudio()
+        let call = GeminiLiveManager(audio: audio)
+        call.begin(baseURL: "https://example.test", token: "t")
+        call.handleText(#"{"type":"auth_ok"}"#)
+        call.muted = true
+        XCTAssertEqual(audio.mutes.last, true)
+        XCTAssertTrue(call.inCall)
+        XCTAssertEqual(call.phase, .listening)
+        call.stop()
+        XCTAssertFalse(call.muted)
+        XCTAssertEqual(audio.mutes.last, false)
     }
 }

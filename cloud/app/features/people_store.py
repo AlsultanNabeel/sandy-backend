@@ -22,6 +22,7 @@ from app.blocks._base import new_id, noted
 from app.brain.matching import match_key
 from app.db import get_db
 from app.utils import flags
+from app.utils.one_at_a_time import in_turn
 from app.utils.tenant_db import scoped
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,8 @@ FIELD_CHARS = 120
 NOTE_CHARS = 200
 # The names a call carries (the details are `person_recall`'s).
 CALL_NAMES = 50
+# In place of a person's id: someone new, by a name he already has.
+ANOTHER = "another"
 
 
 class Refused(ValueError):
@@ -135,11 +138,23 @@ def _raw(person_id: str) -> Optional[Dict[str, Any]]:
     return coll.find_one({"_id": str(person_id)}, {"user_id": 0}) if coll is not None else None
 
 
+def _another(found: List[Dict[str, Any]], relation: str) -> bool:
+    """Whether ``relation`` is of someone else than everyone ``found`` by this name («جاره» beside
+    «زميله»); the same one told another way («أخوي»، «أخوه») or with more is not."""
+    def bare(value: str) -> str:
+        return " ".join(re.sub(r"(?<=\w{2})(?:ها|ي|ه|ك)$", "", w) for w in match_key(value).split())
+
+    new = bare(relation)
+    return bool(new and found) and all(bare(p["relation"]) and new not in bare(p["relation"])
+                                       and bare(p["relation"]) not in new for p in found)
+
+
+@in_turn(COLLECTION)
 def note(name: str, *, relation: str = "", work: str = "", note_text: str = "", about: str = "",
          via: str = "chat", person_id: str = "") -> Dict[str, Any]:
     """Who ``name`` is, saved or brought up to date: the row, opened. ``person_id`` is the one
-    he chose of two with this name. Raises Refused: empty, too_long, full, ambiguous (with the
-    candidates)."""
+    he chose of two with this name, or ``ANOTHER`` for one more by it. Raises Refused: empty,
+    too_long, full, ambiguous and another (with the candidates)."""
     name = _clean(name, FIELD_CHARS, "name")
     if not match_key(name):
         raise Refused("empty")
@@ -148,10 +163,14 @@ def note(name: str, *, relation: str = "", work: str = "", note_text: str = "", 
     coll = _coll()
     if coll is None:
         raise Refused("busy")
-    if person_id:
+    if person_id == ANOTHER:
+        found = []
+    elif person_id:
         found = [p for p in [get(person_id)] if p]
     else:
         found = find(name)
+        if _another(found, relation):
+            raise Refused("another", candidates=found)
     if len(found) > 1:
         raise Refused("ambiguous", candidates=found)
     now = _now()
@@ -220,14 +239,17 @@ def forget(person_id: str) -> bool:
     return gone
 
 
-_WORD = re.compile(r"[\w؀-ۿ]+")
+_WORD = re.compile(r"[\wً-ْٰـ]+")
+# «لمحمود»، «وأحمد»: a letter written onto the name.
+_JOINED = re.compile(r"^[ولبفعك](?=\w{3})")
 
 
 def mentioned(message: str, limit: int = 3) -> List[Dict[str, Any]]:
-    """The people this message names (one word or two, by key), at most ``limit``; nothing is
+    """The people this message names (one to three words, by key), at most ``limit``; nothing is
     read when it names no one he knows."""
-    words = [match_key(w) for w in _WORD.findall(message or "")]
-    keys = {w for w in words if w} | {f"{a} {b}" for a, b in zip(words, words[1:]) if a and b}
+    words = [w for w in map(match_key, _WORD.findall(message or "")) if w]
+    said = {" ".join(words[i:i + n]) for n in (1, 2, 3) for i in range(len(words))}
+    keys = said | {match_key(_JOINED.sub("", w)) for w in said if _JOINED.match(w)} - {""}
     coll = _coll()
     if not keys or coll is None:
         return []

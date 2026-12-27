@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 LOG = "log"
 LIST = "list"
@@ -48,19 +48,22 @@ KINDS: Tuple[Kind, ...] = (
         "pages": _I, "paused_total_sec": _I, "state": _S, "ended_at": _T},
         ("قراءه", "قريت", "قرات")),
     # category: food | transport | shopping | bills | fun | health | other
+    # currency is the amount's, his own; paid, paid_currency and rate what he paid in another and its
+    # worth that day (`features/money`).
     # item_ids: the list items this purchase ticked (`tools_blocks._bought`), reopened with it.
-    # From a receipt (`brain/tools_receipts`): currency is the amount's; paid and paid_currency what
-    # was printed when he paid in another; lines [{name, qty, price}]; receipt the marks that tell it again.
+    # From a receipt (`brain/tools_receipts`): lines [{name, qty, unit, price}],
+    # a name that could not be read empty; lines_rest what of the total they do not show; receipt the
+    # marks that tell it again.
     Kind("expense", LOG, "مصروف", "Expense", "creditcard", {
         "amount": _F, "category": _S, "note": _S, "item_ids": _L,
-        "currency": _S, "paid": _F, "paid_currency": _S, "lines": _L, "tax": _F, "discount": _F,
+        "currency": _S, "paid": _F, "paid_currency": _S, "rate": _F, "lines": _L, "lines_rest": _F, "tax": _F, "discount": _F,
         "receipt": _L},
         ("مصروف", "مصاريف", "مصروفات", "صرفت", "صرفيات", "دفعت")),
     Kind("habit", LOG, "عادة", "Habit check-in", "checkmark.circle", {
         "habit_item_id": _S, "date": _S}),
     Kind("mood", LOG, "مزاج", "Mood", "face.smiling", {
         "mood": _S, "encrypted": _B}, ("مزاج", "مشاعر", "مزاجي")),
-    Kind("journal", LOG, "يوميات", "Journal", "book.closed", {"date": _S},
+    Kind("journal", LOG, "يوميات", "Journal", "book.closed", {"date": _S, "encrypted": _B},
          ("يوميات", "يومياتي")),
     Kind("health", LOG, "صحة", "Health", "heart", {
         "metric": _S, "value": _F, "unit": _S}, ("صحه", "صحتي")),
@@ -76,7 +79,7 @@ KINDS: Tuple[Kind, ...] = (
     Kind("tasks", LIST, "المهام", "Tasks", "checklist", {
         "notes": _S, "project": _S, "due_date": _S, "repeat": _S}, ("مهام", "مهامي", "شغلات")),
     Kind("shopping", LIST, "التسوق", "Shopping", "cart", {
-        "category": _S, "price": _F, "qty": _F, "unit": _S},
+        "category": _S, "price": _F, "qty": _F, "unit": _S, "notes": _S},
         ("تسوق", "مشتريات", "اغراض", "اغراضي")),
     Kind("goals", LIST, "الأهداف", "Goals", "target", {
         "status": _S, "deadline": _S}, ("اهداف", "هدف", "اهدافي")),
@@ -91,7 +94,7 @@ KINDS: Tuple[Kind, ...] = (
     Kind("plans", LIST, "الخطط", "Plans", "lightbulb", {
         "status": _S, "points": _L, "plan_text": _S, "summary": _S,
         "started_at": _T}, ("خطط", "خططي", "مشاريع")),
-    Kind("project:", LIST, "مشروع", "Project", "folder"),
+    Kind("project:", LIST, "مشروع", "Project", "folder", {"notes": _S, "qty": _F, "unit": _S}),
 
     # ── SCHEDULES (sandy_schedules) ──────────────────────────────────────────
     Kind("reminder", SCHEDULE, "تذكير", "Reminder", "bell", {
@@ -112,7 +115,7 @@ KINDS: Tuple[Kind, ...] = (
     # after a yes, never by `schedule`.
     Kind("task", SCHEDULE, "مهمة", "Task", "sparkles", {
         "instructions": _S, "probe": _D, "notify_when": _S, "tools": _L, "lang": _S,
-        "urgent": _B, "delivery": _D, "changes": _S, "skill_key": _S}),
+        "urgent": _B, "delivery": _D, "changes": _S, "skill_key": _S, "skill_id": _S}),
     # His week told once a week (`features/weekly_summary.py`); made only by its own setting.
     Kind("weekly_summary", SCHEDULE, "الملخص الأسبوعي", "Weekly summary", "calendar"),
 )
@@ -166,3 +169,13 @@ def validate(block: str, name: str, data: Optional[Mapping[str, Any]] = None) ->
                 f"{name!r}.{key} must be {row.fields[key].__name__}, "
                 f"got {type(value).__name__}")
     return out
+
+
+def holds(block: str, name: str, data: Optional[Mapping[str, Any]]) -> Tuple[Dict[str, Any], List[str]]:
+    """(``data`` as the kind can hold it, the names of what it has no field for)."""
+    row = get_kind(block, name) if name else None
+    data = dict(data or {})
+    if row is None:
+        return data, []
+    return ({k: v for k, v in data.items() if k in row.fields},
+            sorted(k for k, v in data.items() if k not in row.fields and v not in (None, "", [])))

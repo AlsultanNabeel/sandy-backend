@@ -7,7 +7,8 @@ from datetime import timedelta
 import pytest
 from brain_fakes import A, brain_db, chat_lines  # noqa: F401
 from test_chat_first_send_and_retry import _h, env  # noqa: F401
-from test_schedule_runner import NOW, _add, _get, _tick, push  # noqa: F401
+import test_schedule_runner as due
+from test_schedule_runner import _add, _get, _tick, push  # noqa: F401
 
 from app.api import conversations_api as C
 from app.services import apns
@@ -61,7 +62,7 @@ def test_a_refused_provider_token_is_not_used_again(apple):
 @pytest.mark.parametrize("status, tries", [("transport_error", 4), ("http_503", 4), ("http_400", 1), ("gone", 1)])
 def test_a_push_waits_a_minute_and_goes_again_when_that_may_help(brain_db, push, status, tries):  # noqa: F811
     push["state"].update(ok=False, status=status)
-    sid, now = _add("daily_nudge", "صباح الخير"), NOW
+    sid, now = _add("daily_nudge", "صباح الخير"), due.NOW
     for _ in range(6):
         _tick(now=now)
         now += timedelta(minutes=1)
@@ -76,7 +77,7 @@ def test_a_push_that_goes_the_second_time_is_sent_and_her_robot_rings_once(brain
     _tick()
     assert _get(sid)["status"] == "pending"
     push["state"].update(ok=True, status="ok")
-    _tick(now=NOW + timedelta(minutes=1))
+    _tick(now=due.NOW + timedelta(minutes=1))
     assert _get(sid)["status"] == "sent" and rang == [1]
 
 

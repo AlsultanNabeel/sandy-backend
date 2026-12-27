@@ -10,6 +10,7 @@ from app.api.voice_ws._config import logger
 from app.brain import essentials, stm
 from app.brain.context import RECENT_TURNS
 from app.features import allowance
+from app.utils import request_cache
 
 # Session identity, channel (robot vs app call) and speaker name live in context
 # variables: per async task, safe across concurrent sessions. They don't reach
@@ -118,9 +119,10 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
     marks seen what it held and nothing that came after (`brief_told`)."""
     from app.brain import (tools_boards, tools_browser, tools_connections, tools_jobs, tools_learning, tools_people,
                            tools_radio, tools_skills, tools_tables, tools_tasks)
-    from app.brain.context import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
-                                   RADIO_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE, devices_line,
-                                   skills_block)
+    from app.brain.context import skills_block
+    from app.brain.context_state import devices_line
+    from app.brain.prompt_rules import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
+                                        RADIO_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE)
     from app.features import day_brief
     from app.features.rules_store import rules_block
     from app.utils.time_awareness import time_awareness_block
@@ -190,8 +192,9 @@ def _allowance_lines(who: str) -> str:
     """This month's allowance used: she has few tools on this call (`essentials.NOTE`). Near its
     end or just reached, she tells him once, never when he is upset. A call is never refused
     for it nor cut: its minutes a day bound it as always."""
-    told = allowance.notice(who, "voice")
-    lines = [essentials.NOTE] if allowance.over(who) else []
+    state = allowance.state(who)
+    told = allowance.notice(who, "voice", state)
+    lines = [essentials.NOTE] if state == allowance.OVER else []
     if told is not None:
         lines.append(f"[خبّريه مرة وحدة بهالمكالمة، لما يكون الوقت مناسب وبلطف: «{told['text']}». "
                      "إذا متضايق، ولا كلمة عنه.]")
@@ -220,7 +223,8 @@ def session_context_for(user_id: str, channel: str, label: str,
     set_voice_identity(user_id)
     set_voice_channel(channel)
     set_voice_speaker_label(label)
-    with active_user_profile_context(as_user(user_id) if user_id else None):
+    # His account row, which most of these reads start from, is read once for them all.
+    with request_cache.scope(), active_user_profile_context(as_user(user_id) if user_id else None):
         return session_context(history, live)
 
 
@@ -254,6 +258,12 @@ _END_CALL_APP = (
     "واستعملي الأداة. ممنوع تقولي «سكّرت» إلا لما الأداة تشتغل.")
 
 
+# Said out loud, so with no link: the chat's reply has it (`hard_talk`).
+_HARD_TALK = ("إذا قال إنه ما بده يعيش أو بفكر يأذي حاله، بأي لغة: خدي كلامه بجد وبلطف وبلا مزح ولا أدوات، "
+              "قوليله يتصل برقم الطوارئ ببلده أو يحكي مع حدا قريب يضل معه، وإنه في خطوط بتسمعه ببلاش "
+              "وبيلاقيها بموقع find a helpline، واسأليه: إنت بأمان هلّق؟")
+
+
 def _channel_line() -> str:
     """Where this call is happening, so she knows she is heard, not read."""
     robot = get_voice_channel() == "الروبوت"
@@ -261,7 +271,7 @@ def _channel_line() -> str:
              "بمكالمة صوتية مباشرة معه من التطبيق، بيسمعك وبتسمعيه")
     return (f"هلأ إنتِ {where}. ردّك بينسمع: بدون إيموجي ولا رموز. "
             "ردّي بلغة آخر جملة حكاها، عربي أو إنجليزي، بدون ما تخلطي بينهم.\n"
-            + (_END_CALL_ROBOT if robot else _END_CALL_APP))
+            + (_END_CALL_ROBOT if robot else _END_CALL_APP) + "\n" + _HARD_TALK)
 
 
 def _save_voice_turn(user_text: str, sandy_text: str,

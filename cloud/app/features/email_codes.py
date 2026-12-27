@@ -45,6 +45,11 @@ def ready() -> bool:
     return mail.ready() and auth_store() is not None
 
 
+def can_leave() -> bool:
+    """Whether a code asked for now has a way out, before he is told to look for it."""
+    return mail.answers()
+
+
 def _hash(email: str, code: str) -> str:
     # Keyed: eight digits hashed bare are guessed in a second by whoever reads the row.
     return hmac.new(server_secret().encode(), f"code:{email}:{code}".encode(), hashlib.sha256).hexdigest()

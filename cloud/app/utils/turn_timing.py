@@ -147,3 +147,14 @@ def label(turn: str) -> None:
     timer = _current.get()
     if timer is not None and not timer.turn:
         timer.turn = turn
+
+
+def emit() -> None:
+    """Write the line, if there is one: it never breaks the turn it describes."""
+    timer = _current.get()
+    if timer is None:
+        return
+    try:
+        timer.emit()
+    except (ValueError, TypeError, KeyError):
+        logger.warning("[timing] the line could not be written", exc_info=True)

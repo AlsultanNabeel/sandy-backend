@@ -38,6 +38,16 @@ final class OutboxTests: XCTestCase {
         }
     }
 
+    /// Siri says what waits on the phone waits, not that it was added.
+    func testAnAddWithNoInternetIsNotSaidToHaveArrived() async throws {
+        StubNetwork.install { _ in (StubNetwork.offline, Data()) }
+        _ = await send()
+        XCTAssertFalse(Outbox.shared.isEmpty)
+        XCTAssertFalse(["أ", "a"].contains(IntentAPI.addedText("أ", "a")))
+        Outbox.shared.discard()
+        XCTAssertTrue(["أ", "a"].contains(IntentAPI.addedText("أ", "a")))
+    }
+
     /// K2: a deploy or a restart answers 503 for a moment; the change was dropped for good.
     func testAServerErrorKeepsTheChange() async {
         answer(503)

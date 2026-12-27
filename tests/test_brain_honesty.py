@@ -445,6 +445,51 @@ def test_a_true_sentence_stands_on_the_tool_that_did_it(said, tool):
     assert honesty.correct(said, [tool], [(tool, {"ok": True})]) == said
 
 
+@pytest.mark.parametrize("said, tool", [
+    ("حطّيت ساعات الهدوء من ١١ لـ٧.", "notifications"), ("شلت ساعات الهدوء.", "notifications"),
+    ("ضبطت ساعات الهدوء.", "notifications"), ("I removed your quiet hours.", "notifications"),
+    ("حطّيتلك ميزانية ٣٠٠٠ بالشهر.", "settings"), ("شلت الميزانية.", "settings"), ("لغيت الميزانية.", "settings"),
+    ("حطّيت الموعد يوم الخميس.", "list_update"), ("رجعت عن آخر تعديل.", "undo"),
+    ("نقلت البيض لقائمة المهام.", "list_add"), ("علّمت «الكهربا» إنها خلصت ✅", "list_update"),
+    ("خصمت ٢ كيلو من التفاح الأحمر.", "table_rows_update"), ("بلّشت جلسة تركيز لمدة ٤٠ دقيقة.", "focus"),
+    ("كتبت عن وزنك اليوم.", "remember"), ("تذكّرت إنك صرت تحب البصل.", "remember"),
+    ("I've set quiet hours from 11 PM to 7 AM.", "notifications"),
+])
+def test_what_she_says_she_did_stands_only_with_a_tool_behind_it(said, tool):
+    """The verbs she really uses, true after the tool that did it and taken out with none."""
+    assert honesty.correct(said, [tool], [(tool, {"ok": True})]) == said
+    assert honesty.unbacked(said, [])
+
+
+def test_what_waits_for_his_yes_is_not_said_to_be_sent():
+    asked = "متأكد إنك بدك أبعت الإيميل؟ (اه/لأ)"
+    assert honesty.correct("بعتّها!\n" + asked, [], [], asked) == asked
+
+
+def test_a_receipt_saved_was_not_taken_back():
+    said = "سجّلت الفاتورة ✅\nرجعت عن تسجيل الفاتورة."
+    assert honesty.correct(said, ["receipt_save"], []) == "سجّلت الفاتورة ✅"
+
+
+@pytest.mark.parametrize("text", [
+    "إذا حذفت القائمة بترجع بالتراجع.", "لما خلصت الحرب رجعت الناس.", "أهلين! رجعت بالسلامة؟", "كتبتلك قصيدة عن البحر:",
+    "خلصت المباراة؟", "Once it's deleted, you can undo it.", "اليوم سجّلت وزنك ٨٠ كيلو.", "هالأسبوع سجلت ٣ مصاريف.",
+    "The game started at nine and finished late.",
+    "كانت ليلى بالبيت. سكرت الباب وطلعت. " + "ومشت عالبحر وحكت مع الناس وضحكت. " * 8])
+def test_ordinary_talk_with_the_same_verbs_claims_nothing(text):
+    assert honesty.claims(text) == set()
+
+
+def test_a_summary_keeps_every_line_of_what_was_written():
+    said = "سجّلت وزنك ٨٠ كيلو ونمت ٧ ساعات.\n- ضفت حليب.\n- وكمان خلّصت الفيزيا."
+    assert honesty.correct(said, ["summarize"], [("summarize", {"ok": True})]) == said
+
+
+def test_what_is_left_of_a_list_keeps_its_lines_and_numbers():
+    said = "عندك اليوم:\n1. اجتماع الساعة عشرة\n2. ضفت حليب\n3. نادي بـ3.5 شيكل"
+    assert honesty.honest(said, [], []) == "عندك اليوم:\n1. اجتماع الساعة عشرة\n3. نادي بـ3.5 شيكل"
+
+
 # What reads, or whose doing none of the claiming words says: no sentence of hers rests on it.
 _CLAIMS_NOTHING = {
     "board_list", "day_brief", "device_state", "face_move", "face_show", "fill_status", "listen_sessions",

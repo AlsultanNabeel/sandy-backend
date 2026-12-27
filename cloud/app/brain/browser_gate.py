@@ -57,16 +57,14 @@ drops (`CUT`: the browser then asks no one about any request) stops the fill at 
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
-import functools
-import ipaddress
 import json
 import logging
-import re
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
-from urllib.parse import parse_qs, unquote_plus, urlsplit
+from urllib.parse import urlsplit
+from app.brain.browser_gate_js import FILL_GUARD_JS, PAGE_GUARD_JS
+from app.brain.browser_gate_urls import (host_of, no_fragment, readings, refreshes_total, root_of,
+                                         site_of_host, suffixes_in)
 
 logger = logging.getLogger(__name__)
 
@@ -85,14 +83,6 @@ SENDS = ("Document", "XHR", "Fetch")
 CALLS = ("XHR", "Fetch")
 # What follows these on the page's own site is held for him: a click, an Enter or any other key.
 SENDING = ("click", "enter", "keys")
-# The only requests of a page's own scripts that go to its own site once she has written, with her
-# values in their body: the ones that refresh an order's total when an address or a shipping choice
-# changes. Each is exact, and none of them places an order, books, pays, signs in or makes an
-# account: a query key with its one value, or the route a request names (its path's end, or
-# WordPress's «rest_route»).
-TOTALS_QUERY = (("wc-ajax", "update_order_review"),)   # WooCommerce's classic checkout
-TOTALS_ROUTES = ("/wc/store/v1/cart/update-customer",   # WooCommerce's block checkout
-                 "/wc/store/v1/cart/select-shipping-rate")
 # What a click or a key made comes this soon after it; a request later is not its.
 ACTED_S = 10
 # A form in pages: the click on a page's Next (`step`) lets that page's own sends go, at most these
@@ -104,9 +94,6 @@ MIN_TYPED = 3
 # A value is watched word by word too, each word this long or more («Nabeel» of «Nabeel Alsultan»;
 # never «Al» or «Lee», which any page carries).
 MIN_WORD = 5
-# What could be a value encoded in a request: base64 (and its web form) and hex.
-_B64 = re.compile(r"[A-Za-z0-9+/_-]{8,}={0,2}")
-_HEX = re.compile(r"(?:[0-9a-fA-F]{2}){4,}")
 _NO_NETWORK = ("data:", "blob:", "about:")
 _PATTERNS = [{"urlPattern": "*", "requestStage": "Request"}]
 # A page on its way in any tab, asked of the browser itself: a new window's first request is asked
@@ -114,178 +101,9 @@ _PATTERNS = [{"urlPattern": "*", "requestStage": "Request"}]
 _ANY_PAGE = [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}]
 _SOCKETS = {"urls": ["ws://*", "wss://*"],
             "urlPatterns": [{"urlPattern": "ws://*:*/*", "block": True}, {"urlPattern": "wss://*:*/*", "block": True}]}
-# Run in every page, frame and worker before its own scripts: no websocket and no peer connection
-# (each a way out the network gate never sees: tried on Steel, 2 Nov 2026, a blocked websocket
-# still opened), and in a page no hint to open a name or a connection to another host
-# (dns-prefetch, preconnect: they reach the network with no request the gate is asked about).
-PAGE_GUARD_JS = r"""(() => { const no = function () { throw new DOMException("blocked", "SecurityError"); };
-  for (const name of ["WebSocket", "WebTransport", "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel"]) {
-    try { Object.defineProperty(globalThis, name, {value: no, writable: false, configurable: false}); } catch (e) {} }
-  if (typeof Element === "undefined" || typeof document === "undefined") return;
-  const HINT = /(^|\s)(dns-prefetch|preconnect)(\s|$)/i;
-  const away = (href) => { try { return new URL(href || "", document.baseURI).hostname !== location.hostname; }
-    catch (e) { return true; } };
-  const P = (o, k) => Object.getOwnPropertyDescriptor(o, k);
-  const getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute,
-        dropAttr = Element.prototype.removeAttribute;
-  const isLink = (el) => !!el && el.nodeType === 1 && el.localName === "link";
-  // Whether a link with this rel and this href would be a hint to another host.
-  const foreign = (rel, href) => HINT.test(rel || "") && away(href);
-  const tame = (node) => {   // a node about to go in: its hints to other hosts lose their rel
-    if (!node || typeof node !== "object") return node;
-    const all = isLink(node) ? [node] : [];
-    if (node.querySelectorAll) all.push(...node.querySelectorAll("link"));
-    for (const l of all) if (foreign(getAttr.call(l, "rel"), getAttr.call(l, "href"))) dropAttr.call(l, "rel");
-    return node; };
-  const inert = (html) => { const t = document.createElement("template"); innerSet.call(t, String(html));
-    tame(t.content); return innerGet.call(t); };
-  const inner = P(Element.prototype, "innerHTML"), innerSet = inner.set, innerGet = inner.get;
-  const wrapArgs = (proto, names) => { for (const n of names) { const f = proto[n]; if (!f) continue;
-    Object.defineProperty(proto, n, {value: function (...a) { return f.apply(this, a.map(tame)); }, configurable: false}); } };
-  wrapArgs(Node.prototype, ["appendChild", "insertBefore", "replaceChild"]);
-  wrapArgs(Element.prototype, ["append", "prepend", "before", "after", "replaceWith", "replaceChildren",
-    "insertAdjacentElement"]);
-  wrapArgs(DocumentFragment.prototype, ["append", "prepend", "replaceChildren"]);
-  wrapArgs(Document.prototype, ["append", "prepend", "replaceChildren"]);
-  const wrapHtml = (proto, key) => { const d = P(proto, key); if (!d || !d.set) return;
-    Object.defineProperty(proto, key, {get: d.get, set: function (v) { d.set.call(this, inert(v)); }, configurable: false}); };
-  wrapHtml(Element.prototype, "innerHTML"); wrapHtml(Element.prototype, "outerHTML");
-  if (typeof ShadowRoot !== "undefined") wrapHtml(ShadowRoot.prototype, "innerHTML");
-  const adj = Element.prototype.insertAdjacentHTML;
-  Object.defineProperty(Element.prototype, "insertAdjacentHTML", {value: function (where, html) {
-    return adj.call(this, where, inert(html)); }, configurable: false});
-  for (const n of ["write", "writeln"]) { const f = Document.prototype[n];
-    Object.defineProperty(Document.prototype, n, {value: function (...a) { return f.apply(this, a.map(inert)); },
-      configurable: false}); }
-  for (const n of ["setHTMLUnsafe"]) for (const proto of [Element.prototype, typeof ShadowRoot !== "undefined" ? ShadowRoot.prototype : null]) {
-    const f = proto && proto[n]; if (f) Object.defineProperty(proto, n, {value: function (html) { return f.call(this, inert(html)); },
-      configurable: false}); }
-  // A link's rel or href changed in place, by any of the ways a script can.
-  const would = (el, name, value) => isLink(el) && ["rel", "href"].includes(String(name).toLowerCase())
-    && foreign(String(name).toLowerCase() === "rel" ? value : getAttr.call(el, "rel"),
-               String(name).toLowerCase() === "href" ? value : getAttr.call(el, "href"));
-  Object.defineProperty(Element.prototype, "setAttribute", {value: function (name, value) {
-    if (would(this, name, value)) return; return setAttr.call(this, name, value); }, configurable: false});
-  const setNS = Element.prototype.setAttributeNS;
-  Object.defineProperty(Element.prototype, "setAttributeNS", {value: function (ns, name, value) {
-    if (would(this, String(name).split(":").pop(), value)) return; return setNS.call(this, ns, name, value); },
-    configurable: false});
-  for (const key of ["rel", "href"]) { const d = P(HTMLLinkElement.prototype, key);
-    Object.defineProperty(HTMLLinkElement.prototype, key, {get: d.get, set: function (v) { this.setAttribute(key, v); },
-      configurable: false}); }
-  const val = P(Attr.prototype, "value");
-  for (const key of ["value", "nodeValue", "textContent"]) { const d = P(Attr.prototype, key) || P(Node.prototype, key);
-    if (!d || !d.set) continue;
-    Object.defineProperty(Attr.prototype, key, {get: d.get, set: function (v) {
-      if (would(this.ownerElement, this.name, v)) return; d.set.call(this, v); }, configurable: false}); }
-  for (const n of ["setAttributeNode", "setAttributeNodeNS"]) { const f = Element.prototype[n];
-    Object.defineProperty(Element.prototype, n, {value: function (attr) {
-      if (would(this, attr.name, val.get.call(attr))) return null; return f.call(this, attr); }, configurable: false}); }
-  const owners = new WeakMap(), attrs = P(Element.prototype, "attributes");
-  Object.defineProperty(Element.prototype, "attributes", {get: function () { const m = attrs.get.call(this);
-    owners.set(m, this); return m; }, configurable: false});
-  for (const n of ["setNamedItem", "setNamedItemNS"]) { const f = NamedNodeMap.prototype[n];
-    Object.defineProperty(NamedNodeMap.prototype, n, {value: function (attr) {
-      if (would(owners.get(this), attr.name, val.get.call(attr))) return null; return f.call(this, attr); },
-      configurable: false}); }
-  // relList: each change tried on a copy that is in no page first.
-  const lists = new WeakMap(), relList = P(HTMLLinkElement.prototype, "relList");
-  Object.defineProperty(HTMLLinkElement.prototype, "relList", {get: function () { const l = relList.get.call(this);
-    lists.set(l, this); return l; }, configurable: false});
-  const DTL = DOMTokenList.prototype, value = P(DTL, "value");
-  const tried = (list, change) => { const el = lists.get(list); if (!el) return false;
-    const copy = document.createElement("link"); setAttr.call(copy, "rel", getAttr.call(el, "rel") || "");
-    change(relList.get.call(copy)); return foreign(getAttr.call(copy, "rel"), getAttr.call(el, "href")); };
-  for (const n of ["add", "toggle", "replace"]) { const f = DTL[n];
-    Object.defineProperty(DTL, n, {value: function (...a) { if (tried(this, (c) => f.apply(c, a))) return false;
-      return f.apply(this, a); }, configurable: false}); }
-  Object.defineProperty(DTL, "value", {get: value.get, set: function (v) {
-    if (tried(this, (c) => value.set.call(c, v))) return; value.set.call(this, v); }, configurable: false});
-  const meta = () => { try { const m = document.createElement("meta"); setAttr.call(m, "http-equiv", "x-dns-prefetch-control");
-    setAttr.call(m, "content", "off"); (document.head || document.documentElement).appendChild(m); } catch (e) {} };
-  if (document.documentElement) meta(); else document.addEventListener("readystatechange", meta, {once: true});
-})()"""
-# What a fill's pages get on top of it; a search holds nothing of his and reads the site as it is.
-# An EventSource is refused as a websocket is: on Steel, 12 Nov 2026, one sent a value on its first
-# request before the gate stopped its reconnect.
-FILL_GUARD_JS = r"""(() => {
-  try { Object.defineProperty(globalThis, "EventSource", {value: globalThis.WebSocket, writable: false, configurable: false}); } catch (e) {}
-  if (typeof Element === "undefined" || typeof document === "undefined") return;
-  // What it reads with is kept from before the page's own scripts, which can put their own in its place.
-  const kept = (f) => Function.prototype.call.bind(f), read = (type, name) => kept(Object.getOwnPropertyDescriptor(type.prototype, name).get);
-  const attr = kept(Element.prototype.getAttribute), attrNS = kept(Element.prototype.getAttributeNS),
-        first = kept(Document.prototype.querySelector), all = kept(Document.prototype.querySelectorAll),
-        path = kept(Event.prototype.composedPath), prevent = kept(Event.prototype.preventDefault),
-        ends = kept(String.prototype.endsWith), cut = kept(String.prototype.slice), low = kept(String.prototype.toLowerCase),
-        base = read(Node, "baseURI"), inPage = read(Node, "isConnected"), Address = URL, host = read(URL, "hostname"), scheme = read(URL, "protocol");
-  // Whether a host is the site's own or one he trusts for it: `Gate.away`'s rule, told to the page.
-  const OURS = __OURS__;
-  const among = (list, is) => { for (let i = 0; i < list.length; i++) if (is(list[i])) return true; return false; };
-  const under = (name, top) => name === top || ends(name, "." + top);
-  const ours = (named) => { const name = ends(named, ".") ? cut(named, 0, -1) : named;
-    return name === OURS.site || among(OURS.trusted, (host) => name === host)
-      || (under(name, OURS.site) && !among(OURS.suffixes, (top) => under(name, top))); };
-  // No new window on another site from the page's own scripts: a new window's first request can
-  // leave before the gate is on it (seen on Steel, 12 Nov 2026), so it is stopped here at the
-  // source. One on the site itself opens, on an address of the site and nothing else: an empty one
-  // could be sent anywhere by its first request, and so could one the page holds, so the page is
-  // handed none. What stays in this tab is the gate's, which tells him the host it was going to.
-  const opens = (href) => { try { const url = new Address(href, base(document)), kind = scheme(url);
-    return kind === "blob:" || ((kind === "http:" || kind === "https:") && ours(host(url))); } catch (e) { return false; } };
-  const here = (name) => among(["", "_self", "_parent", "_top"], (own) => low(name) === own)
-    || among(all(document, "iframe"), (frame) => attr(frame, "name") === name);
-  const aimed = (name) => String(name ?? attr(first(document, "base[target]") || document.documentElement, "target") ?? "");
-  const open = kept(window.open);
-  const opened = (url, name, features) => { const to = String(url ?? ""), where = String(name ?? "_blank") || "_blank";
-    if (here(where)) return open(window, to, where, features);
-    if (to && opens(to)) open(window, to, where, features);
-    return null; };
-  Object.defineProperty(window, "open", {value: function (url, name, features) { return opened(url, name, features); }, configurable: false});
-  const reopen = kept(Document.prototype.open);
-  Object.defineProperty(Document.prototype, "open", {value: function (...a) {
-    return a.length > 2 ? opened(a[0], a[1], a[2]) : reopen(this, ...a); }, configurable: false});
-  const XLINK = "http://www.w3.org/1999/xlink";
-  const address = (el) => el.localName === "a" || el.localName === "area" ? attr(el, "href") ?? attrNS(el, XLINK, "href") : null;
-  // A link clicked with a key held or the middle button opens a new window whatever its target.
-  const strays = (link, e) => ((e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)) || !here(aimed(attr(link, "target"))))
-    && !opens(address(link));
-  const clicked = (e) => { const way = path(e);
-    for (let i = 0; i < way.length; i++) if (way[i].nodeType === 1 && address(way[i]) !== null) {
-      if (strays(way[i], e)) prevent(e); return; } };
-  for (const kind of ["click", "auxclick"]) window.addEventListener(kind, clicked, true);
-  // A link in no page is clicked with no event this window hears.
-  const click = kept(HTMLElement.prototype.click);
-  Object.defineProperty(HTMLElement.prototype, "click", {value: function () {
-    if (inPage(this) || address(this) === null || !strays(this, null)) click(this); }, configurable: false});
-  const leaves = (form, button) => { const said = (own, its) => (button && attr(button, own)) ?? attr(form, its);
-    const to = said("formaction", "action");
-    return !here(aimed(said("formtarget", "target"))) && !!to && !opens(to); };
-  const send = kept(HTMLFormElement.prototype.submit);
-  Object.defineProperty(HTMLFormElement.prototype, "submit", {value: function () {
-    if (!leaves(this, null)) send(this); }, configurable: false});
-  window.addEventListener("submit", (e) => { if (leaves(e.target, e.submitter)) prevent(e); }, true);
-})()"""
 _FRAMES = ("page", "iframe")
 # The code a browser answers with when a target has no such command.
 _NO_COMMAND = "-32601"
-
-
-def _readings(raw: str) -> str:
-    """Every reading of a request's text a value could hide in, lowercase."""
-    once = unquote_plus(raw)
-    texts = [raw, once, unquote_plus(once)]
-    decoded = []
-    for text in texts:
-        for token in {piece for found in _B64.findall(text) for piece in (found, *found.split("/")) if piece}:
-            for alphabet in (None, b"-_"):
-                try:
-                    decoded.append(base64.b64decode(token + "=" * (-len(token) % 4), altchars=alphabet))
-                except (binascii.Error, ValueError):
-                    pass
-        for token in _HEX.findall(text):
-            decoded.append(bytes.fromhex(token))
-    readings = texts + [d.decode("utf-8", "ignore") for d in decoded]
-    return "\n".join(readings + [unquote_plus(r) for r in readings[3:]]).lower()
 
 
 def _wire_errors() -> Tuple[type, ...]:
@@ -300,65 +118,9 @@ class GateError(RuntimeError):
     """The gate could not be put on the session: the fill does not run."""
 
 
-@functools.lru_cache(maxsize=1)
-def _suffixes():
-    from publicsuffixlist import PublicSuffixList
-    # The list's private part too: «a.netlify.app» and «b.netlify.app» are two sites.
-    return PublicSuffixList()
-
-
-def _root(host: str) -> str:
-    """The site a host belongs to, by the public suffix list: «forms.example.com» → «example.com»,
-    «shop.example.co.uk» → «example.co.uk», «a.netlify.app» → itself; an address is its own."""
-    host = (host or "").lower().rstrip(".")
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-        return host
-    except ValueError:
-        pass
-    return _suffixes().privatesuffix(host) or host
-
-
-def _no_fragment(url: str) -> str:
-    return str(url or "").split("#", 1)[0]
-
-
-def root_of(url: str) -> str:
-    return _root(urlsplit(str(url or "")).hostname or "")
-
-
-def refreshes_total(url: str) -> bool:
-    """Whether an address names one of the order-total refreshes (`TOTALS_QUERY`, `TOTALS_ROUTES`)
-    and nothing else: «wc-ajax» or «rest_route» given once, or no such key and the path's route.
-    Any other value, or two of them, is not one («wc-ajax=checkout» places the order)."""
-    parts = urlsplit(str(url or ""))
-    query = parse_qs(parts.query, keep_blank_values=True)
-    keys = {key for key, _ in TOTALS_QUERY}
-    named = [(key, value) for key in sorted(keys | {"rest_route"}) for value in query.get(key, [])]
-    if len(named) > 1:
-        return False
-    if named and named[0][0] in keys:
-        return named[0] in TOTALS_QUERY
-    route = (named[0][1] if named else parts.path).rstrip("/")
-    return any(route.endswith(end) for end in TOTALS_ROUTES)
-
-
-def host_of(url: str) -> str:
-    return (urlsplit(str(url or "")).hostname or "").lower().rstrip(".")
-
-
-def _suffixes_in(site: str) -> List[str]:
-    """The public suffixes at or under ``site``: a host at or under one is a site of its own
-    («b.s3.amazonaws.com» is not «amazonaws.com»'s). What lets the page's guard tell a site
-    exactly as `_root` does, with no list of its own."""
-    listed = {rule.removeprefix("*.") for rule in _suffixes()._publicsuffix if not rule.startswith("!")}
-    inside = {name for name in listed if name.endswith(f".{site}")}
-    return sorted(inside | ({site} if _suffixes().privatesuffix(site) is None else set()))
-
-
 class Gate:
     def __init__(self, site: str, trusted: Iterable[str] = ()):
-        self.site = _root(site)
+        self.site = site_of_host(site)
         # The hosts he let this site talk to, each exactly: its own for what it sends.
         self.trusted = {str(h).lower().rstrip(".") for h in trusted if h}
         # Foreign hosts a script of the page called and the gate blocked, in order, and those a
@@ -467,7 +229,7 @@ class Gate:
         self.end_step()
         self.approved = True
         self.armed = (str(session or ""), str(frame or ""))
-        self.armed_for = (str(request[0]).upper(), _no_fragment(request[1])) if request else None
+        self.armed_for = (str(request[0]).upper(), no_fragment(request[1])) if request else None
         self.last = self.read = None
 
     def can_step(self) -> bool:
@@ -557,7 +319,7 @@ class Gate:
         """Whether this is the one send his yes lets through (and it is taken). A script's read
         with nothing of his in it, a check the click made first, goes without taking it."""
         if (self.armed is not None and self.armed == (str(session or ""), str(frame or ""))
-                and resource_type in SENDS and self.armed_for in (None, (method, _no_fragment(url)))):
+                and resource_type in SENDS and self.armed_for in (None, (method, no_fragment(url)))):
             if (self.armed_for is None and method in READS and resource_type in CALLS
                     and not self._carries(url, "")):
                 self.read = self.read or (method, url)
@@ -591,7 +353,7 @@ class Gate:
         (once or twice), in base64 or its web form, or in hex."""
         if not self.typed:
             return False
-        seen = _readings(f"{url}\n{body}")
+        seen = readings(f"{url}\n{body}")
         return any(value.lower() in seen for value in self.typed)
 
     def decide(self, method: str, url: str, resource_type: str = "", *, body: str = "",
@@ -660,7 +422,7 @@ def page_guard(gate: Gate) -> str:
     """The script each page of the session runs before its own."""
     if gate.browsing:
         return PAGE_GUARD_JS
-    ours = {"site": gate.site, "trusted": sorted(gate.trusted), "suffixes": _suffixes_in(gate.site)}
+    ours = {"site": gate.site, "trusted": sorted(gate.trusted), "suffixes": suffixes_in(gate.site)}
     return f"{PAGE_GUARD_JS};\n{FILL_GUARD_JS.replace('__OURS__', json.dumps(ours))}"
 
 

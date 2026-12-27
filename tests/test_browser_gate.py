@@ -14,7 +14,7 @@ import asyncio
 import pytest
 from cdp_fake import FakeCDP
 
-from app.brain import browser_gate as G
+from app.brain import browser_gate as G, browser_gate_js, browser_gate_urls
 
 URL_A = "https://forms.example.com/apply"
 OTHER = "https://cdn.other.net"
@@ -164,7 +164,7 @@ def test_his_yes_never_lets_a_value_go_to_another_site():
     ("app-1.herokuapp.com", "https://app-2.herokuapp.com/x", False),
     ("example.co.uk", "https://other.co.uk/x", False)])
 def test_the_same_site_is_told_by_the_public_suffix_list(site, other, same):
-    assert (G.root_of(other) == G.Gate(site).site) is same
+    assert (browser_gate_urls.root_of(other) == G.Gate(site).site) is same
 
 
 def test_what_never_reaches_the_network_goes():
@@ -445,7 +445,7 @@ def test_the_gate_is_on_the_tab_already_open_once_it_is_said_to_be():
 def test_the_page_guard_holds_every_way_a_hint_to_another_host_gets_in(way):
     """Each way a script can put a dns-prefetch or a preconnect into a page is covered; the guard
     itself runs in a real browser (scripts/steel_live_check.py, «no hint to another host»)."""
-    assert way in G.PAGE_GUARD_JS and "dns-prefetch|preconnect" in G.PAGE_GUARD_JS
+    assert way in browser_gate_js.PAGE_GUARD_JS and "dns-prefetch|preconnect" in browser_gate_js.PAGE_GUARD_JS
 
 
 def test_what_a_click_made_is_told_only_for_a_while_after_it(monkeypatch):

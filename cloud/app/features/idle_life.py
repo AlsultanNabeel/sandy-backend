@@ -3,7 +3,7 @@ loop (16 Dec 2026).
 
 With nothing running her face only blinked, looked around and dozed off, the same few seconds
 over and over. Now every few minutes (`GAP_MIN_S` to `GAP_MAX_S`, at random) the minute runner
-(`services/schedule_runner.run_all_due` → `tick`) picks one beat for each of his online robots
+(`services/schedule_runner.run_upkeep` → `tick`) picks one beat for each of his online robots
 that draw it (`CAPABILITY`, firmware 0.13.15; the long radio hum and `still` from 0.13.16) and sends it on their `idle` service channel:
 ``{"move": "sneeze", "line": "", "ms": 8000}``. About one beat in three is a glance
 (`GLANCES`): she peeks up and her pill says the time, the next reminder, the weather or the
@@ -37,6 +37,10 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from app.db import get_db
 from app.utils import flags
 from app.utils.tenant_db import scoped
+from app.features.idle_moves import (BORED_SCENES, QUIRKS, SCENES, cold_now, part_of_day, pick, scene_of,
+                                     unlocked, weight)
+from app.features.idle_glances import (CRESCENT_MOVE, GLANCE_MOVE, PARTY_MOVE, glance, glance_line,
+                                       occasion)
 from app.utils.time import as_utc
 
 logger = logging.getLogger(__name__)
@@ -75,74 +79,6 @@ RETRY_S = 5 * 60
 RECENT_KEEP = 8
 SHOW_MS = 8000
 
-# Her small moves: the day (since his first robot was paired) each unlocks, and how likely it is
-# in the morning (5 to 12), the afternoon (12 to 18) and the evening.
-QUIRKS: Dict[str, tuple] = {
-    "look_around": (0, (3, 3, 3)),
-    "wink": (0, (2, 2, 2)),
-    "yawn": (0, (3, 1, 3)),
-    "stretch": (0, (3, 1, 1)),
-    "think": (0, (2, 2, 2)),
-    "startle": (0, (1, 2, 1)),
-    "shy": (0, (1, 1, 2)),
-    "side_eye": (0, (1, 2, 2)),
-    "hum": (1, (1, 2, 2)),
-    "sigh": (1, (1, 2, 2)),
-    "peekaboo": (1, (1, 2, 2)),
-    "sneeze": (2, (1, 2, 1)),
-    "shiver": (2, (2, 1, 2)),
-    "hiccup": (3, (1, 2, 1)),
-    "nod_off": (3, (1, 2, 3)),
-    "cross_eyed": (4, (1, 2, 2)),
-    "fly": (5, (1, 3, 2)),
-    "bubble": (6, (1, 2, 2)),
-    "giggle": (7, (1, 2, 2)),
-    "dance": (7, (1, 2, 3)),
-    "stare": (9, (1, 2, 1)),
-    "dizzy": (10, (1, 1, 2)),
-    "wonder": (12, (2, 1, 2)),
-    "nod": (14, (2, 2, 1)),
-    "blanket": (0, (1, 1, 2)),
-    # Only when he says good night (`react`) or asks for it: never on her own by day.
-    "sleep": (0, (0, 0, 0)),
-}
-# Each move as a short scene with the moves around it (`_scene`; a step's ":ms" is how long it
-# plays), so a beat lasts ten to twenty seconds and not two. Steps she has not learned yet drop.
-SCENES: Dict[str, str] = {
-    "look_around": "look_around:8000+think",
-    "wink": "side_eye+wink+giggle:3000",
-    "yawn": "stretch+yawn+sigh",
-    "stretch": "stretch+yawn+look_around:5600",
-    "think": "think+wonder:5000+nod",
-    "startle": "startle+look_around:5600+sigh",
-    "shy": "wink+shy+giggle:3000",
-    "side_eye": "side_eye:5200+stare+giggle:3000",
-    "hum": "hum:15000+dance:6000",
-    "sigh": "sigh+look_around:5600+side_eye",
-    "peekaboo": "peekaboo:6600+giggle:4000",
-    "sneeze": "sneeze:4400+shiver:3000+sigh",
-    "shiver": "shiver:5000+blanket:12000",
-    "hiccup": "hiccup:8100+startle+giggle:3000",
-    "nod_off": "yawn+nod_off+stretch",
-    "cross_eyed": "cross_eyed:5200+dizzy+giggle:3000",
-    "fly": "look_around+fly:16000+giggle:3000",
-    "bubble": "bubble:10800+giggle:3000",
-    "giggle": "giggle:6000+shy",
-    "dance": "hum:6000+dance:12000",
-    "stare": "stare+giggle:3000+wink",
-    "dizzy": "dizzy:6000+cross_eyed",
-    "wonder": "wonder:6000+think+nod",
-    "nod": "nod:4400+hum:6000",
-    "blanket": "shiver:3000+blanket:16000",
-}
-# At night (`NIGHT_FROM` to `NIGHT_TO` on his clock) her sleepy moves come far more often, and on
-# a cold day (the weather she already fetched, under `COLD_C`) her cold ones, the blanket most at
-# night. Her quiet hours still hold every move.
-NIGHT_FROM, NIGHT_TO = 21, 5
-SLEEPY_MOVES = ("yawn", "stretch", "nod_off", "sigh", "blanket")
-COLD_C = 12
-COLD_MOVES = ("shiver", "blanket")
-MOOD_WEIGHT = 4
 # What she does to music playing on her: she hums from the moment a station starts on her
 # (`radio_changed`) and on through it, a hum each minute that outlasts the next (`RADIO_HUM_MS`
 # against `RADIO_HUM_GAP_S`), and is still (`STILL_MOVE`) when it stops.
@@ -154,10 +90,6 @@ STILL_MOVE = "still"
 # About one beat in three is a glance: she peeks up at her pill and it says something useful the
 # server knows (`GLANCES`), never the same kind twice in a row.
 GLANCE_SHARE = 0.35
-GLANCE_MOVE = "peek"
-GLANCES = ("clock", "next", "weather", "date", "birthday")
-# How far ahead «what is next» looks.
-NEXT_WITHIN_H = 12
 
 # He told her in the chat he is on his way home (`brain/tools_idle.coming_home`): she looks at the
 # door every `WAIT_GAP_S`, and greets him when he is back (a call on the robot, or he says he is).
@@ -171,15 +103,6 @@ BORED_SCENE_AFTER = timedelta(minutes=20)
 BORED_SHARE = 0.75
 BORED_SHARE_ALWAYS = 0.5
 BORED_GAP_S = (60, 2 * 60)
-BORED_SCENES: Dict[str, str] = {
-    "fly": "sigh+look_around:5600+fly:18000+giggle:4000",
-    "bubble": "sigh+bubble:10800+giggle:4000",
-    "peekaboo": "stare+side_eye:5200+peekaboo:6600+giggle:4000",
-    "dance": "look_around:5600+hum:10000+dance:12000",
-    "dizzy": "sigh+dizzy:6000+cross_eyed:5200+giggle:4000",
-    "hiccup": "yawn+hiccup:8100+startle+giggle:3000",
-    "cross_eyed": "side_eye+cross_eyed:5200+stare+giggle:3000",
-}
 WAIT_GAP_S = (2 * 60, 4 * 60)
 WAIT_LINES = ("idle_waiting_1", "idle_waiting_2", "idle_waiting_3")
 COMING_LATE = timedelta(minutes=90)
@@ -191,13 +114,7 @@ BORED_AFTER = timedelta(hours=1)
 BORED_EVERY = timedelta(hours=2)
 BORED_LINES = ("idle_bored_1", "idle_bored_2", "idle_bored_3", "idle_bored_4")
 
-# Occasions: on his birthday, in Ramadan, on the two Eids and on New Year's Day about half her
-# beats (`OCCASION_SHARE`) are the occasion's look; in the week before his birthday a glance
-# counts down to it. The Islamic dates are the tabular calendar's (`hijri`), which can be a day
-# off the sighting where he lives.
-PARTY_MOVE, CRESCENT_MOVE = "party", "crescent"
 OCCASION_SHARE = 0.5
-BIRTHDAY_SOON_DAYS = 7
 
 
 def offered(user_id: str) -> bool:
@@ -232,55 +149,6 @@ def _save(**fields: Any) -> None:
         coll.update_one({}, {"$set": fields})
 
 
-def part_of_day(local: datetime) -> int:
-    """0 morning, 1 afternoon, 2 evening (and night), on his clock."""
-    return 0 if 5 <= local.hour < 12 else 1 if local.hour < 18 else 2
-
-
-def unlocked(days: int) -> List[str]:
-    return [m for m, (day, _) in QUIRKS.items() if day <= days]
-
-
-def _pick(rng: random.Random, weighted: Dict[str, float]) -> str:
-    names = [n for n, w in weighted.items() if w > 0]
-    if not names:
-        return ""
-    return rng.choices(names, weights=[weighted[n] for n in names])[0]
-
-
-def night(local: datetime) -> bool:
-    return local.hour >= NIGHT_FROM or local.hour < NIGHT_TO
-
-
-def _cold(user_id: str) -> bool:
-    """The weather she already has for his city is cold (never fetched here: the minute runner
-    must not wait on the net; a glance fetches it)."""
-    from app.features import weather
-    city = weather.home_city(user_id) if user_id else ""
-    now = weather.cached(city) if city else None
-    try:
-        return now is not None and float(now.get("temp_c")) < COLD_C
-    except (TypeError, ValueError):
-        return False
-
-
-def _scene(steps: str, days: int) -> str:
-    """A scene's steps she has learned by now, joined with "+" as the board reads it."""
-    mine = set(unlocked(days))
-    return "+".join(step for step in steps.split("+") if step.split(":")[0] in mine)
-
-
-def _weight(move: str, local: datetime, cold: bool) -> float:
-    """How often a move comes at this hour: sleepier at night, colder on a cold day."""
-    dark = night(local)
-    w = QUIRKS[move][1][part_of_day(local)]
-    if w and dark and move in SLEEPY_MOVES:
-        w *= MOOD_WEIGHT
-    if w and cold and move in COLD_MOVES:
-        w *= MOOD_WEIGHT * (2 if dark else 1)
-    return w
-
-
 def _quirk(state: Dict[str, Any], local: datetime, days: int,
            rng: random.Random, cold: bool = False) -> Dict[str, Any]:
     """A move he has not seen just now; the first showing of a newly unlocked one says so."""
@@ -290,71 +158,14 @@ def _quirk(state: Dict[str, Any], local: datetime, days: int,
     if new:
         move = new[0]
         return {"key": move, "move": move, "line": lang.say("idle_learned"), "learned": move,
-                "scene": _scene(SCENES.get(move, move), days)}
+                "scene": scene_of(SCENES.get(move, move), days)}
     # Never the last few, but always a few left to pick from while she knows few moves.
     mine = unlocked(days)
     keep = min(RECENT_KEEP, max(len(mine) - 3, 0))
     recent = set((state.get("recent") or [])[-keep:]) if keep else set()
-    move = _pick(rng, {m: _weight(m, local, cold) for m in mine if m not in recent})
+    move = pick(rng, {m: weight(m, local, cold) for m in mine if m not in recent})
     return {"key": move, "move": move, "line": "",
-            "scene": _scene(SCENES.get(move, move), days) if move else ""}
-
-
-def _glance_line(kind: str, user_id: str, local: datetime, state: Optional[Dict[str, Any]] = None) -> str:
-    """The line for a glance of ``kind`` in the turn's language, or "" when there is nothing to
-    say (no reminder ahead, no weather fetched yet, no birthday this week)."""
-    from app.brain import lang
-    if kind == "birthday":
-        days = _birthday_in(state or {}, local.date())
-        if days == 1:
-            return lang.say("idle_birthday_tomorrow")
-        if days and days <= BIRTHDAY_SOON_DAYS:
-            return lang.say("idle_birthday_soon", n=lang.number(days))
-        return ""
-    if kind == "clock":
-        return lang.say("idle_clock", time=lang.clock(local.hour, local.minute))
-    if kind == "date":
-        if lang.current() == lang.AR:
-            from app.utils.arabic_days import WEEKDAY_TO_AR_NAME
-            weekday, month = WEEKDAY_TO_AR_NAME[local.weekday()], lang.MONTHS[lang.AR][local.month - 1]
-        else:
-            import calendar
-            weekday, month = calendar.day_name[local.weekday()], lang.MONTHS[lang.EN][local.month - 1]
-        return lang.say("idle_date", weekday=weekday, day=lang.number(local.day), month=month)
-    if kind == "next":
-        from app.blocks import schedules
-        now = local.astimezone(timezone.utc)
-        rows = schedules.list_schedules("reminder", status="pending", since=now,
-                                        until=now + timedelta(hours=NEXT_WITHIN_H), limit=1)
-        at = as_utc(rows[0].get("fire_at")) if rows else None
-        if not at or not str(rows[0].get("text") or "").strip():
-            return ""
-        at = at.astimezone(local.tzinfo)
-        return lang.say("idle_next", time=lang.clock(at.hour, at.minute), text=rows[0]["text"].strip())
-    if kind == "weather":
-        from app.features import weather
-        from app.utils.thread_pool import submit_background
-        city = weather.home_city(user_id)
-        if not city:
-            return ""
-        now = weather.cached(city)
-        if not now or str(now.get("temp_c", "")).strip() == "":
-            # Fetched off the minute runner; a later glance shows it.
-            submit_background(weather.get_weather, city, _label="idle_weather")
-            return ""
-        return lang.say("idle_weather", temp=lang.number(now["temp_c"]))
-    return ""
-
-
-def _glance(state: Dict[str, Any], user_id: str, local: datetime,
-            rng: random.Random) -> Optional[Dict[str, Any]]:
-    kinds = [k for k in GLANCES if k != state.get("glance")]
-    rng.shuffle(kinds)
-    for kind in kinds:
-        line = _glance_line(kind, user_id, local, state)
-        if line:
-            return {"key": GLANCE_MOVE, "move": GLANCE_MOVE, "line": line, "glance": kind}
-    return None
+            "scene": scene_of(SCENES.get(move, move), days) if move else ""}
 
 
 def _fill(state: Dict[str, Any], local: datetime, days: int, rng: random.Random,
@@ -364,11 +175,11 @@ def _fill(state: Dict[str, Any], local: datetime, days: int, rng: random.Random,
     colder on a cold day)."""
     mine = [m for m in unlocked(days) if m not in FILL_NEVER]
     bored = [m for m in BORED_SCENES if m in mine]
-    others = {m: _weight(m, local, cold) for m in mine if m not in bored}
+    others = {m: weight(m, local, cold) for m in mine if m not in bored}
     half = FILL_MAX // 2 if bored and any(others.values()) else FILL_MAX
     out = [rng.choice(bored) for _ in range(half)] if bored else []
     while len(out) < FILL_MAX and any(others.values()):
-        out.append(_pick(rng, others))
+        out.append(pick(rng, others))
     while len(out) < FILL_MAX and bored:
         out.append(rng.choice(bored))
     rng.shuffle(out)
@@ -386,10 +197,10 @@ def choose(state: Dict[str, Any], local: datetime, days: int, rng: random.Random
     if (user_id and not state.get("glanced")
             and all(m in learned for m in unlocked(days) if any(QUIRKS[m][1]))
             and rng.random() < GLANCE_SHARE):
-        beat = _glance(state, user_id, local, rng)
+        beat = glance(state, user_id, local, rng)
         if beat:
             return beat
-    beat = _quirk(state, local, days, rng, _cold(user_id) if user_id else False)
+    beat = _quirk(state, local, days, rng, cold_now(user_id) if user_id else False)
     return beat if beat.get("move") or beat.get("line") else None
 
 
@@ -463,52 +274,6 @@ def _remember(state: Dict[str, Any], beat: Dict[str, Any], now: datetime,
     _save(**fields)
 
 
-def hijri(day) -> tuple:
-    """(year, month, day) on the tabular Islamic calendar for a Gregorian ``date``."""
-    jd = day.toordinal() + 1721425
-    rest = jd - 1948440 + 10632
-    cycle = (rest - 1) // 10631
-    rest = rest - 10631 * cycle + 354
-    j = ((10985 - rest) // 5316) * ((50 * rest) // 17719) + (rest // 5670) * ((43 * rest) // 15238)
-    rest = rest - ((30 - j) // 15) * ((17719 * j) // 50) - (j // 16) * ((15238 * j) // 43) + 29
-    month = (24 * rest) // 709
-    return 30 * cycle + j - 30, month, rest - (709 * month) // 24
-
-
-def _birthday_in(state: Dict[str, Any], today) -> Optional[int]:
-    """Days from ``today`` to his next birthday (0 on the day), or None when unknown."""
-    row = state.get("birthday") or {}
-    try:
-        month, day = int(row["month"]), int(row["day"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    for year in (today.year, today.year + 1):
-        # A 29 February birthday is kept on 28 February in a year without one.
-        try:
-            date = today.replace(year=year, month=month, day=day)
-        except ValueError:
-            date = today.replace(year=year, month=month, day=day - 1)
-        if date >= today:
-            return (date - today).days
-    return None
-
-
-def occasion(state: Dict[str, Any], local: datetime) -> Optional[Dict[str, Any]]:
-    """Today's occasion on his clock, as a beat, or None."""
-    from app.brain import lang
-    today = local.date()
-    if _birthday_in(state, today) == 0:
-        return {"key": "birthday", "move": PARTY_MOVE, "line": lang.say("idle_birthday")}
-    _, month, day = hijri(today)
-    if month == 10 and day <= 3 or month == 12 and 10 <= day <= 13:
-        return {"key": "eid", "move": CRESCENT_MOVE, "line": lang.say("idle_eid")}
-    if month == 9:
-        return {"key": "ramadan", "move": CRESCENT_MOVE, "line": lang.say("idle_ramadan")}
-    if today.month == 1 and today.day == 1:
-        return {"key": "new_year", "move": PARTY_MOVE, "line": lang.say("idle_new_year")}
-    return None
-
-
 def _moving(state: Dict[str, Any], now: datetime) -> bool:
     """Her own moves may play: he has not turned them off, nor asked for quiet till later."""
     muted = as_utc(state.get("muted_until"))
@@ -538,7 +303,7 @@ def configure(on: Optional[bool] = None, pace: Optional[str] = None,
     if on is not None:
         fields["off"] = not on
         if on:
-            fields["next_at"] = None
+            fields.update(next_at=None, muted_until=None)    # back now, whatever quiet he asked for before
     if talk is not None:
         fields["talk_off"] = not talk
     if fields:
@@ -656,7 +421,7 @@ def _moment(name: str, user_id: str, now: datetime, rng: random.Random) -> Optio
     if name == "waiting":
         return {"key": WAIT_MOVE, "move": WAIT_MOVE, "line": lang.say(rng.choice(WAIT_LINES))}
     if name in ("clock", "next", "weather", "date"):
-        line = _glance_line(name, user_id, local, _state())
+        line = glance_line(name, user_id, local, _state())
         return {"key": GLANCE_MOVE, "move": GLANCE_MOVE, "line": line} if line else None
     if name in ("birthday", "new_year"):
         return {"key": name, "move": PARTY_MOVE, "line": lang.say(f"idle_{name}")}
@@ -717,7 +482,7 @@ def not_coming() -> None:
 
 
 def coming_line(now: Optional[datetime] = None) -> str:
-    """The state block's line while he is on his way home (`brain/context.state_block`), or ""."""
+    """The state block's line while he is on his way home (`brain/context_state.state_block`), or ""."""
     from app.brain import lang
     from app.utils.time import zone_for
     from app.utils.user_profiles import current_user_id
@@ -842,9 +607,9 @@ def _bored_steps(state: Dict[str, Any], days: int, rng: random.Random) -> tuple:
     hearts = [m for m in BORED_SCENES if m in mine and m not in recent] or \
         [m for m in BORED_SCENES if m in mine]
     if not hearts:
-        return "look_around", _scene(SCENES["look_around"], days)
+        return "look_around", scene_of(SCENES["look_around"], days)
     heart = rng.choice(hearts)
-    return heart, _scene(BORED_SCENES[heart], days)
+    return heart, scene_of(BORED_SCENES[heart], days)
 
 
 def _bored_scene_beat(state: Dict[str, Any], now: datetime, days: int,
@@ -940,7 +705,7 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
     pace = state.get("pace") or DEFAULT_PACE
     if beat and pace in FILL_GAP_MS and beat.get("key") != WAIT_MOVE:
         local = now.astimezone(zone_for(user_id))
-        beat["fill"] = ",".join(_fill(state, local, days, rng, _cold(user_id)))
+        beat["fill"] = ",".join(_fill(state, local, days, rng, cold_now(user_id)))
         beat["gap"] = FILL_GAP_MS[pace]
     if beat:
         sent += _send(free, beat)

@@ -29,6 +29,7 @@ from driver import __main__ as machine_side
 from driver import agent as driven
 
 from app import config
+from app.brain import lang
 from app.features import browser_agent, browser_job, browser_store, browser_told, pricing, trace_store
 from app.integrations import driver_link, driver_page, heroku_dynos
 
@@ -168,7 +169,9 @@ def test_a_machine_that_cannot_be_had_ends_the_fill_and_never_runs_it_here(world
     _fill("en")
     row = _job(_last_job())
     assert row["status"] == browser_store.FAILED and why in row["error"]
-    assert why in browser_told.told({**row, "lang": "en"})
+    with lang.using("en"):
+        assert "the browser did not start" in browser_told.told({**row, "lang": "en"})
+        assert "the browser dropped" in browser_told.told({**row, "lang": "en", "error": "DriverError: the browser's machine went away"})
     # Its session is closed and its machine forgotten, as at any end.
     assert world.released == ["st1"] and driver_link._machines == {} and driver_link._waiting == {}
 

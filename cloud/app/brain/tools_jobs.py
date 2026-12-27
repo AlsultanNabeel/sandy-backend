@@ -2,7 +2,7 @@
 the code's own words, `job_stop` stops one («وقّفي المقارنة»). In the chat and on the call.
 
 A job only reads (`features/jobs`), so it asks no question. Offered only with the ``jobs``
-switch on (`tools._switched`); `context.JOBS_RULE` says when to use it.
+switch on (`tools._switched`); `prompt_rules.JOBS_RULE` says when to use it.
 """
 from __future__ import annotations
 

@@ -96,13 +96,17 @@ How you use it, by talking:
 
 - «ضيفي حليب وخبز» / "add milk and bread": added to shopping. «كمان حليب» adds to the amount.
 - «ذكّريني أتصل بأمي بكرا الساعة ٥» / "remind me to call mom tomorrow at 5".
-- «صرفت ٥٠ على البنزين» / "I spent 50 on gas": an expense, with its category.
+- «صرفت ٥٠ على البنزين» / "I spent 50 on gas": an expense, with its category. The first time she
+  asks which currency you count your spending in, and keeps it until you change it (in settings or
+  by telling her). «دفعت ٢٠ دولار» in another currency is saved in both: what you paid, and its
+  value in yours at that day's rate. If the rate can't be had she says so and fills it in later.
+  Change your currency and past expenses are worked out again, each at its own day's rate.
 - A photo of a receipt, with or without a word: she records it as an expense on the day printed on
-  it, with the shop, the total, the currency, a category and the lines she can read. Arabic and
-  English receipts both work. If one thing isn't clear (the total, the date, the currency) she asks
+  it, with the shop, the total, the currency, a category and every line, weights as weights, saying
+  what couldn't be read. Arabic and English receipts both work. If one thing isn't clear (the total, the date, the currency) she asks
   for just that. The same receipt sent twice, or a bill that isn't paid yet, waits for your yes; a
-  receipt in another currency, she asks what it came to in yours. One that shows no currency
-  is counted in the one you chose in settings, and she says so; with none chosen, she asks. Tap the
+  receipt in another currency is saved in both, like any expense. One that shows no currency is
+  counted in yours, and she says so. Tap the
   expense in the app to see what was bought and the price of each. «تراجعي» takes it back.
 - «تذكري إني بحب القهوة بلا سكر» / "remember I take my coffee black": a fact.
 - «شو عندي اليوم؟», «شو صرفت هالشهر؟», "summarize my week": she reads it back, and the code

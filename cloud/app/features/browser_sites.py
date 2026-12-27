@@ -154,8 +154,8 @@ def _host(name: Any) -> str:
 def trustable(host: str, site: str) -> bool:
     """An exact public hostname, of another site than ``site`` (never a wildcard, an address or a
     bare word)."""
-    from app.brain import browser_gate
-    return valid_site(host) and browser_gate.root_of(f"https://{host}") != browser_gate.root_of(f"https://{site}")
+    from app.brain import browser_gate_urls
+    return valid_site(host) and browser_gate_urls.root_of(f"https://{host}") != browser_gate_urls.root_of(f"https://{site}")
 
 
 def _kept(row: Dict[str, Any], key: str = "trusted") -> List[str]:

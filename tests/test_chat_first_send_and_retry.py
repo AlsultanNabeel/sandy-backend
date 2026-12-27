@@ -253,7 +253,7 @@ def test_a_slow_turn_answers_before_herokus_thirty_seconds_and_lands_for_the_ret
     still answering in time, and the turn it already paid for still finishes for the retry."""
     import threading
 
-    from app.api import server
+    from app.api import agent_api
     from app.brain import loop
 
     c, _, _ = env
@@ -263,7 +263,7 @@ def test_a_slow_turn_answers_before_herokus_thirty_seconds_and_lands_for_the_ret
         release.wait(5)
         return {"final_response": "خلصت"}
     monkeypatch.setattr(loop, "run_turn", slow_turn)
-    monkeypatch.setattr(server, "_ROUTE_BUDGET_S", 0.2)
+    monkeypatch.setattr(agent_api, "ROUTE_BUDGET_S", 0.2)
     body = {"message": "بحث طويل", "client_msg_id": uuid.uuid4().hex}
     r = c.post("/api/agent", json=body, headers=_h("u1"))
     assert r.status_code == 504 and r.get_json()["error"] == "still_processing"
@@ -282,7 +282,7 @@ def test_retries_without_an_id_cannot_pile_up_paid_turns(env, monkeypatch):
     so a user's turns still running are capped and the next one is refused before it is paid."""
     import threading
 
-    from app.api import server
+    from app.api import agent_api, answer_places
     from app.brain import loop
     from app.features import usage_store
 
@@ -296,16 +296,16 @@ def test_retries_without_an_id_cannot_pile_up_paid_turns(env, monkeypatch):
         return {"final_response": "خلصت"}
     monkeypatch.setattr(loop, "run_turn", slow_turn)
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: charged.append(a))
-    monkeypatch.setattr(server, "_ROUTE_BUDGET_S", 0.2)
+    monkeypatch.setattr(agent_api, "ROUTE_BUDGET_S", 0.2)
     codes = [c.post("/api/agent", json={"message": "بحث طويل"}, headers=_h("u1")).status_code
-             for _ in range(server._MAX_AGENT_TURNS_PER_USER + 1)]
+             for _ in range(answer_places.KIND_MAX["plain"] + 1)]
     other = c.post("/api/agent", json={"message": "بحث"}, headers=_h("u2")).status_code
     refused = c.post("/api/agent", json={"message": "بحث"}, headers=_h("u1"))
     release.set()
-    assert codes == [504] * server._MAX_AGENT_TURNS_PER_USER + [429]
+    assert codes == [504] * answer_places.KIND_MAX["plain"] + [429]
     assert refused.get_json()["error"] == "busy" and refused.get_json()["message"]
     assert other == 504, "another user was held back"
-    assert len(ran) == server._MAX_AGENT_TURNS_PER_USER + 1
+    assert len(ran) == answer_places.KIND_MAX["plain"] + 1
     assert len(charged) == len(ran), "a refused turn was charged"
     for _ in range(50):
         if c.post("/api/agent", json={"message": "هاي"}, headers=_h("u1")).status_code == 200:

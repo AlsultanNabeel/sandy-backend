@@ -2,9 +2,10 @@
 
 His values are read from his own words by code, never from the model's (`his_values`: his
 messages of the conversation, and his name from his profile, which she never asks him for):
-what follows a field's name («الاسم: نبيل», «phone 0599…»), an e-mail address, a phone
+what follows a field's name («الاسم: نبيل», «phone 0599…»), his words in a row as he talks
+(«باسم عمر خالد», `fill_spoken`: never a command, a field's name or a choice among them), an e-mail address, a phone
 number, a date (`_days`: «PickUp Date 2026-12-20», 7 Dec 2026, was refused as not his and
-always asked), and each word of his that is not a command («حطي»، «fill», «the form»).
+always asked; «بعد بكرا» is one too), a number in figures or in words («لأربعة»), and each word of his that is not a command («حطي»، «fill», «the form»).
 
 Before any value is typed (`vet_type`), any box ticked or option picked (`vet_choose`), it is
 checked against them: as he said it (a phone by its digits), never one that only looks like
@@ -26,7 +27,8 @@ import re
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-from app.brain import lang, when
+from app.brain import fill_spoken, lang, when
+from app.utils.nlp_normalizer import LATIN_DIGITS
 
 NOT_HIS, A_CHOICE, WRONG_FIELD = "not_his", "a_choice", "wrong_field"
 NAME, EMAIL, PHONE, DATE, TIME, NUMBER, TEXT = "name", "email", "phone", "date", "time", "number", "text"
@@ -54,6 +56,12 @@ _FILLER = frozenset("""
 حطي حط حطيلي عبي عبيلي عبيها املي امليلي اكتبي اكتب سجليني سجلي اعملي بدي بدك ابغى اريد لو سمحت من فضلك
 النموذج نموذج الفورم فورم الصفحه صفحه على في ب من مع و او هاد هاي هالنموذج فيه فيها الي اللي اسمي باسمي
 fill in out it the a an form page this that with my me please for on of to and or put enter use type sign up
+""".split())
+# What asks her to fill, and what a field is called: never at either end of his words in a row.
+_COMMANDS = frozenset("""
+حطي حط حطيلي عبي عبيلي عبيها عبيه املي امليلي اكتبي اكتب اكتبيلي سجليني سجلي سجليلي اعملي احجزي احجزيلي احجز
+النموذج نموذج الفورم فورم الصفحه صفحه هالنموذج باسم باسمي اسمي ورقمي رقمي ايميلي وايميلي الاسم اسم ورقم
+fill form page enter type sign put book name email phone number
 """.split())
 _FIELD_KINDS = ((EMAIL, re.compile(r"e-?mail|بريد|إيميل|ايميل", re.I)),
                 (PHONE, re.compile(r"phone|\btel\b|mobile|هاتف|جوال|موبايل|رقم", re.I)),
@@ -109,6 +117,8 @@ def _days(text: str, whole: bool = False) -> Set[str]:
                 out.add(date(int(y), int(mo), int(d)).isoformat())
             except ValueError:
                 continue
+    if whole and not out:
+        out.update(filter(None, [fill_spoken.day(text)]))
     return out
 
 
@@ -180,7 +190,7 @@ def his_values(said: Iterable[str], preferred_name: str = "") -> List[Dict[str, 
     if preferred_name:
         add(preferred_name, NAME)             # she has it: never asked for
     for message in said:
-        words = _URL.sub(" ", str(message or ""))
+        words = _URL.sub(" ", str(message or "").translate(LATIN_DIGITS))
         for m in _EMAIL.finditer(words):
             add(m.group(0), EMAIL)
         for m in _DATE.finditer(words):
@@ -191,6 +201,8 @@ def his_values(said: Iterable[str], preferred_name: str = "") -> List[Dict[str, 
             if sum(c.isdigit() for c in m.group(0)) >= 7:
                 add(m.group(0), PHONE)
                 rest = rest.replace(m.group(0), " ")
+        named, rest = fill_spoken.days(fill_spoken.in_figures(_norm(rest)))
+        out += [{"text": said, "kind": DATE, "norm": day} for said, day in named]
         for m in _TIME.finditer(rest):
             if _times(m.group(0)):
                 add(m.group(0), TIME)
@@ -211,7 +223,26 @@ def his_values(said: Iterable[str], preferred_name: str = "") -> List[Dict[str, 
                 if len(word) >= 2 and _norm(word) not in _FILLER and not _EMAIL.search(word) \
                         and not any(c.isdigit() for c in word):
                     add(word, TEXT)
+        for apart in (_EMAIL, _DATE, _PHONE):
+            words = apart.sub(f" {fill_spoken.APART} ", words)
+        out.append({"text": "", "kind": fill_spoken.RUN, "norm": _norm(fill_spoken.words(words))})
     return out
+
+
+def _in_his_words(values: List[Dict[str, str]], text: str, field: Dict[str, Any]) -> Optional[str]:
+    """Why ``text``, no value of his by itself, is not his own words in a row either (None when
+    it is): only for a name or a text, and never with a command, a field's name or a choice."""
+    kind, run = _field_kind(field), _norm(fill_spoken.words(text)).split()
+    if kind not in (TEXT, NAME) or not run or fill_spoken.APART in run or not fill_spoken.follows(" ".join(run), values):
+        return NOT_HIS
+    ends = {run[0], run[-1]}
+    if ends & _COMMANDS or all(w in _FILLER or w.isdigit() for w in run):
+        return NOT_HIS
+    if kind == NAME and (len(run) > 4 or any(w in _FILLER or w in _COMMANDS or w.isdigit() for w in run)):
+        return NOT_HIS
+    if any(_same(w, c) for w in run for c in field.get("choices") or []):
+        return A_CHOICE
+    return None
 
 
 def _field_kind(field: Dict[str, Any]) -> str:
@@ -250,9 +281,9 @@ def vet_type(values: List[Dict[str, str]], text: str, field: Dict[str, Any]) -> 
     matches = [v for v in values if (v["norm"] == digits if v["kind"] == PHONE else
                                      bool(days & set(v["norm"].split("|"))) if v["kind"] == DATE else
                                      bool(times & set(v["norm"].split("|"))) if v["kind"] == TIME else
-                                     v["norm"] == _norm(text))]
+                                     v["norm"] == _norm(text) and v["kind"] != fill_spoken.RUN)]
     if not matches:
-        return NOT_HIS
+        return _in_his_words(values, text, field)
     kind = _field_kind(field)
     if kind in (TEXT, NAME) and any(_same(text, c) for c in field.get("choices") or []):
         return A_CHOICE

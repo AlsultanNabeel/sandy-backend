@@ -91,6 +91,20 @@ def nearest(said: Said, today: date) -> Optional[date]:
     return min(days, key=lambda d: abs((d - today).days)) if days else None
 
 
+def past(said: Said, today: date) -> Optional[date]:
+    """The last of them up to today: the day of something that happened. None when it is still to come."""
+    if said.unsure:
+        return None
+    if said.month:
+        found = [said.on(today.year - n, 0) for n in range(1 if said.year else 5)]
+    else:
+        months = [today.replace(day=1)]
+        for _ in range(2):
+            months.append((months[-1] - timedelta(days=1)).replace(day=1))
+        found = [said.on(m.year, m.month) for m in months]
+    return next((d for d in found if d is not None and d <= today), None)
+
+
 def coming(said: Said, today: date, passed: bool) -> Optional[date]:
     """The next of them from today on; ``passed`` when its time today has gone. None when it
     cannot be: no such day, or a year already over."""

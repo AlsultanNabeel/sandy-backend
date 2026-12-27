@@ -10,6 +10,7 @@ ring's own time, and «every day at 8» is eight on whatever clock the user is o
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -42,6 +43,23 @@ def series_start(fire_at: datetime) -> str:
     return at.astimezone(USER_TZ).replace(tzinfo=None).isoformat(timespec="seconds")
 
 
+def month_end_rule(rule: str, at: datetime) -> str:
+    """A monthly ``rule`` of the 29th, 30th or 31st rings on a shorter month's last day too: the
+    rule says so itself, for the phone and the runner read it alike. Any other rule as it is."""
+    parts = dict(p.partition("=")[::2] for p in rule.removeprefix("RRULE:").split(";") if p)
+    if parts.get("FREQ") != "MONTHLY" or {"BYDAY", "BYSETPOS", "BYWEEKNO", "BYYEARDAY"} & set(parts):
+        return rule
+    said = parts.pop("BYMONTHDAY", "")
+    day = int(said) if said.isdigit() else at.astimezone(USER_TZ).day if not said else 0
+    if day < 29:
+        return rule
+    return (";".join(f"{k}={v}" for k, v in parts.items())
+            + f";BYMONTHDAY={','.join(str(d) for d in range(28, day + 1))};BYSETPOS=-1")
+
+
+_MONTH_END = re.compile(r";BYMONTHDAY=28(?:,\d\d)+;BYSETPOS=-1")
+
+
 def series_anchor(doc: Mapping[str, Any]) -> datetime:
     """Where a repeating row's series begins, on the user's current clock; a row saved
     before the start was kept is anchored at its own time."""
@@ -70,12 +88,13 @@ def add(kind: str, text: str, fire_at: datetime, payload: Optional[Mapping[str, 
     coll = _base.coll(_base.SCHEDULES)
     if coll is None:
         return ""
+    at = fire_at if fire_at.tzinfo else fire_at.replace(tzinfo=timezone.utc)
     doc = {
         "_id": doc_id or _base.new_id(),
         "kind": kind,
         "text": str(text or "").strip(),
         "fire_at": fire_at,
-        "recurrence": str(recurrence or "").strip(),
+        "recurrence": month_end_rule(str(recurrence or "").strip(), at),
         "payload": clean,
         "status": status,
         "created_at": created_at or _base.now(),
@@ -137,6 +156,11 @@ def update(schedule_id: str, *, text: Optional[str] = None,
         if payload is None:
             unset["payload.tries"] = ""
     if (fire_at is not None or recurrence is not None) and not keep_series:
+        rule = _MONTH_END.sub("", changes.get("recurrence", current.get("recurrence")) or "")
+        at = changes.get("fire_at", current["fire_at"])
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        if rule:   # counted from the day it is on now
+            changes["recurrence"] = month_end_rule(rule, at)
         if changes.get("recurrence", current.get("recurrence")):
             changes["series_start"] = series_start(changes.get("fire_at", current["fire_at"]))
         else:

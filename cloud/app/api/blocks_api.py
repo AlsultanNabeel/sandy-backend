@@ -28,19 +28,22 @@ from typing import Any, Dict, Mapping, Optional
 from flask import jsonify, request
 from pymongo.errors import DuplicateKeyError
 
+from app.api import answer_places
 from app.api._common import iso
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.api.auth_handlers import require_auth, require_tenant
 from app.api.metering import limit_response, paid_extra_or_error
 from app.blocks import _base, changes, entries, habits, items, schedules, tasks
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, KindError, get_kind
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain import summary
 from app.brain.lang import say
 from app.config import ROUTE_BUDGET_S
 from app.brain.categorize import categorize_later
 from app.brain import when as W
-from app.features import trace_store, users_store
+from app.brain.repeats import recurrence_rule
+from app.features import money, trace_store, users_store
+from app.utils.thread_pool import at_once
 from app.utils.user_profiles import current_user_id
 
 MAX_TEXT_CHARS = 2000
@@ -98,6 +101,44 @@ def _text(value: Any, *, required: bool) -> Optional[str]:
     if len(value) > MAX_TEXT_CHARS:
         raise _Invalid("text_too_long")
     return value.strip()
+
+
+def _sound(data: Mapping[str, Any]) -> None:
+    if isinstance(data.get("amount"), (int, float)) and not money.sound(data["amount"]):
+        raise _Invalid("invalid_amount")
+
+
+def _priced(data: Optional[Dict[str, Any]], at: Optional[datetime]) -> Optional[Dict[str, Any]]:
+    """An expense's data with its money worked out (`features/money`): never saved with no currency."""
+    data = {k: v for k, v in (data or {}).items() if k not in ("paid", "paid_currency", "rate")}
+    code = data.pop("currency", "")
+    if code and not users_store.is_currency(code):
+        raise _Invalid("invalid_currency")
+    if data.get("amount") is None:
+        return data
+    _sound(data)
+    uid = current_user_id()
+    mine = users_store.get_currency(uid)
+    if not mine:
+        if not code:
+            raise _Invalid("currency_needed")
+        if not money.choose(uid, code):
+            raise _Invalid("not_saved", 503)
+        mine = code
+    return {**data, **money.valued(data.pop("amount"), code or mine, mine, money.day_of(at))}
+
+
+def _his_value(data: Dict[str, Any], before: Mapping[str, Any], at: Any) -> Dict[str, Any]:
+    """An amount he changed on the card of an expense paid in another currency is his own word for
+    its value: what he paid stays, and no rate made it. A card the phone has not refreshed since it
+    was logged still holds what he paid alone."""
+    mine, code = users_store.get_currency(current_user_id()), money.code(data.get("currency"))
+    if mine and code not in ("", mine) and not data.get("paid_currency") and data.get("amount") is not None:
+        rest = {k: v for k, v in data.items() if k not in money.FIELDS}
+        return {**rest, **money.valued(data["amount"], code, mine, money.day_of(at))}
+    if data.get("paid_currency") and mine and data.get("amount") not in (None, before.get("amount")):
+        data = {**{k: v for k, v in data.items() if k != "rate"}, "currency": mine}
+    return data
 
 
 _CLIENT_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -273,6 +314,8 @@ def register_blocks_api(app):
         kind = str(body.get("kind") or "")
         text = _text(body.get("text"), required=True)
         data = _data(LOG, kind, body.get("data"))
+        if kind == "expense":
+            data = _priced(data, _when(body.get("at")))
         new_id = entries.add(kind, text, data, at=_when(body.get("at")), source="app", doc_id=cid)
         # The answer is the row as saved, read before the background category can land.
         out = _saved(new_id, entries.get, "data")
@@ -285,10 +328,12 @@ def register_blocks_api(app):
     def api_stats(claims):
         """My Life's numbers over the whole log (not the newest page the app holds): this
         month's spending in all and per category, his limit and currency, and habit progress."""
-        out = entries.stats()
+        mine = users_store.get_currency(current_user_id())
+        out, kept = (f.result() for f in at_once(lambda: entries.stats(currency=mine), habits.progress))
+        money.settle_later(current_user_id())
         out["budget"] = users_store.get_budget(current_user_id())
-        out["currency"] = users_store.get_currency(current_user_id())
-        out["habit_progress"] = habits.progress()
+        out["currency"] = mine
+        out["habit_progress"] = kept
         return jsonify(out), 200
 
     @app.route("/api/undo", methods=["POST"])
@@ -312,6 +357,8 @@ def register_blocks_api(app):
         # On the trace as her own undo is, so «شو آخر شي عملتيه؟» knows of it (`features/self_state`).
         trace = trace_store.Trace(current_user_id(), "board")
         done = changes.undo(picked)
+        if not done:   # each was changed again since: nothing is back, and none is said to be
+            raise _Invalid("nothing_to_undo", 404)
         trace.add_tool("undo", {}, {"ok": bool(done), "reply": f"{said}: " + "، ".join(n for n in names[:3] if n)})
         trace.finish(reply=said, routed_by="undo")
         return jsonify({"ok": True, "undone": done, "said": said}), 200
@@ -322,7 +369,7 @@ def register_blocks_api(app):
     def api_budget(claims):
         """{amount}: the monthly spending limit; 0 removes it."""
         amount = _body().get("amount")
-        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 0:
+        if not money.sound(amount) and money.number(amount) != 0:
             raise _Invalid("invalid_amount")
         if not users_store.set_budget(current_user_id(), float(amount)):
             raise _Invalid("not_saved", 503)
@@ -336,7 +383,7 @@ def register_blocks_api(app):
         code = _body().get("currency")
         if not users_store.is_currency(code):
             raise _Invalid("invalid_currency")
-        if not users_store.set_currency(current_user_id(), code):
+        if not money.choose(current_user_id(), code):
             raise _Invalid("not_saved", 503)
         return jsonify({"ok": True, "currency": code}), 200
 
@@ -353,6 +400,10 @@ def register_blocks_api(app):
             # Re-seal it, and never embed what is kept encrypted.
             text, embed = _sealed(text)[0], False
         data = _data(LOG, current["kind"], body.get("data"))
+        if data is not None and current["kind"] == "expense":
+            if data.get("amount") != (current.get("data") or {}).get("amount"):
+                _sound(data)
+            data = _his_value(data, current.get("data") or {}, current.get("at"))
         ok = entries.update(entry_id, text=text, data=data, at=_when(body.get("at")), embed=embed)
         out = _found(ok, entry_id, entries.get, "data")
         if data is not None:
@@ -447,7 +498,7 @@ def register_blocks_api(app):
     def _rule(value: Any) -> Optional[str]:
         if value is None:
             return None
-        rule = W.recurrence_rule(value if isinstance(value, str) else "?")
+        rule = recurrence_rule(value if isinstance(value, str) else "?")
         if rule is None:
             raise _Invalid("invalid_recurrence")
         return rule
@@ -608,6 +659,7 @@ def register_blocks_api(app):
     # ── summary ──────────────────────────────────────────────────────────────
     @app.route("/api/summary", methods=["POST"])
     @require_tenant
+    @answer_places.made
     @_answers_invalid
     def api_summary(claims):
         body = _body()

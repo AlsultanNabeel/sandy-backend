@@ -18,6 +18,7 @@ struct LogView: View {
     @State private var editing: LogEntry?
     @State private var summary: String?
     @State private var summarizing = false
+    @State private var bringing = false
     @State private var search = ""
     @ObservedObject private var lifeStats = LifeStatsStore.shared
     @State private var spending: SpendingOpen?
@@ -94,6 +95,7 @@ struct LogView: View {
                     }
                 }
             }
+            if store.hasOlder, query.isEmpty { olderButton.blockRow() }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -120,6 +122,10 @@ struct LogView: View {
             async let numbers: Void = isLife ? lifeStats.load(api: state.api, withProjects: true) : ()
             _ = await (rows, numbers)
         }
+        .refreshOnReturn {
+            // Not over the older pages he brought: a load keeps only the newest.
+            if store.entries.count <= LogStore.page { await store.load(api: state.api) }
+        }
         .onChange(of: store.kind) { Task { await store.load(api: state.api) } }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             lifeSearch.forget()
@@ -138,8 +144,8 @@ struct LogView: View {
                                 isNew: true, logKinds: kinds.logKinds,
                                 save: { new in
                                     Task { _ = await store.add(api: state.api, kind: new.kind, text: new.trimmed,
-                                                               amount: new.expenseAmount, category: new.expenseCategory,
-                                                               at: new.time) }
+                                                               amount: new.expenseAmount, currency: new.expenseCurrency,
+                                                               category: new.expenseCategory, at: new.time) }
                                 }, dismiss: { adding = false })
             }
             .environmentObject(lang)
@@ -201,9 +207,26 @@ struct LogView: View {
         .buttonStyle(.plain)
     }
 
+    private var olderButton: some View {
+        Button {
+            bringing = true
+            Task {
+                await store.loadOlder(api: state.api)
+                bringing = false
+            }
+        } label: {
+            Group { if bringing { LoadingDots() } else { Text(lang.s("blocks.older")) } }
+                .font(Theme.Typography.callout)
+                .foregroundColor(Theme.Colors.accent)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(bringing)
+    }
+
     private var summaryMenu: some View {
         Menu {
-            ForEach(["today", "week", "month", "year"], id: \.self) { period in
+            ForEach(["today", "yesterday", "week", "last_week", "month", "last_month", "year"], id: \.self) { period in
                 Button(lang.s("blocks.period." + period)) { summarize(period) }
             }
         } label: {
@@ -226,6 +249,17 @@ struct LogView: View {
         }
     }
 
+    /// The amount; with its currency's name when that is not his own, or its value is not known yet.
+    private func money(_ entry: LogEntry) -> String? {
+        if let amount = entry.amount {
+            guard let code = entry.currency, !entry.isIn(lifeStats.stats.currency) else {
+                return AppLocale.number(amount)
+            }
+            return CurrencyRow.said(amount, code)
+        }
+        return entry.paid.map { CurrencyRow.said($0.amount, $0.currency) }
+    }
+
     private func row(_ entry: LogEntry) -> some View {
         let k = kinds.kind(entry.kind, .log)
         return HStack(alignment: .top, spacing: Theme.Spacing.md) {
@@ -244,8 +278,8 @@ struct LogView: View {
                 .foregroundColor(Theme.Colors.secondaryText)
             }
             Spacer(minLength: 0)
-            if let amount = entry.amount {
-                Text(amount.formatted(.number.precision(.fractionLength(0...2)).locale(AppLocale.current)))
+            if let money = money(entry) {
+                Text(money)
                     .font(Theme.Typography.headline)
                     .foregroundColor(Theme.Colors.success)
             }
@@ -254,7 +288,7 @@ struct LogView: View {
         .onTapGesture { editing = entry }
         .blockCard()
         .rowAccessibility(label: [k?.label(lang.lang) ?? "", entry.text,
-                                  entry.amount.map { AppLocale.number($0) } ?? "",
+                                  money(entry) ?? "",
                                   BlockDate.text(entry.at) ?? ""]
                                     .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
                           hint: lang.s("a11y.rowHint"), open: { editing = entry },

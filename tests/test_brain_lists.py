@@ -9,7 +9,7 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app.blocks import entries, items, schedules
-from app.brain import context, tools
+from app.brain import context_state, tools
 from app.brain.ctx import TurnCtx
 from app.utils import time as T
 from app.utils.user_profiles import active_user_profile_context
@@ -68,12 +68,11 @@ def test_an_item_gets_its_priority_details_and_a_new_list(tenant):
     assert items.get(idea)["list"] == "plans"
 
 
-def test_cancel_a_reminder_reaches_reminders_only_and_a_sealed_message_stays_sealed(tenant):
+def test_a_sealed_message_stays_sealed_and_a_scene_s_own_timer_is_not_his(tenant):
     later = datetime.now(timezone.utc) + timedelta(days=3)
     schedules.add("message_to_future_self", "سر بيني وبينك", later)
     schedules.add("scene", "light → off", later)
-    out = _run("schedule_cancel", match_text="سر بيني وبينك")
-    assert out["ok"] is False
+    assert _run("schedule_cancel", match_text="light → off")["ok"] is False
     rows = _run("recall", query="")["rows"]
     texts = [r["text"] for r in rows]
     assert "سر بيني وبينك" not in texts and "light → off" not in texts
@@ -87,7 +86,7 @@ def test_a_long_list_still_shows_the_newest_and_the_soonest(tenant):
     soon = items.add("tasks", "موعد قريب", due=datetime.now(timezone.utc) + timedelta(hours=2),
                      created_at=old - timedelta(days=1))
     newest = items.add("tasks", "أحدث مهمة")
-    block = context.state_block()
+    block = context_state.state_block()
     assert f"#{soon}" in block and f"#{newest}" in block
 
 
@@ -142,7 +141,7 @@ def test_an_alarm_reminder_is_marked_and_can_be_unmarked(tenant):
     assert schedules.get(out["id"])["payload"] == {"important": True}      # keeps to a Focus
     loud = _run("schedule", kind="reminder", text="الطيارة", in_minutes=90, important=True, break_focus=True)
     assert schedules.get(loud["id"])["payload"] == {"important": True, "break_focus": True}
-    assert "منبه" in context.state_block()
+    assert "منبه" in context_state.state_block()
     _run("schedule_update", id=out["id"], important=False, confirmed=True)
     assert schedules.get(out["id"])["payload"]["important"] is False
 

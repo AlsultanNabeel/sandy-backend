@@ -15,6 +15,7 @@ words around it are never kept. The same rule twice is kept once (`matching.matc
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -23,6 +24,7 @@ from pymongo.errors import PyMongoError
 from app.blocks._base import new_id, noted, out
 from app.brain.matching import match_key
 from app.db import get_db
+from app.utils.one_at_a_time import in_turn
 from app.utils.tenant_db import scoped
 from app.utils.user_profiles import current_user_id
 
@@ -107,6 +109,23 @@ def active() -> List[Dict[str, Any]]:
     return [r for r in listed() if r.get("status") == ACTIVE]
 
 
+_NO_EMOJI = re.compile(r"(?:بلا|بدون|من ?غير|ما (?:ت|بد)|لا ت|ولا|وقفي|بطلي|\bno\b|without|don'?t|stop|never).{0,25}(?:[إاأ]ي?موجي|[إاأ]يموجيز|emojis?|سمايل)", re.I)
+_EMOJI = re.compile("[ \t]*[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u23E9-\u23FA\u25B6\u25C0\u2139][\uFE0F\u200D\U0001F3FB-\U0001F3FF]*")
+
+
+def without_emoji(text: str, user_id: str) -> str:
+    """``text`` with no emoji when a rule of his asks for none: the sentences that are ours carry
+    one too, and no model writes them. Read only for a text that has any."""
+    if not _EMOJI.search(text or "") or not offered(user_id):
+        return text
+    try:
+        ruled = any(_NO_EMOJI.search(str(r.get("text") or "")) for r in active())
+    except PyMongoError:
+        logger.warning("[rules] his rules were not read", exc_info=True)
+        return text
+    return _EMOJI.sub("", text).strip() if ruled else text
+
+
 def get(rule_id: str) -> Optional[Dict[str, Any]]:
     coll = _coll()
     return out(coll.find_one({"_id": str(rule_id)})) if coll is not None and rule_id else None
@@ -123,6 +142,7 @@ def room_for(replaces: Optional[str] = None) -> bool:
     return bool(replaces and get(replaces)) or len(active()) < MAX_RULES
 
 
+@in_turn(COLLECTION)
 def add(text: str, *, language: str, source: str = "chat",
         replaces: Optional[str] = None) -> Dict[str, Any]:
     """{"rule", "exists"}: the rule saved, or his rule with the same words already. The rule
@@ -156,6 +176,9 @@ def update(rule_id: str, *, text: Optional[str] = None,
     changes: Dict[str, Any] = {}
     if text is not None:
         changes["text"] = clean(text)
+        twin = same(changes["text"])
+        if twin and twin["id"] != rule_id:
+            raise Refused("same_words")
     if status is not None:
         if status not in (ACTIVE, PAUSED):
             raise ValueError("status is active or paused")

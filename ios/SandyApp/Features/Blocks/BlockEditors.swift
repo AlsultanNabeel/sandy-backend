@@ -72,6 +72,30 @@ enum EditTimes {
         return ""
     }
 
+    private static let dayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
+
+    /// The weekdays a weekly rule names (1 = Sunday … 7 = Saturday); none for any other.
+    static func weekdays(_ rule: String?) -> Set<Int> {
+        guard repeatName(rule) == "weekly",
+              let list = (rule ?? "").uppercased().components(separatedBy: "BYDAY=").dropFirst().first
+        else { return [] }
+        return Set(list.prefix(while: { $0 != ";" }).split(separator: ",").compactMap { code in
+            dayCodes.firstIndex(of: String(code)).map { $0 + 1 }
+        })
+    }
+
+    /// Every week on these days, as the server keeps it.
+    static func weeklyRule(on days: Set<Int>) -> String {
+        "FREQ=WEEKLY;BYDAY=" + days.sorted().map { dayCodes[$0 - 1] }.joined(separator: ",")
+    }
+
+    /// `time`, or the first of `days` after it at the same clock.
+    static func first(on days: Set<Int>, from time: Date) -> Date {
+        let cal = Calendar.current
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: time) }
+            .first { days.contains(cal.component(.weekday, from: $0)) } ?? time
+    }
+
     /// "18:30" as today at that time.
     static func clock(_ text: String?) -> Date? {
         let parts = (text ?? "").split(separator: ":").compactMap { Int($0) }

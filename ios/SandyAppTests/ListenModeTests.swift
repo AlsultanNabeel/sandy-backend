@@ -11,6 +11,7 @@ final class ListenModeTests: XCTestCase {
         var onSpeaking: ((Bool) -> Void)?
         var onLost: (() -> Void)?
         func start(duplex: Bool) throws {}
+        func setMuted(_ on: Bool) {}
         func stop() {}
         func enqueuePlayback(_ data: Data) {}
         func flushPlayback() {}

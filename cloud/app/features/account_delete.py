@@ -203,11 +203,15 @@ def _erase(user_id: str, names: List[str]) -> Dict[str, Any]:
         return {"ok": False, "error": "no_store"}
 
     # What still runs for him stops first, or it writes again into what was erased: his work in
-    # the background, his calls, and his browser's sessions (Steel would keep them a quarter hour).
+    # the background, his calls, the replies being written, and his browser's sessions (Steel would keep them a quarter hour).
     from app.api.voice_ws import calls
-    from app.features import browser_sessions, connections, jobs
+    from app.features import browser_sessions, connections, jobs, threads
     jobs.stop_for(user_id)
     calls.end_for(user_id)
+    try:
+        threads.stop_all(db, user_id)
+    except (PyMongoError, RuntimeError):
+        logger.warning("[delete] his replies were not stopped for %s", user_id, exc_info=True)
     try:
         browser_sessions.stop_for(user_id)
     except (PyMongoError, RuntimeError, OSError):
@@ -311,14 +315,10 @@ def wipe_account_data(user_id: str, keep_nodes: bool = True) -> Dict[str, Any]:
 
 
 def revoke_sessions(user_id: str) -> bool:
-    """A delete's first step: every token of the account dies now, on this worker at
-    once and on the others within the minute their kept answer lives."""
-    from app.api.auth_handlers import forget_generation
+    """A delete's first step: every token of the account dies now, on every worker."""
     from app.features.users_store import move_token_generation
 
-    moved = move_token_generation(user_id)
-    forget_generation(user_id)
-    return moved
+    return move_token_generation(user_id)
 
 
 def delete_account(user_id: str) -> Dict[str, Any]:
@@ -342,10 +342,6 @@ def delete_account(user_id: str) -> Dict[str, Any]:
     from app.utils.tenant_version import forget
 
     forget(user_id)
-    # Its tokens stop at once on this worker, within a minute on the others.
-    from app.api.auth_handlers import forget_generation
-
-    forget_generation(user_id)
     try:
         from app.api.voice_ws.tools import clear_instruction_cache
 

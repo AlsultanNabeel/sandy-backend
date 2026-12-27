@@ -7,6 +7,12 @@ extension ChatView {
         VStack(spacing: Theme.Spacing.xs) {
             if store.editingLast { editBanner }
             if !composer.items.isEmpty { AttachmentStrip(composer: composer) }
+            if !composer.notice.isEmpty {
+                Text(composer.notice)
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.warn)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             RobotVoiceNotice()
             inputRow
         }
@@ -88,31 +94,40 @@ extension ChatView {
         .accessibilityLabel(lang.s("a11y.stop"))
     }
 
+    /// He found the menu: the tip that teaches it goes.
+    private func usedMenu() { MessageActionsTip().invalidate(reason: .actionPerformed) }
+
     /// Copy, share and pick text on every message; write the last reply again; edit the
     /// last line of yours.
     @ViewBuilder
     private func menu(for m: ChatMessage) -> some View {
-        Button { UIPasteboard.general.string = words(m) } label: {
+        Button { usedMenu(); UIPasteboard.general.string = words(m) } label: {
             Label(lang.s("chat.copy"), systemImage: "doc.on.doc")
         }
         ShareLink(item: words(m)) { Label(lang.s("chat.share"), systemImage: "square.and.arrow.up") }
-        Button { selecting = SelectableMessage(text: words(m)) } label: {
+        Button { usedMenu(); selecting = SelectableMessage(text: words(m)) } label: {
             Label(lang.s("chat.selectText"), systemImage: "selection.pin.in.out")
         }
         if !store.replying, !store.stopping, m.role == "sandy", m.id == store.messages.last?.id {
-            Button { regenerate() } label: {
+            Button { usedMenu(); regenerate() } label: {
                 Label(lang.s("chat.regenerate"), systemImage: "arrow.clockwise")
             }
         }
         if !store.replying, !store.stopping, m.role == "user",
            m.id == store.messages.last(where: { $0.role == "user" })?.id {
             Button {
+                usedMenu()
                 sentEcho = nil              // the line he edits is no echo
                 input = m.text
                 store.editingLast = true
                 inputFocused = true
             } label: {
                 Label(lang.s("chat.editMessage"), systemImage: "pencil")
+            }
+        }
+        if !store.replying, !store.stopping, m.offlineSince != nil {
+            Button(role: .destructive) { store.dropWaiting(state.api, m) } label: {
+                Label(lang.s("chat.offline.delete"), systemImage: "trash")
             }
         }
     }
@@ -178,7 +193,8 @@ extension ChatView {
     }
 
     /// Under a line that did not go through: written offline, it waits for the internet and goes
-    /// by itself, and past its window asks; a tap sends it now in every case.
+    /// by itself, and past its window asks; a tap sends it now in every case, and the bin beside it
+    /// drops it unsent.
     private func retryButton(_ m: ChatMessage) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let (words, icon) = m.offlineSince == nil ? ("chat.retry", "arrow.clockwise")
@@ -194,6 +210,18 @@ extension ChatView {
                 }
                 .buttonStyle(.plain)
                 .disabled(store.replying || store.stopping)
+                if m.offlineSince != nil {
+                    Button { store.dropWaiting(state.api, m) } label: {
+                        Image(systemName: "trash")
+                            .font(Theme.Typography.caption)
+                            .foregroundColor(Theme.Colors.secondaryText)
+                            .padding(.horizontal, Theme.Spacing.sm)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.replying || store.stopping)
+                    .accessibilityLabel(lang.s("chat.offline.delete"))
+                }
             }
         }
     }
@@ -209,8 +237,8 @@ extension ChatView {
             let reply = await run()
             // Said by the robot already: the phone does not say it a second time.
             if voiceReplies, onScreen, let reply, !RobotVoice.shared.spokeLast {
-                speech.readReply(reply, localeID: voiceLocaleID) {
-                    try? await state.api.synthesizeVoice(text: reply)
+                speech.readReply(reply, localeID: voiceLocaleID) { piece in
+                    try? await state.api.synthesizeVoice(text: piece)
                 }
             }
         }

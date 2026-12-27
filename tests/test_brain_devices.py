@@ -115,8 +115,20 @@ def test_a_scene_with_the_room_offline_says_so(room, monkeypatch):
 
 
 def test_device_timers_show_in_the_state(room):
-    from app.brain import context
+    from app.brain import context_state
     later = datetime.now(timezone.utc) + timedelta(hours=1)
     sid = schedules.add("scene", "المكيف → off", later, {"device": "ac", "value": "off", "asked": True})
-    block = context.state_block()
+    block = context_state.state_block()
     assert f"#{sid}" in block and "أجهزته:" in block and "المكيف (ac، الصالة)" in block
+
+
+def test_a_part_of_a_name_is_settled_by_the_whole_name_he_said(room):
+    said = TurnCtx(user_id="userA", message="طفي ضو المطبخ")
+    assert "ضو المطبخ" in tools.execute("device_control", {"device": "المطبخ", "action": "off"}, said)["reply"]
+    both = TurnCtx(user_id="userA", message="طفي ضو المطبخ وضو الصالة")
+    assert not tools.execute("device_control", {"device": "الضو", "action": "off"}, both)["ok"]
+
+
+def test_a_name_spelled_another_way_is_the_same_device(room):
+    assert _run("device_control", device="المكيّف", action="off")["ok"]
+    assert _run("device_control", device="ضو الصاله", action="off")["ok"]

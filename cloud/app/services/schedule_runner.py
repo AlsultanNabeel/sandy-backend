@@ -16,10 +16,11 @@ ever. What firing means per kind:
                    phones that did not arm it, with the phone's reminder category and
                    keys so «later» and «done» work on it; the user's robot, when it is
                    on, plays the alert and shows the reminder on its face (only the face
-                   in quiet hours); stale by > 15 min: no push, no ring, still settled.
-  scene            a scene's timed revert (`scene_store.apply_scene` writes it), sent
-                   through `scene_store._actuate`; a miss retries a minute later, up to
-                   MAX_TIMER_TRIES.
+                   in quiet hours, or in a focus session it was not asked to break); late by
+                   > 15 min (the server was away): the push says when it was due, no ring.
+  scene            a scene's timed revert (`scene_store.apply_scene` writes it), or a device's
+                   command he set for later, sent through `scene_store._actuate`; a miss retries
+                   a minute later, up to MAX_TIMER_TRIES, and then he is told by a push.
   daily_nudge,
   summary_nudge    push text only; "failed" when no device took it.
   weekly_summary   his week told (`features/weekly_summary.py`) by email and push; ok when one took
@@ -48,6 +49,7 @@ from app.blocks import _base, schedules
 from app.features import notify_prefs, push_tokens_store
 from app.brain import lang
 from app.services import apns
+from app.services.crew import Crew
 from app.utils import stopping
 from app.utils.time import USER_TZ, as_utc, zone_for
 from app.utils.user_profiles import active_user_profile_context, as_user
@@ -57,11 +59,13 @@ logger = logging.getLogger(__name__)
 RUNNABLE = ("task", "reminder", "scene", "daily_nudge", "summary_nudge", "weekly_summary")
 # The phone's own reminder category and keys (NotificationManager.reminderCategory & co.).
 REMINDER_CATEGORY = "SANDY_REMINDER"
-# A reminder this late is not pushed: the phone already rang it, or it is stale news.
+# A reminder this late is news of one he missed, not a ring: it says when it was due.
 LOOKBACK_MIN = 15
 MAX_PER_TICK = 50
 # How long a claim holds a row: firing takes seconds; past this the worker is taken as gone.
 CLAIM_LEASE = timedelta(minutes=5)
+# A task asks the model and the web, and can take longer than that.
+TASK_LEASE = timedelta(minutes=20)
 MAX_FIRE_TRIES = 3
 # The reminders' own tick. The minute tick counts from the worker's boot, not the clock, so a
 # reminder at 10:00:00 rang on the robot up to a minute after the phone; this one runs every
@@ -70,6 +74,12 @@ REMINDER_TICK_S = 5
 REMINDER_ONLY = ("reminder",)
 TASK_ONLY = ("task",)
 QUICK = tuple(k for k in RUNNABLE if k not in TASK_ONLY)
+FOCUS = ("focus",)          # not rows: the phases that are over (`_move_focus`)
+UPKEEP = ("upkeep",)        # nor these: the steps of `run_upkeep`, each by its name
+# Who does each tick's work, accounts side by side (`crew`): no account waits on another's slow
+# push, robot or task. The reminders' tick goes on soonest, being the one he hears the clock by.
+CREWS = {REMINDER_ONLY: Crew("reminders", 6, 3), QUICK: Crew("schedules", 4, 20), TASK_ONLY: Crew("tasks", 2, 20),
+         FOCUS: Crew("focus", 2, 20), UPKEEP: Crew("upkeep", 2, 50)}
 # How long a reminder stays on her face. A `text:` line has no expiry on the board, so the
 # server takes it down; only if it is still the last thing put on that screen.
 FACE_HOLD_S = 30
@@ -118,7 +128,7 @@ def next_occurrence(recurrence: str, first: datetime, after: datetime,
     `schedules.series_anchor`) strictly after ``after``; None when it ended."""
     # Anchored in local time so "every day at 8" survives DST changes.
     start = first.astimezone(zone)
-    rule = rrulestr(recurrence.removeprefix("RRULE:"), dtstart=start)
+    rule = rrulestr(schedules.month_end_rule(recurrence, start).removeprefix("RRULE:"), dtstart=start)
     nxt = rule.after(after.astimezone(zone), inc=False)
     return nxt.astimezone(timezone.utc) if nxt else None
 
@@ -158,7 +168,7 @@ def _claim(coll, doc: Dict[str, Any], now: datetime) -> Optional[datetime]:
             logger.warning("[schedules] %s %s claimed %d times and never settled; marked failed",
                            doc["kind"], doc["_id"], MAX_FIRE_TRIES)
         return None
-    lease = now + CLAIM_LEASE
+    lease = now + (TASK_LEASE if doc.get("kind") in TASK_ONLY else CLAIM_LEASE)
     res = coll.update_one(held, {"$set": {"claimed_until": lease, "fire_tries": tries}})
     return lease if res.modified_count == 1 else None
 
@@ -262,7 +272,8 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
         # A reminder still rings on the phone; a push-only nudge reached no one.
         return (True, "") if kind == "reminder" else (False, "apns not configured")
     if kind == "reminder" and late:
-        return True, ""
+        from app.brain import when
+        text = lang.say("reminder_late", text=text, time=when.said(doc["fire_at"]))
     # The user's switches: a kind turned off is settled without a push; quiet hours push silently.
     wanted, silent = notify_prefs.push_rule(uid, kind, now)
     if not wanted:
@@ -316,7 +327,7 @@ def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]
         from app.features import device_store
         from app.integrations import robot_link
         sends = []
-        if not silent:
+        if not silent and not _held_by_focus(doc):
             sends += [(d, "alert") for d in device_store.devices_on_output("buzzer") if d.get("online")]
         note = _face_note(doc, uid, text) if doc else ""
         sends += [(d, _screen_payload(d, text, note))
@@ -334,6 +345,13 @@ def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]
                     _later(now + timedelta(seconds=hold), _face_done, uid, d["name"], payload)
     except (PyMongoError, OSError, RuntimeError) as exc:  # the robot never fails a reminder
         logger.warning("[schedules] robot ring for %s failed: %s", uid, exc)
+
+
+def _held_by_focus(doc: Optional[Dict[str, Any]]) -> bool:
+    """In a focus session only an alarm he let through it makes a sound; the rest show on her face."""
+    from app.features import focus_store
+    session = None if ((doc or {}).get("payload") or {}).get("break_focus") else focus_store.active_focus()
+    return bool(session) and session.get("phase") != "break"
 
 
 def _screen_payload(d: Dict[str, Any], text: str, note: str) -> str:
@@ -415,8 +433,17 @@ def _face_text(text: str, limit: int = 250) -> str:
     return shown
 
 
+def _tell_missed(doc: Dict[str, Any], uid: str, now: datetime) -> None:
+    """A device's command that never reached it: he asked for it, so he is told it was not done."""
+    wanted, silent = notify_prefs.push_rule(uid, "reminder", now)
+    if apns.is_configured() and wanted:
+        _push(push_tokens_store.tokens_for_user(uid), lang.say("timer_missed", text=str(doc.get("text") or "")),
+              {"kind": doc["kind"], "schedule_id": doc["_id"]}, silent=silent)
+
+
 def _settle_failure(coll, doc: Dict[str, Any], lease: datetime, nxt: Optional[datetime],
-                    error: str, now: datetime) -> None:
+                    error: str, now: datetime) -> bool:
+    """Whether that was its last try."""
     # Import here for the same reason as in _fire.
     from app.features.scene_store import MAX_TIMER_TRIES
     most = (MAX_TIMER_TRIES if doc["kind"] == "scene"
@@ -426,10 +453,11 @@ def _settle_failure(coll, doc: Dict[str, Any], lease: datetime, nxt: Optional[da
         if tries < most:
             _settle(coll, doc, lease, {"fire_at": now + timedelta(minutes=1), "fired_at": now,
                                        "payload.tries": tries, "last_error": error})
-            return
+            return False
     # A recurring row stays armed for its next time; the error is kept on it.
     change: Dict[str, Any] = ({"fire_at": nxt} if nxt else {"status": "failed"})
     _settle(coll, doc, lease, {**change, "fired_at": now, "last_error": error})
+    return True
 
 
 def run_due(uid: str, now: Optional[datetime] = None,
@@ -444,10 +472,12 @@ def _run_due(uid: str, now: Optional[datetime], kinds: Tuple[str, ...]) -> Dict[
     now = now or datetime.now(timezone.utc)
     coll = _base.coll(_base.SCHEDULES)
     counts = {"fired": 0, "failed": 0}
+    began = time.monotonic()
     if coll is None:
         return counts
     for doc in list(coll.find(_due_query(now, kinds)).sort("fire_at", 1).limit(MAX_PER_TICK)):
-        lease = _claim(coll, doc, now)
+        # Held from now, not from the round's start: the rows before it may have taken minutes.
+        lease = _claim(coll, doc, now + timedelta(seconds=round(time.monotonic() - began)))
         if lease is None:
             if int(doc.get("fire_tries") or 0) >= MAX_FIRE_TRIES:
                 counts["failed"] += 1
@@ -463,7 +493,8 @@ def _run_due(uid: str, now: Optional[datetime], kinds: Tuple[str, ...]) -> Dict[
             _settle_fired(coll, doc, lease, nxt, now)
         else:
             counts["failed"] += 1
-            _settle_failure(coll, doc, lease, nxt, error, now)
+            if _settle_failure(coll, doc, lease, nxt, error, now) and doc["kind"] == "scene":
+                _tell_missed(doc, uid, now)
     return counts
 
 
@@ -477,30 +508,30 @@ def run_due_tasks(mongo_db) -> int:
 
 def run_all_due(mongo_db) -> int:
     """One tick over every tenant with something due but its tasks (`run_due_tasks`); returns how
-    many fired. Then what the channels hold for a task's results goes, for each account it may
-    (`notify.flush`)."""
+    many fired. Then the focus phases that are over: he is waiting for their bell."""
     total = _fire_tenants(mongo_db, None, QUICK)
-    _flush_held(mongo_db)
-    _scan_routines(mongo_db)
-    _finish_listening(mongo_db)
-    _sweep_jobs()
     _move_focus(mongo_db)
-    _idle_life(mongo_db)
-    _night_updates(mongo_db)
     _ticked["schedules"] = time.monotonic()
     return total
 
 
+def run_upkeep(mongo_db) -> None:
+    """The minute's work no one waits for, a job of its own, so a slow mail service or model holds
+    no scene or bell: what the channels hold for a task's results goes, for each account it may
+    (`notify.flush`), the night's scan, what a restart cut off, her idle moves, the night's updates.
+    One that is slow or fails keeps none of the others."""
+    steps = {"mail": _flush_held, "routines": _scan_routines, "listening": _finish_listening,
+             "jobs": _sweep_jobs, "idle": _idle_life, "updates": _night_updates}
+    CREWS[UPKEEP].round(steps, lambda name: steps[name](mongo_db) or 0)
+
+
 def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> int:
-    """Every tenant with a due row of ``kinds``, each in its own scope; how many fired."""
-    total = 0
-    for uid in users_with_due(mongo_db, now, kinds):
-        try:
-            with active_user_profile_context(as_user(uid)):
-                total += run_due(uid, now, kinds)["fired"]
-        except Exception as exc:  # noqa: BLE001 — one tenant never stops the tick
-            logger.warning("[schedules] user %s failed: %s", uid, exc)
-    return total
+    """Every tenant with a due row of ``kinds``, each in its own scope; how many fired in the
+    tick's own time (`crew`)."""
+    def due(uid: str) -> int:
+        with active_user_profile_context(as_user(uid)):
+            return run_due(uid, now, kinds)["fired"]
+    return CREWS[kinds].round(users_with_due(mongo_db, now, kinds), due)
 
 
 def run_due_reminders(mongo_db, now: Optional[datetime] = None) -> int:
@@ -513,12 +544,13 @@ def run_due_reminders(mongo_db, now: Optional[datetime] = None) -> int:
 
 def health() -> Dict[str, Any]:
     """Whether this process still rings his reminders: ``{"ok", "age_s"}``, the seconds since each
-    tick last went through. Empty where another worker holds the job."""
+    tick last went through, or an account's due work has waited for a worker. Empty where another worker holds the job."""
     from app.utils.process_leader import leads
     if not leads("schedulers"):
         return {}
     now = time.monotonic()
-    age = {name: int(now - at) for name, at in _ticked.items()}
+    waits = {crew.name: crew.longest_wait_s() for crew in CREWS.values()}
+    age = {name: int(max(now - at, waits.get(name, 0))) for name, at in _ticked.items()}
     return {"ok": _started and all(age.get(n, STALE_AFTER_S[n] + 1) <= STALE_AFTER_S[n] for n in STALE_AFTER_S),
             "age_s": age}
 
@@ -532,11 +564,7 @@ def _move_focus(mongo_db) -> None:
     except PyMongoError as exc:  # the scan never stops the tick
         logger.warning("[schedules] focus scan failed: %s", exc)
         return
-    for uid in owners:
-        try:
-            focus_store.advance(uid)
-        except PyMongoError as exc:  # one account never stops the tick
-            logger.warning("[schedules] focus for %s failed: %s", uid, exc)
+    CREWS[FOCUS].round(owners, lambda uid: focus_store.advance(uid) or 0)
 
 
 def _idle_life(mongo_db) -> None:
@@ -551,7 +579,7 @@ def _night_updates(mongo_db) -> None:
     ota_night.tick(mongo_db)
 
 
-def _sweep_jobs() -> None:
+def _sweep_jobs(_mongo_db) -> None:
     """Background jobs a restart cut off, ended and told (`features/jobs.sweep`), what waited to
     be said on a call it cut (`inbox.sweep`), and a radio its robot dropped (`radio_store.sweep`)."""
     from app.api.voice_ws import inbox
@@ -608,6 +636,10 @@ def start_schedule_runner(mongo_db) -> bool:
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
         _scheduler.add_job(
+            run_upkeep, "interval", minutes=1, args=[mongo_db], id="upkeep", replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=120,
+        )
+        _scheduler.add_job(
             run_due_tasks, "interval", minutes=1, args=[mongo_db],
             id="tasks", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
@@ -652,4 +684,6 @@ def stop() -> None:
     global _started, _scheduler
     if _scheduler is not None and _scheduler.running:
         _scheduler.shutdown(wait=False)
+    for crew in CREWS.values():
+        crew.stop()
     _started, _scheduler = False, None

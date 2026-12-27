@@ -1,7 +1,7 @@
 """The radio as two brain tools (phase six, `features/radio_store`): `radio_play` finds a station
 and plays it on the phone or the robot, `radio_control` does the rest (stop, next, louder,
 quieter, a volume, what plays, the sleep timer, his favourite). With the ``radio`` switch on, in
-the chat and on the call (`tools._switched`); `context.RADIO_RULE` says when.
+the chat and on the call (`tools._switched`); `prompt_rules.RADIO_RULE` says when.
 
 No question first: nothing is paid, sent or deleted, and the reply says what plays. One station
 per account: a new one replaces any other, phone or robot. A mood plays from the curated file
@@ -46,7 +46,8 @@ SCHEMAS: List[Dict[str, Any]] = [
          "genre": {**_S, "description": "النوع بالإنجليزي: jazz, rock, classical, pop"},
          "mood": {"type": "string", "enum": list(R.MOODS)},
          "where": {"type": "string", "enum": [R.PHONE, R.ROBOT],
-                   "description": "بس إذا قال وين («عالروبوت»، «عالجوال»)؛ بلاها: مكان المكالمة"}},
+                   "description": ("بس إذا قال وين («عالروبوت»، «عالجوال»)؛ بلاها: مكان المكالمة. لحالها بلا اسم: "
+                                   "تنقل اللي شغّال هلّق («رجّعي الراديو عالجوال»)")}},
          "required": []}},
     {"name": "radio_control",
      "description": ("تحكّمي بالراديو الشغّال: stop «وقّفي الراديو»، next «غيّري»، louder «علّي»، quieter «وطّي»، "
@@ -199,8 +200,10 @@ def radio_play(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if node is None:
             return _robot_refusal(why)
         node_id = str(node.get("node_id") or "")
+    moved = args.get("where") in (R.PHONE, R.ROBOT) and not (_asked(args) or args.get("mood")) and R.playing()
     try:
-        stations, directory = _candidates(args, where)
+        # «رجّعي الراديو عالجوال»: what plays goes there, the same station.
+        stations, directory = ([moved["station"]], False) if moved and moved.get("station") else _candidates(args, where)
     except R.DirectoryDown:
         return refused("directory down", reply=lang.say("radio_directory_down"))
     if not stations:

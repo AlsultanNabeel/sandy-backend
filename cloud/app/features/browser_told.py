@@ -21,6 +21,19 @@ from app.features.browser_store import BROWSE, DONE, HANDED, HELD, STOPPED, _col
 
 logger = logging.getLogger(__name__)
 
+
+def _in_words(error: str) -> str:
+    """A fault as he can read it: a page that never answered, a browser that did not start or that
+    dropped; any other as it was kept (`browser_job._fault`)."""
+    from app.brain import lang
+    kind = str(error).split(":")[0]
+    if kind.endswith("TimeoutError"):
+        return lang.say("fault_timeout")
+    if kind != "DriverError":
+        return error
+    return lang.say("fault_browser" if any(w in error for w in ("went away", "machine failed", "too much")) else "fault_no_browser")
+
+
 def _forget_question(row: Optional[Dict[str, Any]]) -> None:
     """A fill that ended takes its question with it: an old yes answers nothing, and the
     question is not asked again of a fill that is gone."""
@@ -68,7 +81,7 @@ def _tell(row: Dict[str, Any]) -> None:
         return
     with lang.using(row.get("lang") or lang.AR):
         if row["status"] == HELD:
-            summary = lang.say("fill_summary", site=row["site"], fields=row.get("summary") or "")
+            summary = question(row)
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, summary, ids=[row["id"]])
             pending.save(thread, uid, get_db(), held, None)
             body = confirm.ask(held)
@@ -95,15 +108,8 @@ def _tell(row: Dict[str, Any]) -> None:
 
 
 def _push(uid: str, body: str) -> None:
-    from app.brain import lang
-    from app.features import push_tokens_store
-    from app.services import apns
-    if not apns.is_configured():
-        return
-    for token in push_tokens_store.tokens_for_user(uid):
-        ok, status = apns.send(token, lang.say("push_title"), body[:180], data={"kind": "browser"})
-        if not ok and status == "gone":
-            push_tokens_store.unregister_token(token)
+    from app.features import jobs
+    jobs.push(uid, body, "browser")
 
 
 # Why a fill stopped, by the gate or at his yes, as told to him.
@@ -142,7 +148,7 @@ def _told_search(row: Dict[str, Any]) -> str:
     if reason in ("restart", "lost"):
         return lang.say(f"fill_{reason}", site=site)
     if row.get("error"):
-        return lang.say("browse_broke", site=site, error=row["error"])
+        return lang.say("browse_broke", site=site, error=_in_words(row["error"]))
     return lang.say("browse_failed", site=site, reason=reason or status or "?")
 
 
@@ -205,6 +211,18 @@ def _usd(amount: float) -> str:
     return f"${amount:.2f}"
 
 
+def question(row: Dict[str, Any]) -> str:
+    """What his yes to a held fill does: the form sent with these details, or, on a page with
+    nothing to fill, the button pressed, by its own words."""
+    from app.brain import lang
+    site, button = row.get("site", ""), str(row.get("action") or "")
+    if row.get("summary"):
+        return lang.say("fill_summary", site=site, fields=row["summary"])
+    if button and not button.startswith(site) and "/" not in button:
+        return lang.say("fill_press", site=site, button=button)
+    return lang.say("fill_press_plain", site=site)
+
+
 def told(row: Dict[str, Any]) -> str:
     """What came of a fill, in his language."""
     from app.brain import browser_guard, lang
@@ -222,7 +240,9 @@ def told(row: Dict[str, Any]) -> str:
         return lang.say("fill_expired", site=site, minutes=lang.number(max(1, round(waited / 60))))
     if status == STOPPED:
         return lang.say("fill_stopped", site=site)
-    if status == HANDED and row.get("summary"):
+    if status == HANDED and row.get("reason") == browser_guard.PAYMENT:
+        return lang.say("fill_to_pay", site=site)
+    if status == HANDED and row.get("summary") and row.get("back_to") != HELD:
         # A fill-only site's page, filled and handed to him.
         return lang.say("fill_only", site=site, fields=row["summary"])
     if status == HANDED:
@@ -267,5 +287,5 @@ def told(row: Dict[str, Any]) -> str:
         return browser_guard.told(reason, site)
     if row.get("error"):
         # Never only «something went wrong»: the error itself, in its own words (`_fault`).
-        return lang.say("fill_broke", site=site, error=row["error"])
+        return lang.say("fill_broke", site=site, error=_in_words(row["error"]))
     return lang.say("fill_failed", site=site, reason=reason or status or "?")

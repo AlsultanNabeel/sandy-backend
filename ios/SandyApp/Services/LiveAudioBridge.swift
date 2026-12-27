@@ -15,6 +15,8 @@ protocol LiveAudio: AnyObject, Sendable {
     var onMouth: ((CGFloat) -> Void)? { get set }
     var onSpeaking: ((Bool) -> Void)? { get set }
     var onLost: (() -> Void)? { get set }
+    /// He muted himself: silence goes up in place of the mic, so the server still hears a turn end.
+    func setMuted(_ on: Bool)
     func start(duplex: Bool) throws
     func stop()
     func enqueuePlayback(_ data: Data)
@@ -51,6 +53,7 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
     /// Echo cancellation on: keep sending while she talks (lets you interrupt). Off: half-duplex.
     private var echoCancelled = false
     private var speaking = false
+    private var muted = false
     private var lastPlaybackAt = CFAbsoluteTimeGetCurrent() - 10
     /// The echo canceller has heard least of a reply in its first moments.
     private var replyStartedAt = CFAbsoluteTimeGetCurrent() - 10
@@ -63,6 +66,10 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
     private var configObserver: NSObjectProtocol?
     /// Logged once per reply: tells «no sound» apart from «sound going somewhere you can't hear».
     private var renderedThisReply = true
+
+    func setMuted(_ on: Bool) {
+        lock.lock(); muted = on; lock.unlock()
+    }
 
     func start(duplex: Bool) throws {
         do {
@@ -237,6 +244,7 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
         let sp = speaking
         let duplex = echoCancelled
         let paused = interrupted
+        let silent = muted
         let now = CFAbsoluteTimeGetCurrent()
         let sinceOut = now - lastPlaybackAt
         let intoReply = now - replyStartedAt
@@ -250,7 +258,7 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
             if sp || sinceOut < 0.4 { return }
         }
         guard let frame = convertMic(buffer) else { return }
-        send?(frame)
+        send?(silent ? Data(count: frame.count) : frame)
     }
 
     private func convertMic(_ input: AVAudioPCMBuffer) -> Data? {

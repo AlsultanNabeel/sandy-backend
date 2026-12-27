@@ -53,19 +53,6 @@ def _no_real_fallback_model(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _fresh_account_generations(monkeypatch):
-    """Every test reads accounts from its own database.
-
-    `auth_handlers` keeps each account's token generation for a minute; kept across
-    tests, an account one test made answered for another test's empty database.
-    """
-    from app.api import auth_handlers
-
-    monkeypatch.setattr(auth_handlers, "_generations", {})
-    yield
-
-
-@pytest.fixture(autouse=True)
 def _a_token_has_an_account(monkeypatch):
     """A token is only ever issued to an account that exists, and the server now refuses
     one whose account is gone. Tests mint tokens directly, so minting one makes sure its
@@ -90,6 +77,33 @@ def _a_token_has_an_account(monkeypatch):
 
     monkeypatch.setattr(auth_handlers, "make_token", make_token)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _a_currency_is_chosen(request, monkeypatch):
+    """No expense is saved before he chose a currency (`features/money`): a test is about someone
+    who chose the shekel, unless it asks for `no_currency`. Rates come from no real service."""
+    from app.features import rates, users_store
+
+    monkeypatch.setattr(rates.http_read, "call", _no_rates(rates.http_read.call))
+    monkeypatch.setattr(rates, "_known", {})
+    if "no_currency" not in request.fixturenames:
+        real = users_store.get_currency
+        monkeypatch.setattr(users_store, "get_currency", lambda user_id: real(user_id) or "ILS")
+
+
+@pytest.fixture
+def no_currency():
+    """He has not chosen a currency yet."""
+
+
+def _no_rates(real):
+    def call(method, url, **kw):
+        if "frankfurter" in url:
+            import requests
+            raise requests.ConnectionError("no network in tests")
+        return real(method, url, **kw)
+    return call
 
 
 @pytest.fixture(autouse=True)

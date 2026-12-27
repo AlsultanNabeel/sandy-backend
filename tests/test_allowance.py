@@ -109,7 +109,7 @@ def test_the_apps_summary_is_counted(brain_db, monkeypatch):  # noqa: F811
         trace_store.note_model_call("azure", "gpt-4.1", tokens_in=1000)
         return model.Reply(text="ملخص")
     monkeypatch.setattr(model, "complete", answered)
-    monkeypatch.setattr("app.brain.tools_blocks.summarize", lambda a, c: {
+    monkeypatch.setattr("app.brain.tools_recall.summarize", lambda a, c: {
         "ok": True, "rows": [1], "count": 1, "instruction": "", "period": "today", "from": "", "to": ""})
     with active_user_profile_context(A):
         assert summary.summarize_text(ME, "today")["ok"]
@@ -251,6 +251,7 @@ def test_new_paid_work_waits_and_says_so(brain_db, monkeypatch):  # noqa: F811
             browser_job.start({"url": "https://a.test"}, user_id=ME, thread_id="t", language="ar")
     assert lang.say(f"job_{job.value.code}") and lang.say(f"fill_{fill.value.code}")
     monkeypatch.setattr(users_store, "reply_on_robot", lambda uid: True)
+    monkeypatch.setattr(robot_voice, "_wanted", {})
     monkeypatch.setattr(robot_voice, "robot", lambda uid: ("n1", ""))
     assert robot_voice.reply(ME, "هلا") == {"spoken": False, "why": "allowance"}
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.blocks import tasks
 from app.blocks.tasks import ALLOWED, READ_TOOLS, SWITCH
@@ -22,6 +22,7 @@ from app.brain import lang
 from app.brain import when as W
 from app.brain.ctx import TurnCtx, refused
 from app.brain.matching import match_key, match_rows
+from app.utils.time import USER_TZ
 
 # Words that ask a task to act for him: pay, transfer, buy, send in his name, publish, delete.
 # They are a question, not the guard: a task's tools only read (`tasks.ALLOWED`), so none of it
@@ -44,9 +45,12 @@ _HOW = {
     "notify_at": {**_S, "description": "لـ daily: الساعة HH:MM بتوقيته"}}
 _CHANGES = {"changes": {"type": "string", "enum": list(tasks.CHANGES), "description": (
     "شو التغيير المهم: كلامه أول؛ «إذا انضاف إشي»، «لما يزيد إشي جديد» new حتى لقائمة. ما حكى؟ new "
-    "لأخبار وخلاصات (بلّغي عن الجديد بس)، all لقوائم وأسعار وحالات (إضافة وإزالة وتغيير) (his words "
+    "لأخبار وخلاصات (بلّغي عن الجديد بس)، all لقوائم وأسعار وحالات (إضافة وإزالة وتغيير). بدّه يوصله كل "
+    "مرة («كل يوم ابعتيلي الطقس»، «خبريني قديش المجموع كل أسبوع») report، حتى لو ما تغيّر إشي (his words "
     "first: «if something is added» is new, even for a list; else new for news and feeds, all for "
-    "lists, prices and states)")}}
+    "lists, prices and states; report when he wants it sent every time, changed or not)")}}
+_HOUR = {"at": {**_S, "description": ("لمهمة كل يوم أو أكتر: الساعة اللي بتشتغل وبتوصل فيها، HH:MM بتوقيته "
+                                      "(«كل يوم الساعة ٨» = 08:00، «كل يوم الصبح» = 08:00)")}}
 TASK_SCHEMAS: List[Dict[str, Any]] = [
     {"name": "task_create",
      "description": ("اعملي مهمة بتشتغل لحالها كل فترة («كل ساعة شوفي…»، «تابعي… وقلّيلي إذا…»، "
@@ -60,6 +64,7 @@ TASK_SCHEMAS: List[Dict[str, Any]] = [
          "title": {**_S, "description": "اسم قصير للمهمة بكلامه"},
          "instructions": {**_S, "description": "طلبه زي ما حكاه"},
          "every_minutes": {"type": "integer", "description": "كل قديش دقيقة («كل ساعة» = 60)"},
+         **_HOUR,
          "check_tool": {"type": "string", "enum": list(READ_TOOLS),
                         "description": "شو بيفحص الكود كل مرة"},
          "check_args": {"type": "object", "description": "مدخلات check_tool، ثابتة"},
@@ -81,13 +86,14 @@ TASK_SCHEMAS: List[Dict[str, Any]] = [
          "required": []}},
     {"name": "task_update",
      "description": ("وقّفي أو رجّعي أو غيّري وقت مهمة أو طريقة تبليغها أو شو بتعمل («وقّفيها»، "
-                     "«خلّيها كل ساعتين»، «بلّغيني فوراً»، «ابعتيلي ملخص الساعة تسعة»، «خلّيها تتابع "
+                     "«خلّيها كل ساعتين»، «خلّيها الساعة ٨» (at)، «سمّيها…» (title)، «بلّغيني فوراً»، «ابعتيلي ملخص الساعة تسعة»، «خلّيها تتابع "
                      "الفضة بدل الدهب»: instructions بكلامه، ومعها check_tool و check_args الجداد)؛ "
                      "كل تغيير بينعمل هلّق. خدي الـ id من task_list، والاسم بس لو مش ظاهر."),
      "parameters": {"type": "object", "properties": {
          "id": _S, "match_text": {**_S, "description": "اسم المهمة كما سمّاها"},
          "pause": {"type": "boolean"}, "resume": {"type": "boolean"},
-         "every_minutes": {"type": "integer"},
+         "every_minutes": {"type": "integer"}, **_HOUR,
+         "notify_when": {**_S, "description": "شو بيستاهل تبليغ، إذا تغيّر"},
          "title": {**_S, "description": "اسم جديد، بس إذا غيّره"},
          "instructions": {**_S, "description": ("بس إذا غيّر شو بتعمل المهمة، بكلامه الجديد؛ "
                                                   "للتوقيت أو التوقيف أو التبليغ لا تحطيها "
@@ -129,6 +135,15 @@ def _every(minutes: int) -> str:
     return lang.say("every_span", span=_span(minutes, "minute"))
 
 
+def _when(every: int, at: str = "") -> str:
+    """How often, and at what hour for one of whole days: «كل يوم الساعة ٨ الصبح»."""
+    said = _every(every)
+    if not at:
+        return said
+    hour, minute = (int(x) for x in at.split(":"))
+    return lang.say("every_at", every=said, at=lang.clock(hour, minute))
+
+
 def _how(delivery: Dict[str, Any]) -> str:
     if delivery["mode"] == tasks.INSTANT:
         return lang.say("delivery_instant")
@@ -149,7 +164,10 @@ def _what(changes: str, check: str) -> str:
 
 def _how_after(delivery: Dict[str, Any], every: int, phrase: str = "task_how") -> str:
     """How he is told, after the line's «how often»; nothing when it says that again: a check
-    every hour tells at most once an hour anyway («كل ساعة … بالكتير مرة بالساعة»)."""
+    every hour tells at most once an hour anyway («كل ساعة … بالكتير مرة بالساعة»), and one of
+    whole days tells at its hour."""
+    if delivery["mode"] == tasks.DAILY and every % tasks.DAY == 0:
+        return ""
     if delivery["mode"] == tasks.EVERY and delivery["hours"] * 60 <= every:
         return ""
     return lang.say(phrase, how=_how(delivery))
@@ -166,8 +184,15 @@ _NUMBERS = {"واحد": 1, "وحده": 1, "اتنين": 2, "تنتين": 2, "ت�
 _N = r"(\d{1,2}|" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + r")"
 _INSTANT = re.compile(r"\b(فورا|فورن|اول ما|right away|straight away|immediately|instantly|as soon as)\b")
 _SUMMARY = re.compile(r"(ملخص|summary|digest|once a day|مره باليوم|مره كل يوم)")
-_AT = re.compile(r"(?:الساعه|at)\s+" + _N + r"(?:[:.](\d{2}))?\s*(am|pm|الصبح|الصباح|صباحا|المسا|مسا|مساء|"
-                 r"بالليل|الليل|العصر|الضهر|الظهر)?")
+_AT = re.compile(r"(?:الساعه|at)\s+" + _N + r"(?:[:.](\d{2}))?\s*(ونص|و نص|وربع|و ربع|الا ربع)?\s*"
+                 r"(am|pm|الصبح|الصباح|صباحا|المسا|مسا|مساء|بالليل|الليل|العصر|الضهر|الظهر)?")
+_PAST = {"ونص": 30, "وربع": 15, "الاربع": -15}
+# Every day, and close after it the hour or the part of the day.
+_EACH_DAY = re.compile(r"(كل يوم|يوميا|كل صبح|كل ليله|every day|daily|each day|every (?:morning|evening|night))"
+                       r"(.{0,25})")
+_PART_HOURS = ((re.compile(r"(صبح|صباح|morning)"), "08:00"), (re.compile(r"(ضهر|ظهر|noon)"), "12:00"),
+               (re.compile(r"(عصر|afternoon)"), "16:00"), (re.compile(r"(مسا|evening)"), "19:00"),
+               (re.compile(r"(ليل|night)"), "21:00"))
 _HOURS_ONLY = re.compile(r"(?:بالكتير|على الاكتر|at most|no more than)[^.؟?]*?(?:كل|every)\s+"
                          r"(?:" + _N + r"\s+)?(ساعتين|ساعات|ساعه|hours?)")
 
@@ -176,21 +201,45 @@ def _number(word: str) -> int:
     return int(word) if word.isdigit() else _NUMBERS[word]
 
 
-def said_delivery(words: str) -> Optional[Dict[str, Any]]:
-    """The way his words ask for, or None when they ask none (then the default holds)."""
+def _bare(words: str) -> str:
+    """His words with their marks and the letters written two ways taken off, as these read them."""
     text = " ".join(re.sub(r"[ًٌٍَُِّْـ]", "", str(words or "").lower()).split())
     for a, b in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ة", "ه"), ("ى", "ي")):
         text = text.replace(a, b)
+    return text
+
+
+def _clock_in(text: str) -> str:
+    """The hour bare words name («الساعه ٩ ونص المسا»), HH:MM, or ""."""
+    at = _AT.search(text)
+    if not at:
+        return ""
+    minutes = W.on_the_clock(_number(at[1]), at[4] or "") * 60 + int(at[2] or 0)
+    minutes += _PAST.get((at[3] or "").replace(" ", ""), 0)
+    return f"{minutes // 60:02d}:{minutes % 60:02d}" if 0 <= minutes < tasks.DAY else ""
+
+
+def said_hour(words: str) -> str:
+    """The hour «every day» comes with in his words, HH:MM: said, or its part of the day; "" with
+    neither."""
+    found = _EACH_DAY.search(_bare(words))
+    if not found:
+        return ""
+    near = "".join(found.groups())
+    return _clock_in(near) or next((at for part, at in _PART_HOURS if part.search(near)), "")
+
+
+def said_delivery(words: str) -> Optional[Dict[str, Any]]:
+    """The way his words ask for, or None when they ask none (then the default holds)."""
+    text = _bare(words)
     every = _HOURS_ONLY.search(text)
     if every:
         n = 2 if every[2] == "ساعتين" else _number(every[1]) if every[1] else 1
         return {"mode": tasks.EVERY, "hours": n}
     if _SUMMARY.search(text):
-        at = _AT.search(text)
+        at = _clock_in(text)
         if at:
-            hour, minute = W.on_the_clock(_number(at[1]), at[3] or ""), int(at[2] or 0)
-            if hour < 24:
-                return {"mode": tasks.DAILY, "at": f"{hour:02d}:{minute:02d}"}
+            return {"mode": tasks.DAILY, "at": at}
     if _INSTANT.search(text):
         return {"mode": tasks.INSTANT}
     return None
@@ -223,8 +272,9 @@ def edit_summary(row: Dict[str, Any], *, title: str, instructions: str, every: i
                  delivery: Dict[str, Any]) -> str:
     """What a change of what a task does will be, shown by the Tasks screen before his button."""
     acts = _asks_to_act(f"{instructions} {(row.get('payload') or {}).get('notify_when') or ''}")
+    at = delivery["at"] if delivery["mode"] == tasks.DAILY else tasks.hour_of(row)
     return lang.say("task_edit_confirm_reads_only" if acts else "task_edit_confirm", title=title,
-                    every=_every(every), instructions=instructions, how=_how(delivery))
+                    every=_when(every, at if every % tasks.DAY == 0 else ""), instructions=instructions, how=_how(delivery))
 
 
 _CHECK = (
@@ -258,11 +308,11 @@ def derive_check(instructions: str, user_id: str) -> Optional[Dict[str, Any]]:
 
 def kept_check(tool: str, args: Dict[str, Any], user_id: str) -> Optional[Dict[str, Any]]:
     """A check from the Tasks screen as a task keeps it: a table's by its ids (as by talk,
-    `_table_check`), or None when its tool is not his to use or its table or a field is not his."""
+    `_table_check`), or None when its tool is not his to use or it could read nothing (`checked`)."""
     if _check_allowed(tool, user_id):
         return None
-    checked = _table_check(tool, {"check_args": args}, TurnCtx(user_id=user_id))
-    return None if "refused" in checked else {"tool": tool, "args": checked["args"]}
+    found = checked(tool, {"check_args": args}, TurnCtx(user_id=user_id))
+    return None if "refused" in found else {"tool": tool, "args": found["args"]}
 
 
 def _check_allowed(tool: str, user_id: str) -> Optional[str]:
@@ -281,7 +331,7 @@ def _table_check(check: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, An
     {"refused": …} when the table is not his (nor waiting for the same yes)."""
     if check != "table_query":
         return {"args": dict(args.get("check_args") or {})}
-    from app.blocks.tables import TableError
+    from app.blocks.table_fields import TableError
     from app.brain import tools_tables
     try:
         return {"args": tools_tables.task_check(args.get("check_args"), ctx)}
@@ -312,7 +362,7 @@ def _asks_to_act(words: str) -> bool:
 
 
 # His words that watch for what is new (news, a feed, posts), not for every change.
-_NEWS = re.compile(r"(اخبار|خبر|جديد|منشورات|مقالات|خلاصه|news|newest|latest|new posts|posts|stories|"
+_NEWS = re.compile(r"(اخبار|(?<!\w)(?:ال)?خبر(?!\w)|جديد|منشورات|مقالات|خلاصه|news|newest|latest|new posts|posts|stories|"
                    r"articles|feed|headlines|\bnew\b)", re.IGNORECASE)
 
 
@@ -340,21 +390,117 @@ def asks_added_only(words: str) -> bool:
     return bool(_ADDED.search(plain)) and not _MORE.search(plain)
 
 
+# His words that ask for how things are, sent every day or week, with no condition on it.
+_SENDS = re.compile(r"(ابع[تث]ي?لي|خبريني|ا?قو?ليلي|احكيلي|لخصي|اعطيني|عطيني|ملخص|تقرير|"
+                    r"\b(?:send|tell|give|email) me\b|\bsummary\b|\breport\b)")
+_REGULAR = re.compile(r"(كل (?:يوم|اسبوع|صبح|صباح|ليله|شهر)|يوميا|اسبوعيا|"
+                      r"\bevery (?:day|week|morning|evening|night|month)\b|\bdaily\b|\bweekly\b)")
+_ONLY_IF = re.compile(r"(?:\b(?:و?اذا|لما|لو|اول ما|كل ما|if|when|whenever|once)\b|تغير|يتغير|"
+                      r"\bchang)")
+
+
+def asks_report(words: str) -> bool:
+    """His words ask for how things are, regularly, whether anything changed or not."""
+    bare = _bare(words)
+    return bool(_SENDS.search(bare) and _REGULAR.search(bare)) and not (
+        _ONLY_IF.search(bare) or _NEWS.search(bare))
+
+
 def _changes(args: Dict[str, Any]) -> str:
     """His words first: «إذا انضاف إشي» is new whatever the call said (9 Dec 2026: the model set
-    all for a list watched for additions); else the call's, else a guess from his words."""
+    all for a list watched for additions), «كل يوم ابعتيلي …» is a report; else the call's, else a
+    guess from his words."""
     words = f"{args.get('instructions') or ''} {args.get('notify_when') or ''}"
     if asks_added_only(words):
         return tasks.NEW
     given = args.get("changes")
+    whole_days = (_minutes(args.get("every_minutes")) or 1) % tasks.DAY == 0
+    if given != tasks.NEW and whole_days and asks_report(words):
+        return tasks.REPORT
     return given if given in tasks.CHANGES else said_changes(words)
+
+
+def _said(args: Dict[str, Any], key: str) -> str:
+    """A field of words; a list or an object is none."""
+    value = args.get(key)
+    return str(value).strip() if isinstance(value, (str, int, float)) else ""
+
+
+def _yes(args: Dict[str, Any], key: str) -> bool:
+    """A yes that is one: «no» or «maybe» sent as words is not."""
+    return args.get(key) is True or str(args.get(key)).strip().lower() in ("true", "1", "yes")
+
+
+def _hour(args: Dict[str, Any], every: int, delivery: Dict[str, Any]) -> str:
+    """The hour a new task of whole days runs at: the call's, its daily summary's, else the one
+    his words name; "" for none, and for one that runs more often. ValueError when unreadable."""
+    if every % tasks.DAY:
+        return ""
+    at = tasks.clean_hour(args.get("at")) or (delivery["at"] if delivery["mode"] == tasks.DAILY else "")
+    if at or args.get("first_in_minutes"):
+        return at
+    return said_hour(_said(args, "instructions"))
+
+
+def _named_list(check: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Why a check on one of his lists, projects or kinds could read nothing: there is none by
+    that name; None when it can. A project named as a list is put where it belongs."""
+    if check != "recall":
+        return None
+    from app.blocks import items, kinds
+    from app.brain.tools_recall import _route
+    named, kind = str(args.get("list") or ""), str(args.get("kind") or "")
+    if named and named != "project":
+        if _route(None, named) != (None, named) or kinds.get_kind(kinds.LIST, named):
+            return None
+        args.update(list="project", project=named)
+        named = "project"
+        missing = "task_no_such_list"
+    else:
+        missing = "task_no_such_project"
+    if named == "project":
+        project = str(args.get("project") or "")
+        his = {match_key(n.partition(":")[2]): n.partition(":")[2]
+               for n in items.list_names() if n.startswith("project:")}
+        if match_key(project) not in his:
+            return refused("nothing of his has that name; his projects are listed, use one by its "
+                           "name, or ask him where he keeps it", projects=list(his.values()),
+                           reply=lang.say(missing, name=project))
+        args["project"] = his[match_key(project)]
+    elif kind and _route(kind, None) == (kind, None) and not any(
+            kinds.get_kind(block, kind) for block in (kinds.LOG, kinds.LIST, kinds.SCHEDULE)):
+        return refused("no such kind of record", reply=lang.say("task_no_such_kind", name=kind))
+    return None
+
+
+def checked(check: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """A check as it is kept, {"args", "found": what it read now (`task_runner.first_read`)}, or {"refused": …} when
+    it could read nothing, now or later: no such list, device or room, a bad address."""
+    from app.brain import task_runner
+    kept = _table_check(check, args, ctx)
+    if "refused" in kept:
+        return kept
+    why = _named_list(check, kept["args"])
+    if why:
+        return {"refused": why}
+    try:
+        return {**kept, "found": task_runner.first_read(check, kept["args"], ctx.user_id)}
+    except task_runner.Unreadable as exc:
+        return {"refused": refused(f"the check could read nothing, so it was not saved: {exc}",
+                                   reply=exc.reply)}
+
+
+def _twin(probe: Dict[str, Any], every: int, at: str, changes: str) -> Optional[Dict[str, Any]]:
+    """The task he has that is this one: the same check, as often, at the same hour."""
+    return next((r for r in _rows() if (r.get("payload") or {}).get("probe") == probe
+                 and tasks.every_minutes(r) == every and tasks.changes_of(r) == changes
+                 and (not at or tasks.hour_of(r) == at)), None)
 
 
 def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("tasks are not on for this account")
-    title = str(args.get("title") or "").strip()
-    instructions = str(args.get("instructions") or "").strip()
+    title, instructions = _said(args, "title"), _said(args, "instructions")
     every = _minutes(args.get("every_minutes"))
     check = str(args.get("check_tool") or "")
     allowed = [str(t) for t in args.get("tools") or [check]]
@@ -370,48 +516,75 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                        "«remind me» in a task is its own message, not a reminder")
     try:
         delivery = _delivery(args)
+        at = _hour(args, every, delivery)
     except ValueError as exc:
         return refused(f"notify_how: {exc}; leave it out if he did not say how")
+    if at and delivery["mode"] == tasks.DAILY:
+        delivery = {**delivery, "at": at}
     changes = _changes(args)
-    skill = _skill(args, ctx.user_id)
-    checked = _table_check(check, args, ctx)
-    if "refused" in checked:
-        return checked["refused"]
-    spec = {"instructions": instructions, "notify_when": without_way(str(args.get("notify_when") or "")),
-            "probe": {"tool": check, "args": checked["args"]},
+    skill, stop = _skill(args, ctx.user_id)
+    if stop:
+        return stop
+    found = checked(check, args, ctx)
+    if "refused" in found:
+        return found["refused"]
+    spec = {"instructions": instructions, "notify_when": without_way(_said(args, "notify_when")),
+            "probe": {"tool": check, "args": found["args"]},
             "tools": list(dict.fromkeys([check, *allowed])), "lang": lang.current(),
-            "urgent": bool(args.get("urgent")), "delivery": delivery, "changes": changes}
-    if skill:
-        # Read when it runs, not now: the skill and its yes may be in this same turn.
-        spec["skill_key"] = match_key(skill)
-    # It runs once now (`task_runner.start`), so its next run is a whole interval away.
+            "urgent": _yes(args, "urgent"), "delivery": delivery, "changes": changes,
+            **_worked_by(skill)}
+    twin = _twin(spec["probe"], every, at, changes)
+    if twin:
+        return refused("he already has this task: to rename or change it call task_update with this "
+                       "id", id=twin["id"], title=twin.get("text", ""),
+                       reply=lang.say("task_same", title=twin.get("text", "")))
+    # It was read once now (`checked`), so its next run is a whole interval away, or at its hour.
     first = _minutes(args.get("first_in_minutes"))
-    tid = tasks.add(title, spec, every_minutes=every,
-                    first_at=W.now_utc() + timedelta(minutes=first or every))
+    first_at = W.now_utc() + timedelta(minutes=first) if first else tasks.first_run(every, at)
+    if first and at:
+        # The day it is to start, at its hour.
+        day = first_at.astimezone(USER_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+        first_at = tasks.first_run(tasks.DAY, at, max(day - timedelta(seconds=1), W.now_utc()))
+    tid = tasks.add(title, spec, every_minutes=every, first_at=first_at)
     if not tid:
         return refused("not saved")
     from app.brain import task_diff, task_runner, tools_skills
-    found = task_runner.start(tid, ctx.user_id)
+    seen = task_runner.start(tid, ctx.user_id, found["found"])
     # Said as she understood it: how often, which changes, and how he is told.
-    said = {"title": title, "every": _every(every), "what": _what(changes, check),
-            "how": _how_after(delivery, every)}
-    if found is None:
+    said = {"title": title, "every": _when(every, tasks.hour_of(tasks.get(tid) or {})),
+            "what": _what(changes, check), "how": _how_after(delivery, every)}
+    if seen is None:
         reply = lang.say("task_started_blind", **said)
     else:
-        reply = lang.say("task_started", state=task_diff.describe(found, lines=True), **said)
+        reply = lang.say("task_started", state=task_diff.describe(seen, lines=True), **said)
     # What it will not do, said with what it does: his words asked it to act, or a skill's steps
     # a task never takes.
-    if _asks_to_act(f"{instructions} {args.get('notify_when') or ''}"):
+    if _asks_to_act(f"{instructions} {_said(args, 'notify_when')}"):
         reply += " " + lang.say("task_reads_only")
     reply += tools_skills.task_cannot(skill, {"tools": allowed, "probe": {"tool": check}}, ctx.user_id)
     return {"ok": True, "id": tid, "reply": lang.with_undo(reply)}
 
 
-def _skill(args: Dict[str, Any], user_id: str) -> str:
-    """The skill a task works by, by name, for an account with skills on; "" otherwise."""
+def _skill(args: Dict[str, Any], user_id: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """(the skill a task works by, by name, "" for none or with skills off; the refusal when he
+    has none by that name)."""
     from app.brain import tools_skills
-    named = str(args.get("skill") or "").strip()
-    return named if named and tools_skills.offered(user_id) else ""
+    from app.features import skill_store
+    named = _said(args, "skill")
+    if not named or not tools_skills.offered(user_id):
+        return "", None
+    if skill_store.by_key(match_key(named)) is None:
+        return "", refused("no skill has that name: skill_list says his; a new one is written with "
+                           "skill_write first", reply=lang.say("task_skill_missing", name=named))
+    return named, None
+
+
+def _worked_by(skill: str) -> Dict[str, str]:
+    """The skill as a task keeps it: its row, so it is still the one after it is renamed (what it
+    says is read when the task runs); {} for none."""
+    from app.features import skill_store
+    return {"skill_key": match_key(skill),
+            "skill_id": skill_store.by_key(match_key(skill))["_id"]} if skill else {}
 
 
 def _rows() -> List[Dict[str, Any]]:
@@ -439,9 +612,10 @@ def task_list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not rows:
         return {"ok": True, "tasks": [], "reply": lang.say("task_none")}
     listed = [{"id": r["id"], "title": r.get("text", ""), "every_minutes": tasks.every_minutes(r),
-               "paused": r.get("status") == "paused", "delivery": tasks.how(r)} for r in rows]
+               "paused": r.get("status") == "paused", "delivery": tasks.how(r),
+               **({"at": tasks.hour_of(r)} if tasks.hour_of(r) else {})} for r in rows]
     lines = [lang.say("task_row_paused" if t["paused"] else "task_row", title=t["title"],
-                      every=_every(t["every_minutes"] or 1),
+                      every=_when(t["every_minutes"] or 1, t.get("at", "")),
                       how=_how_after(t["delivery"], t["every_minutes"] or 1, "task_row_how"))
              for t in listed]
     return {"ok": True, "tasks": listed, "reply": "\n".join(lines)}
@@ -458,8 +632,53 @@ def _one(args: Dict[str, Any]) -> Dict[str, Any]:
     if picked["status"] == "ambiguous":
         return refused("more than one task matches; ask which", matches=[
             {"id": r["id"], "title": r.get("text", "")} for r in picked["matches"]])
-    return refused("no task you run on your own by that name; a to-do item on his lists is "
-                   "list_update or list_delete", reply=lang.say("task_not_found"))
+    return refused("no task you run on your own by that name; those you run are listed; a to-do item "
+                   "on his lists is list_update or list_delete", running=[
+                       {"id": r["id"], "title": r.get("text", "")} for r in rows], reply=lang.say("task_not_found"))
+
+
+def _edits(row: Dict[str, Any], args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """The change his call asks for, read and checked whole before any of it is saved: the values
+    `tasks.edit` takes, or {"refused": …}."""
+    out: Dict[str, Any] = {}
+    check = str(args.get("check_tool") or "")
+    if check and check not in READ_TOOLS:
+        return {"refused": refused(f"check_tool must read: one of {list(READ_TOOLS)}")}
+    if check and _check_allowed(check, ctx.user_id):
+        return {"refused": refused(_check_allowed(check, ctx.user_id))}
+    if check:
+        found = checked(check, args, ctx)
+        if "refused" in found:
+            return found
+        out["probe"] = {"tool": check, "args": found["args"]}
+    for field in ("title", "instructions"):
+        if _said(args, field):
+            out[field] = _said(args, field)
+    if _said(args, "notify_when"):
+        out["notify_when"] = without_way(_said(args, "notify_when"))
+    skill, stop = _skill(args, ctx.user_id)
+    if stop:
+        return {"refused": stop}
+    out.update(_worked_by(skill))
+    every = _minutes(args.get("every_minutes"))
+    if every:
+        out["every"] = every
+    try:
+        if args.get("notify_how"):
+            out["delivery"] = _delivery(args)
+        at = tasks.clean_hour(args.get("at") or ("" if args.get("notify_how") else args.get("notify_at")))
+    except ValueError as exc:
+        return {"refused": refused(f"notify_how, at: {exc}")}
+    if at and (every or tasks.every_minutes(row)) % tasks.DAY == 0:
+        out["at"] = at
+    elif at and "delivery" not in out:
+        # One that checks more often than once a day has no hour: his summary does.
+        out["delivery"] = {"mode": tasks.DAILY, "at": at}
+    if args.get("language") in (lang.AR, lang.EN):
+        out["language"] = args["language"]
+    if args.get("changes") in tasks.CHANGES:
+        out["changes"] = args["changes"]
+    return out
 
 
 def task_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -469,56 +688,39 @@ def task_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if "row" not in found:
         return found
     row, said = found["row"], []
-    skill = _skill(args, ctx.user_id)
-    rewords = any(args.get(k) for k in ("instructions", "title", "check_tool")) or bool(skill)
+    change = _edits(row, args, ctx)
+    if "refused" in change:
+        return change["refused"]
+    rewords = any(k in change for k in ("instructions", "title", "probe", "skill_key", "notify_when"))
+    if change:
+        tasks.edit(row["id"], **change)
+    now = tasks.get(row["id"]) or row
+    payload, title = now.get("payload") or {}, now.get("text", "")
     if rewords:
         # What it does changes: done at once, said, and undone by «تراجعي».
-        check = str(args.get("check_tool") or "")
-        if check and check not in READ_TOOLS:
-            return refused(f"check_tool must read: one of {list(READ_TOOLS)}")
-        if check and _check_allowed(check, ctx.user_id):
-            return refused(_check_allowed(check, ctx.user_id))
-        payload = row.get("payload") or {}
-        title = str(args.get("title") or row.get("text") or "").strip()
-        instructions = str(args.get("instructions") or payload.get("instructions") or "").strip()
-        checked = _table_check(check, args, ctx)
-        if "refused" in checked:
-            return checked["refused"]
         from app.brain import tools_skills
-        probe = {"tool": check, "args": checked["args"]} if check else None
-        tasks.edit(row["id"], title=title, instructions=instructions, probe=probe,
-                   skill_key=match_key(skill) if skill else None)
-        acts = _asks_to_act(f"{instructions} {payload.get('notify_when') or ''}")
-        said.append(lang.say("task_edited", title=title, instructions=instructions)
+        acts = _asks_to_act(f"{payload.get('instructions')} {payload.get('notify_when') or ''}")
+        said.append(lang.say("task_edited", title=title, instructions=payload.get("instructions", ""))
                     + (" " + lang.say("task_reads_only") if acts else "")
-                    + tools_skills.task_cannot(skill, payload, ctx.user_id))
-    if args.get("pause"):
+                    + tools_skills.task_cannot(_said(args, "skill"), payload, ctx.user_id))
+    if _yes(args, "pause"):
         tasks.pause(row["id"])
-        said.append(lang.say("task_paused", title=row.get("text", "")))
-    if args.get("resume"):
+        said.append(lang.say("task_paused", title=title))
+    if _yes(args, "resume"):
         tasks.resume(row["id"])
-        said.append(lang.say("task_resumed", title=row.get("text", "")))
-    every = _minutes(args.get("every_minutes"))
-    if every:
-        tasks.set_every(row["id"], every)
-        said.append(lang.say("task_every", title=row.get("text", ""), every=_every(every)))
-    if args.get("language") in (lang.AR, lang.EN):
-        tasks.edit(row["id"], language=args["language"])
-        said.append(lang.say("task_language", title=row.get("text", ""),
-                             language=lang.say(f"language_{args['language']}")))
-    if args.get("notify_how"):
-        try:
-            delivery = _delivery(args)
-        except ValueError as exc:
-            return refused(f"notify_how: {exc}")
-        tasks.set_delivery(row["id"], delivery)
-        said.append(lang.say("task_delivery", title=row.get("text", ""), how=_how(delivery)))
-    if args.get("changes") in tasks.CHANGES:
-        tasks.edit(row["id"], changes=args["changes"])
-        said.append(lang.say("task_changes", title=row.get("text", ""),
-                             what=lang.say(f"task_changes_{args['changes']}")))
+        said.append(lang.say("task_resumed", title=title))
+    if "every" in change or "at" in change:
+        said.append(lang.say("task_every", title=title,
+                             every=_when(tasks.every_minutes(now), tasks.hour_of(now))))
+    if "language" in change:
+        said.append(lang.say("task_language", title=title,
+                             language=lang.say(f"language_{change['language']}")))
+    if "delivery" in change:
+        said.append(lang.say("task_delivery", title=title, how=_how(tasks.how(now))))
+    if "changes" in change:
+        said.append(lang.say("task_changes", title=title, what=lang.say(f"task_changes_{change['changes']}")))
     if not said:
-        return refused("say pause, resume, every_minutes, notify_how, changes, language or instructions",
+        return refused("say pause, resume, every_minutes, at, notify_how, changes, language or instructions",
                        reply=lang.say("nothing_changed"))
     reply = "\n".join(said)
     return {"ok": True, "changed": 1, "reply": lang.with_undo(reply) if rewords else reply}

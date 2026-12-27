@@ -42,8 +42,8 @@ def test_a_failed_model_answers_in_the_messages_language(brain_db):  # noqa: F81
     class Down:
         def __call__(self, messages, specs, on_text=None):
             return None
-    assert _turn(Down(), "add milk please")["final_response"] == lang.PHRASES["error"]["en"]
-    assert _turn(Down(), "ضيفي حليب")["final_response"] == lang.PHRASES["error"]["ar"]
+    assert _turn(Down(), "add milk please")["final_response"] == lang.PHRASES["no_answer_now"]["en"]
+    assert _turn(Down(), "ضيفي حليب")["final_response"] == lang.PHRASES["no_answer_now"]["ar"]
 
 
 def test_a_reply_with_no_letters_follows_the_conversation(brain_db):  # noqa: F811
@@ -52,7 +52,7 @@ def test_a_reply_with_no_letters_follows_the_conversation(brain_db):  # noqa: F8
     class Down:
         def __call__(self, messages, specs, on_text=None):
             return None
-    assert _turn(Down(), "2")["final_response"] == lang.PHRASES["error"]["en"]
+    assert _turn(Down(), "2")["final_response"] == lang.PHRASES["no_answer_now"]["en"]
 
 
 # ── the honesty check reads English claims as it reads Arabic ones ──────────
@@ -245,34 +245,38 @@ def test_nothing_the_server_says_is_written_in_one_language_only():
 _PROMPTS = {
     "api/daily_nudge_api.py": {"_AGENDA_INSTRUCTION"},
     "api/voice_ws/_config.py": {"_APP_CHANNEL", "_ROBOT_CHANNEL"},
-    "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP"},
+    "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP", "_HARD_TALK"},
     "api/voice_ws/live_relay.py": {"_UNHEARD_QUESTION", "_JOB_DONE_NOTE"},
     "api/voice_ws/speech_lang.py": {"RULE"},
     "brain/essentials.py": {"NOTE"},
     "brain/self_answer.py": {"_NOTE"},
     "api/voice_ws/tools.py": {"_PAST_RECORD_NOTE", "_DEVICE_RULES", "_SCENE_RULES"},
-    "brain/context.py": {"_RULES", "CHAT_CHANNEL", "SPOKEN_CHANNEL", "LOOKUP_LINE_RULE", "TOOL_WORDS_RULE",
-                         "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS", "LEARNING_RULE",
-                         "TABLES_RULE", "LISTEN_RULE", "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE",
-                         "RADIO_RULE", "SCENES_RULE", "COMPARE_RULE"},
+    "brain/context.py": {"_RESULTS"},
+    "brain/prompt_rules.py": {"RULES", "CHAT_CHANNEL", "LOOKUP_LINE_RULE", "TOOL_WORDS_RULE", "TASKS_RULE",
+                              "BROWSER_RULE", "SKILLS_RULE", "LEARNING_RULE", "TABLES_RULE", "LISTEN_RULE",
+                              "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE", "RADIO_RULE", "SCENES_RULE",
+                              "COMPARE_RULE"},
+    "brain/hard_talk.py": {"NOTE", "_WANT", "_NOT_WANT", "_SOMEWHERE", "_FIGURE"},
     "brain/job_runner.py": {"_RESULT_COMPARE"},
-    "brain/loop.py": {"PROMISE_NOTE", "HELD_NOTE"},
+    "brain/loop_steps.py": {"PROMISE_NOTE", "HELD_NOTE"},
     "brain/past_turns.py": {"_BEFORE_THE_DIALECT"},
     "brain/persona.py": {"_ANTI_INJECTION", "LANGUAGE_RULE", "NO_PROMISES_RULE"},
     "brain/reply_length.py": {"TITLE", "_COMMAND", "_CHOICE", "_HERSELF", "_HERSELF_SHORT", "_NOW"},
     "brain/stm.py": {"_SUMMARY_PROMPT"},
     "brain/stops.py": {"CUT_NOTE"},
     "brain/tools_connections.py": {"_RULE"},
-    "brain/tools_schedules.py": {"_ASK_TIME"},
+    "brain/tools_schedules.py": {"_ASK_TIME", "_ASK_REPEAT"},
     # Not said at all: the words a page's send button may carry, matched in the page.
     "features/browser_page.py": {"_SENDS_JS", "_COMMITS_JS"},
     # Not said at all: the letters a group's word may carry in front, matched in his message.
     "brain/tool_groups.py": {"_PREFIX"},
     "features/day_brief.py": {"_BRIEF", "_BRIEF_CALL"},
+    "features/picture_rules.py": {"_CLOTHES"},
     "features/receipts.py": {"_PROMPT", "_HANDED", "_GIVEN_BACK"},
     "features/research.py": {"_SUMMARY_SYSTEM"},
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},
     "features/vision.py": {"_VISION_CONTEXT"},
+    "utils/text_query.py": {"_SAME", "_MARKS"},
     "features/weekly_summary.py": {"WEEK_PROMPT"},
     "utils/user_profiles.py": {"HAS_NO_NAME"},
 }
@@ -287,10 +291,11 @@ _PROMPT_FUNCTIONS = {
                                "session_context", "_people_names"},
     "api/voice_ws/speaker.py": {"_learn_voice", "_speaker_directive"},
     "api/voice_ws/tools.py": {"_system_instruction_body"},
-    "brain/context.py": {"devices_line", "facts_block", "profile_block", "reply_language", "skills_block",
-                         "_skill_line", "state_block", "people_block", "_person_line",
-                         "_focus_line"},
-    "brain/loop.py": {"_resolve_pending", "_rest_note", "_carry_note", "_opened_note", "_user_content"},
+    "brain/context.py": {"facts_block", "profile_block", "reply_language", "skills_block", "_skill_line",
+                         "people_block", "_person_line"},
+    "brain/context_state.py": {"devices_line", "state_block", "_focus_line"},
+    "brain/loop_held.py": {"resolve_pending", "_rest_note", "_carry_note", "_opened_note"},
+    "brain/said_with.py": {"user_content", "remembered_line"},
     "brain/persona.py": {"dialect_line"},
     "brain/tools.py": {"_list_enum"},
     "brain/tools_connections.py": {"block"},
@@ -308,6 +313,7 @@ _PROMPT_FUNCTIONS = {
 import pytest  # noqa: E402
 
 from app.brain import when as W  # noqa: E402
+from app.brain.repeats import recurrence_rule  # noqa: E402
 from app.utils.time import USER_TZ  # noqa: E402
 
 
@@ -352,17 +358,17 @@ def test_english_days_without_a_clock(text):
     ("every week", "FREQ=WEEKLY"), ("كل شهر", "FREQ=MONTHLY"),
 ])
 def test_a_spoken_repeat_is_a_rule(said, rule):
-    assert W.recurrence_rule(said) == rule
+    assert recurrence_rule(said) == rule
 
 
 def test_the_rules_name_the_english_way_of_saying_each_thing():
     """The model is shown how each thing is said in English too, not in Arabic only."""
-    from app.brain import context
+    from app.brain import prompt_rules
     for phrase in ("undo", "bring it back", "delete", "remove", "remind me", "I need to",
                    "yes", "every Monday"):
-        assert phrase in context._RULES, phrase
+        assert phrase in prompt_rules.RULES, phrase
     # The scenes' line is its own, offered with the `scenes` switch alone.
-    assert "set up the room" in context.SCENES_RULE
+    assert "set up the room" in prompt_rules.SCENES_RULE
 
 
 @pytest.mark.parametrize("mood,arabic,english", [
@@ -393,11 +399,11 @@ def test_an_english_reply_is_told_to_carry_no_arabic_endearment():
 # ── a reply in the wrong language is put into the message's ─────────────────
 
 def test_an_arabic_reply_to_an_english_message_is_rewritten_in_english(brain_db):  # noqa: F811
-    model = ScriptedModel(text_reply("تمام، رح أذكّرك بكرا ⏰"), text_reply("OK, I'll remind you tomorrow ⏰"))
+    model = ScriptedModel(text_reply("تمام، تذكيرك بكرا ⏰"), text_reply("OK, your reminder is tomorrow ⏰"))
     state = _turn(model, "remind me tomorrow please")
-    assert state["final_response"] == "OK, I'll remind you tomorrow ⏰"
+    assert state["final_response"] == "OK, your reminder is tomorrow ⏰"
     assert "English" in model.seen[1][0]["content"]
-    assert model.seen[1][-1]["content"].endswith("تمام، رح أذكّرك بكرا ⏰")
+    assert model.seen[1][-1]["content"].endswith("تمام، تذكيرك بكرا ⏰")
 
 
 def test_an_english_reply_to_an_arabic_message_is_rewritten_in_arabic(brain_db):  # noqa: F811
@@ -431,9 +437,9 @@ def test_wrong_language_is_read_outside_quoted_names():
 
 
 def test_the_rules_keep_tool_words_in_the_users_language():
-    from app.brain import context
-    assert "never translated" in context._RULES
-    assert "I paid" in context._RULES
+    from app.brain import prompt_rules
+    assert "never translated" in prompt_rules.RULES
+    assert "I paid" in prompt_rules.RULES
 
 
 # A message with a real Arabic word is Arabic, however long the English name in it; an
@@ -520,10 +526,10 @@ def test_the_weather_tool_is_called_without_a_city_in_both_languages():
 
 
 def test_a_correction_is_one_update_never_a_delete_in_both_languages():
-    from app.brain import context, tools
+    from app.brain import prompt_rules, tools
     spec = next(t for t in tools.openai_tools() if t["function"]["name"] == "log_update")["function"]
     assert "I meant 60 not 50" in spec["description"] and "ما تحذفي" in spec["description"]
-    assert "I meant 60 not 50" in context._RULES
+    assert "I meant 60 not 50" in prompt_rules.RULES
 
 
 # «turn off the AC in an hour» was sent to the device at once, its time as a value (real
@@ -581,6 +587,13 @@ def test_a_tools_reply_in_the_wrong_language_is_caught(language, summary):
         names = G.names_of("what's new?" if language == "en" else "شو الأخبار؟",
                            [("web_search", {"ok": True, "reply": reply})], named)
     assert G.wrong_language(reply, language, names) is True
+
+
+def test_a_search_gives_the_whole_address_behind_each_sites_name():
+    from app.features import research
+    with lang.using("ar"):
+        reply = research._with_sources("الأسعار نزلت.", ["https://www.example.com/news/oil_(2026)?id=7"])
+    assert reply.endswith("(https://www.example.com/news/oil_%282026%29?id=7)")
 
 
 @pytest.mark.parametrize("language, label", [("en", "ضو الصالة"), ("ar", "Desk lamp")])
@@ -643,8 +656,8 @@ def test_the_second_honesty_pass_does_not_repeat_the_tools_replies(brain_db, mes
 @pytest.mark.parametrize("words", ["text=«lemon»", "text=«حليب»"])
 def test_the_call_gives_a_tool_his_own_words_as_the_chat_does(monkeypatch, words):
     from app.api.voice_ws import tools as voice_tools
-    from app.brain import context
+    from app.brain import prompt_rules
     monkeypatch.setattr("app.brain.context.profile_block", lambda chat_id: "")
     body = voice_tools._system_instruction_body("", False)
-    assert context.TOOL_WORDS_RULE.strip() in body and "never translated" in body
+    assert prompt_rules.TOOL_WORDS_RULE.strip() in body and "never translated" in body
     assert words in body

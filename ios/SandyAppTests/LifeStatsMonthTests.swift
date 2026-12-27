@@ -24,4 +24,19 @@ final class LifeStatsMonthTests: XCTestCase {
         let out = stats.including([entry], now: now, calendar: hijri)
         XCTAssertEqual(out.spent, 5)
     }
+
+    func testOnlyWhatIsInHisCurrencyIsAdded() {
+        func spent(_ data: [String: JSONValue]) -> LogEntry {
+            LogEntry(id: UUID().uuidString, kind: "expense", text: "x",
+                     at: ISO8601DateFormatter().string(from: Date()), data: data)
+        }
+        let waiting = spent(["paid": .number(20), "paid_currency": .string("USD")])
+        let rows = [spent(["amount": .number(5), "currency": .string("ILS")]), spent(["amount": .number(7)]),
+                    spent(["amount": .number(20), "currency": .string("USD")]), waiting]
+        XCTAssertEqual(LifeStats(spent: 0, currency: "ILS").including(rows).spent, 12)
+        XCTAssertEqual(LifeStats(spent: 0, currency: "").including(rows).spent, 32, "none chosen: as before")
+        XCTAssertEqual(waiting.paid?.amount, 20)
+        XCTAssertEqual(waiting.paid?.currency, "USD")
+        XCTAssertNil(rows[0].paid)
+    }
 }

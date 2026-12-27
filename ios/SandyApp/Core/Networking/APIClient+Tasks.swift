@@ -54,11 +54,14 @@ struct TaskChange: Encodable, Equatable {
     var instructions: String?
     var check: TaskCheck?
     var lang: String?
+    var title: String?
 
-    var isEmpty: Bool { everyMinutes == nil && delivery == nil && instructions == nil && lang == nil }
+    var isEmpty: Bool {
+        everyMinutes == nil && delivery == nil && instructions == nil && lang == nil && title == nil
+    }
 
     enum CodingKeys: String, CodingKey {
-        case delivery, instructions, check, lang
+        case delivery, instructions, check, lang, title
         case everyMinutes = "every_minutes"
     }
 }

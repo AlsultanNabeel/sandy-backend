@@ -290,8 +290,8 @@ def test_radio_switch_off_hides_the_tools_routes_and_socket(monkeypatch, brain_d
     assert not names & set(tools_radio.NAMES)
     assert not {d["name"] for d in tools.declarations("userA")} & set(tools_radio.NAMES)
     assert not _run("radio_play", mood="news")["ok"]
-    from app.brain import context
-    assert context.RADIO_RULE not in context.build_system("userA", "hi")
+    from app.brain import context, prompt_rules
+    assert prompt_rules.RADIO_RULE not in context.build_system("userA", "hi")
     monkeypatch.setenv("SANDY_FLAGS", '{"radio": ["userA"]}')
     assert set(tools_radio.NAMES) <= {t["function"]["name"] for t in tools.openai_tools("userA")}
 
@@ -301,3 +301,11 @@ def test_the_radio_change_rides_on_the_turn_for_the_app(on):
         ctx = TurnCtx(user_id="userA")
         tools.execute("radio_play", {"mood": "news"}, ctx)
     assert ctx.artifacts["radio"]["action"] == "play" and ctx.artifacts["radio"]["station"]["url"]
+
+
+def test_the_radio_goes_to_another_place_with_the_station_that_plays(on):
+    _robot(on)
+    first = _run("radio_play", mood="news", where="robot")
+    moved = _run("radio_play", where="phone")
+    assert moved["ok"] and moved["radio"]["where"] == "phone"
+    assert moved["radio"]["station"]["uuid"] == first["radio"]["station"]["uuid"]

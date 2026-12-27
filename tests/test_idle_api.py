@@ -11,7 +11,7 @@ import pytest
 from brain_fakes import brain_db  # noqa: F401 (fixture)
 from test_idle_life import beats, sent  # noqa: F401 (fixture)
 
-from app.features import idle_life
+from app.features import idle_life, idle_moves
 
 
 @pytest.fixture()
@@ -38,7 +38,7 @@ def test_the_page_shows_where_her_moves_stand(c):
     got = c.get("/api/idle", headers=_h()).get_json()
     assert got["on"] is True and got["pace"] == "always" and got["paces"] == list(idle_life.PACES)
     assert got["robot"] is True and got["muted_until"] is None and got["birthday"] is None
-    assert len(got["moves"]) == len(idle_life.QUIRKS)
+    assert len(got["moves"]) == len(idle_moves.QUIRKS)
     assert got["moves"][0] == {"name": "look_around", "label": "تتطلّع حواليها", "day": 0, "unlocked": True}
 
 

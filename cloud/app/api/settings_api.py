@@ -19,6 +19,7 @@ from app.api.auth_handlers import require_auth
 from app.db import get_db
 from app.features import notify_prefs, robot_voice
 from app.brain import lang
+from app.utils.tenant_db import scoped_for
 
 _MAX_FEEDBACK_CHARS = 4000
 _MAX_META_CHARS = 80
@@ -34,9 +35,10 @@ def register_settings_api(app):
     @require_auth
     def api_notification_settings_save(claims):
         try:
-            changes = notify_prefs.clean(request.get_json(silent=True) or {})
-        except ValueError:
-            return jsonify({"error": "invalid_time", "message": lang.say("time_format")}), 400
+            changes = notify_prefs.clean(request.get_json(silent=True) or {}, claims.get("user_id") or "")
+        except ValueError as exc:
+            why = str(exc)
+            return jsonify({"error": "invalid_time" if why == "time_format" else why, "message": lang.say(why)}), 400
         return jsonify(notify_prefs.save(claims.get("user_id") or "", changes)), 200
 
     def _robot_voice(user_id: str):
@@ -67,12 +69,13 @@ def register_settings_api(app):
         text = str(body.get("text") or "").strip()
         if not text:
             return jsonify({"error": "empty", "message": lang.say("note_empty")}), 400
-        db = get_db()
-        if db is None:
+        if len(text) > _MAX_FEEDBACK_CHARS:
+            return jsonify({"error": "too_long", "message": lang.say("note_too_long", n=_MAX_FEEDBACK_CHARS)}), 400
+        notes = scoped_for(get_db(), claims.get("user_id"), "sandy_feedback")
+        if notes is None:
             return jsonify({"error": "not_saved", "message": lang.say("not_saved")}), 503
-        db["sandy_feedback"].insert_one({
-            "user_id": claims.get("user_id") or "",
-            "text": text[:_MAX_FEEDBACK_CHARS],
+        notes.insert_one({
+            "text": text,
             "version": str(body.get("version") or "")[:_MAX_META_CHARS],
             "device": str(body.get("device") or "")[:_MAX_META_CHARS],
             "os": str(body.get("os") or "")[:_MAX_META_CHARS],

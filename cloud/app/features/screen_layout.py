@@ -530,8 +530,10 @@ def current(user_id: str) -> Dict[str, Any]:
 
 def get(user_id: str) -> Dict[str, Any]:
     """His pages as they are drawn, with whether there is something to undo or redo."""
+    from app.utils.thread_pool import at_once_inner
+    names, = at_once_inner(_device_names)
     row = _row(user_id)
-    return _served(clean(migrate(row), _device_names()), _history(row))
+    return _served(clean(migrate(row), names.result()), _history(row))
 
 
 def _commit(user_id: str, new: Dict[str, Any], base_rev: int,

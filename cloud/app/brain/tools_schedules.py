@@ -9,10 +9,12 @@ from typing import Any, Dict, List, Optional
 
 from app.blocks import items, schedules
 from app.blocks.kinds import KindError
-from app.brain import lang, takeback
+from app.brain import device_words, lang, repeats, takeback
 from app.brain import when as W
 from app.brain.ctx import TurnCtx, refused
+from app.brain.matching import match_key
 from app.brain.tools_blocks import _minutes, _named, _names, _same
+from app.utils.ltm_crypto import decrypt_field, encrypt_field
 
 # ── schedules ────────────────────────────────────────────────────────────────
 
@@ -20,7 +22,10 @@ from app.brain.tools_blocks import _minutes, _named, _names, _same
 _ASK_TIME = ("could not read the time: in_minutes is a whole number of minutes from now above 0 "
              "(«in half an hour» = 30), when is the user's own words («at 5», «بكرا الصبح»); if "
              "neither is clear, ask the user when")
+_ASK_REPEAT = ("could not read the repeat: daily|weekly|monthly|yearly, the user's own words with every "
+               "day he said («كل اتنين واربعا»), or an RRULE")
 RANG_WINDOW = timedelta(hours=2)
+MESSAGE = "message_to_future_self"
 
 
 def _anchor_time(row_id: str) -> Optional[Any]:
@@ -62,7 +67,7 @@ def _device_timer(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not res.get("ok"):
         return refused("that device does not take this value", allowed=res.get("allowed"))
     label = device.get("label") or device["name"]
-    return {"kind": "scene", "text": f"{label} → {res['payload']}",
+    return {"kind": "scene", "text": device_words.to_do(label, res),
             "payload": {"device": device["name"], "value": res["payload"], "asked": True}}
 
 
@@ -80,6 +85,10 @@ def _schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("a task is made with task_create, after the user's yes")
     if kind == "weekly_summary":
         return refused("the weekly summary is set with weekly_summary_set")
+    if kind not in ("reminder", MESSAGE) and not args.get("device"):
+        return refused("kind is reminder or message_to_future_self; a device's command needs `device`")
+    if not text and not args.get("device"):
+        return refused("text is empty: what to remind him of, in his words")
     payload = None
     if args.get("important") and kind == "reminder":
         # Through a Focus only when he asked for that, never by default.
@@ -105,28 +114,46 @@ def _schedule(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     elif minutes == 0 or W.is_now(args.get("when")):
         fire_at = W.now_utc() + W.NOW_DELAY
     else:
-        fire_at = W.parse_when(args.get("when"))
+        fire_at = W.parse_when(args.get("when"), waking=bool(W.WAKING.search(f"{ctx.message} {text}")),
+                               every=bool(args.get("recurrence")))
     if fire_at is None:
         return refused(_ASK_TIME, when=args.get("when"))
-    rule = W.recurrence_rule(args.get("recurrence"))
+    if fire_at > W.now_utc() + W.FAR:
+        return refused("more than a year from now: ask him which date he means", when=W.local_text(fire_at))
+    rule = repeats.recurrence_rule(args.get("recurrence"))
     if rule is None:
-        return refused("recurrence must be daily|weekly|monthly|yearly or an RRULE")
+        return refused(_ASK_REPEAT)
+    fire_at = repeats.starts(rule, fire_at)
+    if fire_at is None:
+        return refused("the repeat ends before its first time: ask him until when")
     # The same reminder twice in one turn is the model repeating itself, never two of them.
     same = (kind, text, fire_at.replace(second=0, microsecond=0), rule)
     before = ctx.scheduled.get(same)
     if before and (schedules.get(before["id"]) or {}).get("status") == "pending":
         return before
+    kept = text
+    if kind == MESSAGE:
+        # Sealed at rest, and never read out before its time.
+        kept = encrypt_field(text)
+        payload = {"encrypted": kept != text}
     try:
-        sid = schedules.add(kind, text, fire_at, payload, recurrence=rule)
+        sid = schedules.add(kind, kept, fire_at, payload, recurrence=rule)
     except KindError as exc:
         return refused(str(exc))
     if not sid:
         return refused("not saved")
     if args.get("device"):
         takeback.set_for_later(ctx, payload["device"], payload["value"])
-    said = "scheduled_scene" if kind == "scene" else "scheduled_alarm" if payload else "scheduled"
-    ctx.scheduled[same] = {"ok": True, "id": sid, "when": W.local_text(fire_at),
-                           "reply": lang.say(said, text=text, time=W.local_text(fire_at))}
+    phrase, every = "scheduled", repeats.said(rule)
+    if kind in ("scene", MESSAGE):
+        phrase = "scheduled_scene" if kind == "scene" else "scheduled_message"
+    elif every:
+        phrase = "scheduled_repeats"
+    elif payload:
+        phrase = "scheduled_alarm"
+    ctx.scheduled[same] = {
+        "ok": True, "id": sid, "when": W.local_text(fire_at), **({"recurrence": rule} if rule else {}),
+        "reply": lang.say(phrase, text=text, time=W.said(fire_at), **({"repeat": every} if every else {}))}
     return ctx.scheduled[same]
 
 
@@ -152,9 +179,45 @@ def _skipped(row: Dict[str, Any]) -> Optional[Any]:
 
 
 def _reminders() -> List[Dict[str, Any]]:
-    """Reminders and the device timers he asked for: the daily nudge, a scene's own reverts
-    and sealed messages are not his to edit or cancel here."""
+    """Reminders and the device timers he asked for: the daily nudge and a scene's own reverts
+    are not his to edit or cancel here."""
     return schedules.list_schedules("reminder", status="pending") + _device_timers()
+
+
+_A_MESSAGE = re.compile(r"رسال|message|letter")
+
+
+def picked_of(args: Dict[str, Any], pool: List[Dict[str, Any]], getter) -> Dict[str, Any]:
+    """The rows he names among ``pool``, or his messages to himself, by «الرسالة» or by their own
+    words; what one says is never repeated back, for it is sealed until its time."""
+    said = match_key(str(args.get("match_text") or ""))
+    sealed = schedules.list_schedules(MESSAGE, status="pending")
+    shut = {r["id"]: {**r, "text": lang.say("message_to_self")} for r in sealed}
+    picked = _named(args, pool, lambda i: getter(i) or shut.get(i))
+    if "rows" in picked or picked.get("needs_choice") or not said:
+        return picked
+    opened = [{**r, "text": decrypt_field(r.get("text") or "")} for r in sealed]
+    theirs = _named(args, opened, shut.get)
+    rows = theirs.get("rows") or (list(shut.values()) if _A_MESSAGE.search(said) else [])
+    if len(rows) == 1 or (rows and args.get("all_matching")):
+        return {"rows": [shut[r["id"]] for r in rows]}
+    if len(rows) > 1:
+        return refused("ambiguous", needs_choice=True, candidates=[
+            {"id": r["id"], "text": shut[r["id"]]["text"], "due": W.iso(r["fire_at"])} for r in rows[:8]])
+    return picked
+
+
+def _this_time(row: Dict[str, Any], minutes: int) -> Optional[Any]:
+    """«أجّليه عشر دقايق» of a repeat that has not rung yet: this ring moves, as a copy of its own,
+    and the series goes on from the one after at its own hour. The time it rings; None when no ring
+    is left after this one, and the row itself is moved."""
+    after = _skipped(row)
+    if after is None:
+        return None
+    at = W.aware_utc(row["fire_at"]) + timedelta(minutes=minutes)
+    schedules.snooze(row, at)
+    schedules.update(row["id"], fire_at=after, keep_series=True)
+    return at
 
 
 def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -166,7 +229,7 @@ def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     def getter(i):
         return next((r for r in pool if r["id"] == i), None)
 
-    picked = _named(args, pool, getter)
+    picked = picked_of(args, pool, getter)
     if "rows" not in picked:
         return picked
     rows = picked["rows"]
@@ -174,20 +237,27 @@ def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("stop_repeat"):
         rule = ""
     elif args.get("recurrence"):
-        rule = W.recurrence_rule(args["recurrence"])
+        rule = repeats.recurrence_rule(args["recurrence"])
         if not rule:
-            return refused("recurrence must be daily|weekly|monthly|yearly or an RRULE")
+            return refused(_ASK_REPEAT)
+    if args.get("text") is not None and not str(args["text"]).strip():
+        args = {k: v for k, v in args.items() if k != "text"}
     shift = _minutes(args.get("shift_minutes"))
     fire_at: Optional[Any] = None
     if args.get("when") and not shift:
-        fire_at = W.parse_when(args["when"])
+        fire_at = W.parse_when(args["when"], waking=bool(W.WAKING.search(ctx.message)))
         if fire_at is None:
             return refused("could not read the time; pass shift_minutes or the user's words",
                            when=args["when"])
+    now = W.now_utc()
+    if shift and any(W.aware_utc(r["fire_at"]) + timedelta(minutes=shift) <= now
+                     for r in rows if not _rang_lately(r) and W.aware_utc(r["fire_at"]) > now):
+        # Brought forward past now it would never ring.
+        return refused("that time has already passed", reply=lang.say("time_gone"))
     moved = None
     before = [schedules.get(r["id"]) for r in rows]
     for r in rows:
-        at = fire_at
+        at, once = fire_at, False
         if args.get("skip_next"):
             at = _skipped(r)
             if at is None:
@@ -199,20 +269,28 @@ def schedule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                 schedules.snooze(r, W.now_utc() + timedelta(minutes=shift))
                 moved = W.now_utc() + timedelta(minutes=shift)
                 continue
+            if r.get("recurrence") and rule is None:
+                moved = _this_time(r, shift)
+                once = moved is not None
             # From its own time, not from now: «أجّليه كمان نص ساعة» adds to what is set.
-            base = max(W.aware_utc(r["fire_at"]), W.now_utc())
-            at = base + timedelta(minutes=shift)
+            at = None if once else max(W.aware_utc(r["fire_at"]), now) + timedelta(minutes=shift)
+        every = rule if rule is not None else str(r.get("recurrence") or "")
+        if every and not args.get("skip_next") and (at or rule):
+            # The row's next time is one its repeat rings on.
+            at = repeats.starts(every, at or W.aware_utc(r["fire_at"])) or at
         status = "pending" if r.get("status") == "sent" and at else None
         payload = None
         flags = {k: args[k] for k in ("important", "break_focus") if isinstance(args.get(k), bool)}
         if flags and r.get("kind") == "reminder":
             payload = {**(r.get("payload") or {}), **flags}
-        schedules.update(r["id"], text=args.get("text"), fire_at=at, recurrence=rule, status=status,
+        text = args.get("text")
+        if text is not None and (r.get("payload") or {}).get("encrypted"):
+            text = encrypt_field(str(text).strip())
+        schedules.update(r["id"], text=text, fire_at=at, recurrence=rule, status=status,
                          payload=payload, keep_series=bool(args.get("skip_next")))
         moved = at or moved
     if _same([b for b in before if b], schedules.get) and not moved:
         return refused("nothing changed", reply=lang.say("nothing_changed"))
-    reply = (lang.say("edited_to", names=_names(rows), time=W.local_text(moved)) if moved
-             else lang.say("edited", names=_names(rows)))
+    phrase = "edited" if moved is None else "moved_once" if once and len(rows) == 1 else "edited_to"
     return {"ok": True, "changed": len(rows), "when": W.local_text(moved) if moved else None,
-            "reply": reply}
+            "reply": lang.say(phrase, names=_names(rows), time=W.said(moved))}

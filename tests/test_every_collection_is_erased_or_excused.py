@@ -5,11 +5,9 @@ The deletion list is written out by hand on purpose, which is also how a new sto
 rows came to outlive the account they belonged to (the voice-learning clips, the
 stopped replies). The collections are read from the code, every `db[...]`,
 `db.<name>`, `scoped(db, ...)` and GridFS bucket, so a new one fails here until
-somebody decides about it.
+somebody decides about it, and so does one whose name cannot be read from the code.
 """
-import ast
-import pathlib
-
+from collections_in_code import opened
 from app.features import account_delete as ad
 
 
@@ -20,75 +18,26 @@ def erased_collections():
             + [ad._STM, "sandy_users", "sandy_cache_stamps",
                f"{ad._PHOTO_BUCKET}.files", f"{ad._PHOTO_BUCKET}.chunks"])
 
-APP = pathlib.Path(__file__).resolve().parents[1] / "cloud" / "app"
 
-
-def _module_strings():
-    """NAME -> "value" for every module-level string constant, per file and by module."""
-    per_file, by_module = {}, {}
-    for path in APP.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        consts = {}
-        for node in tree.body:
-            targets = (node.targets if isinstance(node, ast.Assign)
-                       else [node.target] if isinstance(node, ast.AnnAssign) else [])
-            value = getattr(node, "value", None)
-            if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                consts.update({t.id: value.value for t in targets if isinstance(t, ast.Name)})
-        per_file[path] = (tree, consts)
-        by_module[path.stem] = consts
-    return per_file, by_module
-
-
-def _is_db(node):
-    if isinstance(node, ast.Name):
-        return node.id.endswith("db")
-    if isinstance(node, ast.Attribute):
-        return node.attr.endswith("db")
-    if isinstance(node, ast.Call):
-        f = node.func
-        return getattr(f, "id", None) == "get_db" or getattr(f, "attr", None) == "get_db"
-    if isinstance(node, ast.IfExp):
-        return _is_db(node.body)
-    return False
-
-
-def _name(node, consts, by_module):
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.Name):
-        return consts.get(node.id)
-    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-        return by_module.get(node.value.id, {}).get(node.attr)
-    return None   # a parameter or an f-string: its callers name the collection
+# Where the code opens a collection by a name it is handed, and where that name is read instead.
+NAMED_ELSEWHERE = {
+    ("utils/tenant_db.py", "scoped"): "its callers",
+    ("utils/tenant_db.py", "scoped_for"): "its callers",
+    ("blocks/_base.py", "coll"): "its callers",
+    ("blocks/_base.py", "undo"): "the changes it puts back, each in a block's own collection",
+    ("blocks/boards.py", "_coll"): "its callers",
+    ("blocks/tables.py", "_coll"): "its callers",
+    ("features/usage_store.py", "_counted"): "its callers",
+    ("features/usage_store.py", "refund"): "the two counters `check_and_record` opens",
+    ("features/account_delete.py", "_erase"): "the lists of what is erased",
+}
 
 
 def collections_in_code():
-    per_file, by_module = _module_strings()
     found = {}
-    for path, (tree, consts) in per_file.items():
-        called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
-        for node in ast.walk(tree):
-            name = None
-            if isinstance(node, ast.Subscript) and _is_db(node.value):
-                name = _name(node.slice, consts, by_module)
-            elif isinstance(node, ast.Attribute) and _is_db(node.value) \
-                    and id(node) not in called and not node.attr.startswith("_"):
-                name = node.attr                      # mongo_db.sandy_focus.create_index
-            elif isinstance(node, ast.Call) and getattr(node.func, "id", None) == "scoped" \
-                    and len(node.args) >= 2:
-                name = _name(node.args[1], consts, by_module)
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                    and node.func.attr == "coll" and getattr(node.func.value, "id", None) == "_base" \
-                    and node.args:
-                name = _name(node.args[0], consts, by_module)   # _base.coll(STATE): scoped too
-            elif isinstance(node, ast.Call) and getattr(node.func, "id", None) == "GridFS":
-                for kw in node.keywords:
-                    if kw.arg == "collection":
-                        bucket = _name(kw.value, consts, by_module)
-                        name = bucket and f"{bucket}.files"
-            if name:
-                found.setdefault(name, set()).add(str(path.relative_to(APP)))
+    for o in opened():
+        if o.name:
+            found.setdefault(o.name, set()).add(o.file)
     return found
 
 
@@ -96,8 +45,16 @@ def test_the_reader_sees_the_stores():
     found = collections_in_code()
     for known in ("sandy_entries", "sandy_stm", "conversations", "turn_stops",
                   "sandy_voice_enroll", "sandy_photo_files.files", "sandy_firmware",
-                  "sandy_task_state", "sandy_task_results"):
+                  "sandy_task_state", "sandy_task_results", "sandy_boards", "agent_turns"):
         assert known in found, known
+
+
+def test_no_collection_is_opened_by_a_name_that_cannot_be_read():
+    unread = {(o.file, o.function): o.line for o in opened() if o.name is None and not o.index_only}
+    new = {w: line for w, line in unread.items() if w not in NAMED_ELSEWHERE}
+    assert not new, (f"collections opened by a name only the run knows: {new}; name them by a "
+                     "constant, or say in NAMED_ELSEWHERE where the name is read")
+    assert not set(NAMED_ELSEWHERE) - set(unread), "NAMED_ELSEWHERE names places that are gone"
 
 
 def test_every_collection_is_erased_or_excused():
@@ -110,6 +67,11 @@ def test_every_collection_is_erased_or_excused():
         "them in account_delete.py or add them to NOT_ERASED with the reason")
     assert not set(erased) & set(ad.NOT_ERASED)
     assert all(reason.strip() for reason in ad.NOT_ERASED.values())
+
+
+def test_nothing_is_erased_that_the_code_no_longer_opens():
+    gone = set(erased_collections()) - set(collections_in_code())
+    assert not gone, f"the deletion lists name collections nothing opens: {sorted(gone)}"
 
 
 def test_no_excuse_outlives_its_collection():

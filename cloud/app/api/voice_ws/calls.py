@@ -16,7 +16,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -31,8 +31,8 @@ REPLACED_S = 1.0
 
 _index_on: Any = None   # the database its TTL index was made on
 
-# This process's calls: each one's token and account, and the tokens told to end.
-_here: Dict[str, str] = {}
+# This process's calls: each one's token, account and device, and the tokens told to end.
+_here: Dict[str, Tuple[str, str]] = {}
 _to_end: set = set()
 END_WAIT_S = 6.0
 
@@ -59,7 +59,7 @@ def claim(account: str, device: str) -> Optional[str]:
     try:
         coll = _coll()
         if coll is None or not account:
-            _here[token] = account
+            _here[token] = (account, device)
             return token
         now = datetime.now(timezone.utc)
         coll.find_one_and_update(
@@ -72,7 +72,7 @@ def claim(account: str, device: str) -> Optional[str]:
         return None
     except PyMongoError as exc:
         logger.warning("[voice_ws] call claim skipped (database): %s", exc)
-    _here[token] = account
+    _here[token] = (account, device)
     return token
 
 
@@ -123,7 +123,7 @@ def end_for(account: str) -> bool:
     a call still open would write into what was erased. False when one is still closing."""
     until = time.monotonic() + END_WAIT_S
     while True:
-        mine = [t for t, who in list(_here.items()) if who == account]
+        mine = [t for t, (who, _) in list(_here.items()) if who == account]
         if not mine:
             return True
         _to_end.update(mine)
@@ -131,6 +131,11 @@ def end_for(account: str) -> bool:
             logger.warning("[voice_ws] a call of an account being erased is still closing")
             return False
         time.sleep(0.05)
+
+
+def end_on(device: str) -> None:
+    """The robot changed hands: a call open on it, in the name of who had it, ends."""
+    _to_end.update(t for t, (_, on) in list(_here.items()) if on == device)
 
 
 def live(account: str) -> bool:

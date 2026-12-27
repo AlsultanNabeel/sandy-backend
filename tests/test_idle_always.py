@@ -15,11 +15,11 @@ from datetime import timedelta
 from brain_fakes import A, brain_db  # noqa: F401 (fixture)
 from test_idle_life import MINE, NOON, beat, beats, run, sent  # noqa: F401 (fixture)
 
-from app.features import idle_life
+from app.features import idle_life, idle_moves
 from app.utils import flags
 from app.utils.user_profiles import active_user_profile_context
 
-BOARD_MOVES = set(idle_life.QUIRKS) | {"peek", "look_door", "welcome", "bounce", "party",
+BOARD_MOVES = set(idle_moves.QUIRKS) | {"peek", "look_door", "welcome", "bounce", "party",
                                        "crescent", "hum"}
 
 
@@ -53,7 +53,7 @@ def test_most_of_the_fill_is_her_boredom(sent, brain_db):  # noqa: F811
     fill_on()
     run(brain_db, 30)
     names = [n for b in beats(sent) for n in b["fill"].split(",")]
-    bored = sum(n in idle_life.BORED_SCENES for n in names)
+    bored = sum(n in idle_moves.BORED_SCENES for n in names)
     assert bored >= len(names) // 2
 
 
@@ -63,7 +63,7 @@ def test_bored_scenes_show_even_while_he_talks(sent, brain_db):  # noqa: F811
     for m in range(60):
         mine(idle_life.heard, "userA", now=NOON + timedelta(minutes=1 + m))
         run(brain_db, 1, start=NOON + timedelta(minutes=1 + m), seed=m)
-    scenes = {idle_life._scene(s, 30) for s in idle_life.BORED_SCENES.values()}
+    scenes = {idle_moves.scene_of(s, 30) for s in idle_moves.BORED_SCENES.values()}
     bored = [b for b in beats(sent) if b["move"] in scenes]
     assert len(bored) >= len(beats(sent)) // 3
 

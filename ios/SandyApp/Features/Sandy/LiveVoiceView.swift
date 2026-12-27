@@ -39,7 +39,10 @@ struct LiveVoiceView: View {
                 statusLabel
                 captions
                 Spacer()
-                endButton
+                HStack(spacing: Theme.Spacing.lg) {
+                    muteButton
+                    endButton
+                }
             }
             .padding(Theme.Spacing.lg)
         }
@@ -154,6 +157,22 @@ struct LiveVoiceView: View {
         }
     }
 
+    // MARK: - زر الكتم
+
+    private var muteButton: some View {
+        Button { live.muted.toggle() } label: {
+            Image(systemName: live.muted ? "mic.slash.fill" : "mic.fill")
+                .scaledFont(18, weight: .semibold)
+                .foregroundColor(live.muted ? Theme.Colors.onAccent : Theme.Colors.primaryText)
+                .frame(width: 52, height: 52)
+                .background(Circle().fill(live.muted ? Theme.Colors.accent : Theme.Colors.surface))
+                .overlay(Circle().stroke(Theme.Colors.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(!live.inCall)
+        .accessibilityLabel(lang.s(live.muted ? "chat.liveUnmute" : "chat.liveMute"))
+    }
+
     // MARK: - زر الإنهاء
 
     private var endButton: some View {
@@ -184,6 +203,7 @@ struct LiveVoiceView: View {
         switch live.phase {
         case .idle, .connecting: return lang.s("chat.liveConnecting")
         case .listening:
+            if live.muted, !live.working { return lang.s("chat.liveMuted") }
             guard live.working else { return lang.s("chat.liveListening") }
             return live.workingLine.isEmpty ? lang.s("chat.liveThinking") : live.workingLine
         case .speaking:          return lang.s("chat.liveSpeaking")
@@ -218,6 +238,13 @@ struct CallBar: View {
                 .font(Theme.Typography.subheadline)
                 .foregroundColor(Theme.Colors.onFill)
             Spacer(minLength: 0)
+            Button { live.muted.toggle() } label: {
+                Image(systemName: live.muted ? "mic.slash.fill" : "mic.fill")
+                    .foregroundColor(Theme.Colors.onFill)
+                    .padding(8)
+                    .background(Circle().fill(Color.white.opacity(live.muted ? 0.35 : 0.15)))
+            }
+            .accessibilityLabel(lang.s(live.muted ? "chat.liveUnmute" : "chat.liveMute"))
             Button { live.stop() } label: {
                 Image(systemName: "phone.down.fill")
                     .foregroundColor(Theme.Colors.onFill)

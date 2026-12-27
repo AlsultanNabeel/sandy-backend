@@ -14,7 +14,7 @@ import pytest
 from accounts import agreed
 from brain_fakes import A, ScriptedModel, brain_db, system_of, text_reply  # noqa: F401
 
-from app.brain import context, lang, past_turns, persona, stm
+from app.brain import context, prompt_rules, lang, past_turns, persona, stm
 from app.features import users_store
 from app.utils.user_profiles import active_user_profile_context
 
@@ -96,7 +96,7 @@ def test_the_setting_is_newer_than_a_rule_or_a_fact_that_asked_for_another(users
 
 
 def test_a_dialect_he_asks_for_is_the_setting_never_a_rule():
-    assert "settings مع dialect، مش rule_save" in context.LEARNING_RULE
+    assert "settings مع dialect، مش rule_save" in prompt_rules.LEARNING_RULE
 
 
 def test_an_english_message_is_told_nothing_of_a_dialect(users):
@@ -170,9 +170,9 @@ def test_every_other_writer_is_told_it(users, monkeypatch):
 
 
 def test_a_summary_and_a_rewrite_are_told_it(users, monkeypatch):
-    from app.brain import language_guard, summary, tools_blocks
+    from app.brain import language_guard, summary, tools_recall
     users_store.set_persona("userA", dialect="gulf")
-    monkeypatch.setattr(tools_blocks, "summarize", lambda *_a: {
+    monkeypatch.setattr(tools_recall, "summarize", lambda *_a: {
         "ok": True, "rows": [1], "count": 1, "instruction": "لخّصي", "period": "day", "from": "", "to": ""})
     sent = []
     monkeypatch.setattr("app.brain.model.complete", lambda messages, *_a, **_k: sent.append(messages))

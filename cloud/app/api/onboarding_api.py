@@ -59,7 +59,8 @@ def register_onboarding_api(app):
                 if len(interests) >= _MAX_INTERESTS:
                     break
 
-        notes = str(body.get("notes") or "").strip()[:_MAX_NOTES]
+        # The app sends none: what is there stays.
+        notes = str(body["notes"] or "").strip()[:_MAX_NOTES] if "notes" in body else None
 
         ok = users_store.set_onboarding(
             user_id,

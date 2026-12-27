@@ -65,3 +65,16 @@ def test_one_account_never_changes_anothers(users):
     _run(A, action="set", daily=False)
     assert notify_prefs.get("userB")["daily"] is True
     assert _run(B, action="status")["daily"] is True
+
+
+def test_a_page_job_told_in_his_quiet_hours_makes_no_sound(users, monkeypatch):
+    from app.features import browser_told, push_tokens_store
+    from app.services import apns
+    sent = []
+    monkeypatch.setattr(apns, "is_configured", lambda: True)
+    monkeypatch.setattr(push_tokens_store, "tokens_for_user", lambda uid: ["tok"])
+    monkeypatch.setattr(apns, "send", lambda *a, silent=False, **k: sent.append(silent) or (True, "ok"))
+    for quiet in (True, False):
+        monkeypatch.setattr(notify_prefs, "quiet", lambda *_a: quiet)
+        browser_told._push("userA", "أبعت النموذج؟")
+    assert sent == [True, False]

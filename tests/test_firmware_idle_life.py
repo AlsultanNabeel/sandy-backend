@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 from firmware_source import face_source
-from app.features import idle_life
+from app.features import idle_life, idle_glances, idle_moves
 
 ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "firmware" / "brain-core" / "main"
@@ -50,9 +50,9 @@ def test_every_move_the_server_picks_is_known_on_the_board():
     table = face[face.index("LIFE_MOVES[] = {"):]
     table = table[:table.index("};")]
     known = set(re.findall(r'\{"([a-z_]+)",', table))
-    server = set(idle_life.QUIRKS) | {
-        idle_life.GLANCE_MOVE, idle_life.WAIT_MOVE, idle_life.WELCOME_MOVE,
-        idle_life.BORED_MOVE, idle_life.PARTY_MOVE, idle_life.CRESCENT_MOVE,
+    server = set(idle_moves.QUIRKS) | {
+        idle_glances.GLANCE_MOVE, idle_life.WAIT_MOVE, idle_life.WELCOME_MOVE,
+        idle_life.BORED_MOVE, idle_glances.PARTY_MOVE, idle_glances.CRESCENT_MOVE,
     }
     assert server <= known, server - known
     assert len(known) >= 30   # twenty-odd moves of her own, plus peeks, welcomes and occasions

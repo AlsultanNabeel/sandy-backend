@@ -72,6 +72,15 @@ class SkillError(ValueError):
         self.code = code
         self.slots = slots
 
+    def phrase(self) -> str:
+        """The phrase that says it: what is missing or too long by its own name (`lang_small`)."""
+        field = self.slots.get("field")
+        if self.code == "empty":
+            return f"skill_needs_{field}" if field in ("name", "description", "steps") else "skill_not_saved"
+        if self.code == "too_long" and "most" in self.slots:
+            return f"skill_long_{field}"
+        return f"skill_{self.code}"
+
 
 def init_skill_store(mongo_db) -> None:
     if mongo_db is None:
@@ -119,7 +128,7 @@ def _text(value: Any, most: int, field: str, *, needed: bool = False) -> str:
     if needed and not text:
         raise SkillError("empty", field=field)
     if len(text) > most:
-        raise SkillError("too_long", field=field)
+        raise SkillError("too_long", field=field, **({"most": most} if field in ("name", "description") else {}))
     return text
 
 
@@ -130,7 +139,7 @@ def clean(fields: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(raw, list) or not raw:
         raise SkillError("empty", field="steps")
     if len(raw) > MAX_STEPS:
-        raise SkillError("too_long", field="steps")
+        raise SkillError("too_long", field="steps", most=MAX_STEPS)
     for step in raw:
         step = step if isinstance(step, dict) else {"text": step}
         kept = {"text": _text(step.get("text"), MAX_STEP, "steps", needed=True)}
@@ -139,7 +148,7 @@ def clean(fields: Dict[str, Any]) -> Dict[str, Any]:
             kept["tool"] = tool
         steps.append(kept)
     pitfalls = fields.get("pitfalls") or []
-    pitfalls = [pitfalls] if isinstance(pitfalls, str) else list(pitfalls)
+    pitfalls = [pitfalls] if isinstance(pitfalls, str) else list(pitfalls) if isinstance(pitfalls, (list, tuple)) else [pitfalls]
     if len(pitfalls) > MAX_PITFALLS:
         raise SkillError("too_long", field="pitfalls")
     return {
@@ -392,7 +401,7 @@ def _rename(skill_id: str, name: str) -> None:
 
 def restore(skill_id: str, to: Optional[int] = None) -> Dict[str, int]:
     """A new version copied from version ``to`` (the one before the current with none):
-    {version, restored_from}. SkillError `no_older`, `is_current` (the current one or past it)
+    {version, restored_from}. SkillError `no_older`, `is_current`, `no_version` (past the current)
     or `version_gone` (with the oldest kept)."""
     skill = get(skill_id)
     if not skill:
@@ -401,7 +410,9 @@ def restore(skill_id: str, to: Optional[int] = None) -> Dict[str, int]:
     to = current - 1 if to is None else int(to)
     if to < 1:
         raise SkillError("no_older")
-    if to >= current:
+    if to > current:
+        raise SkillError("no_version", v=to, current=current)
+    if to == current:
         raise SkillError("is_current", v=current)
     old = version(skill_id, to)
     if old is None:

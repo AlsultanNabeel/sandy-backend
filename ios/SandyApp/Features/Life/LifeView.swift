@@ -78,9 +78,16 @@ final class LifeStatsStore: ObservableObject {
         Task { try? await api.setBudget(amount) }
     }
 
+    func noteCurrency(_ code: String) { localCurrency = code }
+
     func setCurrency(api: APIClient, _ code: String) {
-        localCurrency = code
+        noteCurrency(code)
         Task { try? await api.setCurrency(code) }
+    }
+
+    /// The first currency an expense is added in is his own from then on, on the server as here.
+    func firstCurrency(_ code: String) {
+        if stats.currency?.isEmpty == true { localCurrency = code }
     }
 
     /// Called after an expense is added on the phone: a notification when this month's

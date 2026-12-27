@@ -33,12 +33,14 @@ def register_voice_api(app) -> None:
     @require_auth
     def api_voice_tts(claims):
         body = request.get_json(silent=True) or {}
-        text = str(body.get("text") or "").strip()
+        from app.features.robot_voice import speakable
+
+        text = speakable(str(body.get("text") or ""))
         mood = str(body.get("mood") or "neutral").strip() or "neutral"
         if not text:
             return jsonify({"error": "text_required"}), 400
 
-        # حد أمان للطول.
+        # حد أمان للطول: التطبيق بيبعت الرد الطويل على قطع أقصر من هيك.
         text = text[:1200]
 
         # Read aloud counts against the same minutes as a call.
@@ -65,7 +67,7 @@ def register_voice_api(app) -> None:
         finally:
             add_voice_seconds(uid, (_wav_seconds(audio) if audio else 0) - taken)
         if not audio:
-            return jsonify({"error": "tts_unavailable"}), 503
+            return jsonify({"error": "tts_unavailable", "message": lang.say("read_aloud_failed")}), 503
 
         return Response(audio, mimetype="audio/wav")
 

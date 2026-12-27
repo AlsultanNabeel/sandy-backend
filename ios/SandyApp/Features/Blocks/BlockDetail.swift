@@ -25,6 +25,8 @@ struct BlockDraft: Equatable {
     var notes = ""
     var alarm = ReminderAlarm()
     var amount = ""
+    /// What a new expense is paid in; nil is his own.
+    var currency: String?
     var category = ""
     var kind = "note"
 
@@ -32,6 +34,16 @@ struct BlockDraft: Equatable {
 
     /// A log row's amount, only for an expense; digits in either script (`Digits`).
     var expenseAmount: Double? { kind == "expense" ? Digits.number(amount) : nil }
+    @MainActor var expenseCurrency: String? {
+        guard kind == "expense" else { return nil }
+        let mine = LifeStatsStore.shared.stats.currency ?? ""
+        return currency ?? (mine.isEmpty ? nil : mine)
+    }
+    /// An amount with no currency is not saved: he has not chosen his own, nor one here. With his
+    /// own not read from the server yet, the server is the one to say.
+    @MainActor var needsCurrency: Bool {
+        expenseAmount != nil && currency == nil && LifeStatsStore.shared.stats.currency?.isEmpty == true
+    }
     /// "" is automatic: the server picks it from the words.
     var expenseCategory: String? { kind == "expense" && !category.isEmpty ? category : nil }
 
@@ -54,6 +66,7 @@ struct BlockDraft: Equatable {
             text = item.text
             time = NotificationManager.parseISO(item.fireAt)
             repeatRule = EditTimes.repeatName(item.recurrence)
+            days = EditTimes.weekdays(item.recurrence)
             alarm = ReminderAlarm(item)
         case .entry(let entry):
             kind = entry.kind
@@ -78,9 +91,14 @@ struct BlockDraft: Equatable {
                          notes: hasNotes ? notes : nil)
     }
 
-    /// What a reminder store's update takes; no time chosen is now.
+    /// What a reminder store's add and update take; no time chosen is now. A weekly one on days he
+    /// picked starts on the first of them.
     var reminderEdit: SchedulesStore.Edit {
-        SchedulesStore.Edit(text: trimmed, at: time ?? Date(),
+        if repeatRule == "weekly", !days.isEmpty {
+            return SchedulesStore.Edit(text: trimmed, at: EditTimes.first(on: days, from: time ?? Date()),
+                                       recurrence: EditTimes.weeklyRule(on: days), alarm: alarm)
+        }
+        return SchedulesStore.Edit(text: trimmed, at: time ?? Date(),
                             recurrence: repeatRule.isEmpty ? nil : repeatRule, alarm: alarm)
     }
 }

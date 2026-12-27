@@ -13,7 +13,7 @@ import pytest
 from brain_fakes import A, B, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app import config
-from app.brain import background, context, lang, tools
+from app.brain import background, context_state, lang, tools
 from app.brain.ctx import TurnCtx
 from app.features import jobs
 from app.utils.user_profiles import active_user_profile_context
@@ -158,11 +158,11 @@ def test_what_waited_on_a_call_a_restart_cut_goes_to_his_phone(on, monkeypatch, 
     from app.services import schedule_runner
     monkeypatch.setattr(inbox, "SAY_S", 60.0)
     inbox.put("userA", "j1", "خلصت")
-    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs(None)
     assert on["push"] == []                    # still its call's to say
     brain_db.sandy_call_inbox.update_many({}, {"$set": {"at": datetime.now(timezone.utc) - timedelta(minutes=5)}})
-    schedule_runner._sweep_jobs()
-    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs(None)
+    schedule_runner._sweep_jobs(None)
     assert on["push"] == [("userA", "خلصت")]
 
 
@@ -231,9 +231,9 @@ def test_a_running_job_is_in_her_state_and_his_only(on, monkeypatch):
     monkeypatch.setattr(jobs, "_on_pool", lambda job_id, uid: jobs._SLOTS.release())
     _start()
     with active_user_profile_context(A):
-        assert "المقارنة" in context.state_block()
+        assert "المقارنة" in context_state.state_block()
     with active_user_profile_context(B):
-        assert "المقارنة" not in context.state_block()
+        assert "المقارنة" not in context_state.state_block()
 
 
 def test_the_api_is_his_own(on, monkeypatch):

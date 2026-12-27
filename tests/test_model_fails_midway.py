@@ -30,14 +30,14 @@ def test_what_was_done_is_said_when_the_next_step_fails(brain_db, language):  # 
     out = _turn(_script(tools_reply(call("list_add", list="shopping", text="حليب")), None), message, language)
     with lang.using(language):
         assert "حليب" in out["final_response"] and lang.say("after_writes") in out["final_response"]
-        assert lang.say("error") not in out["final_response"]
+        assert lang.say("no_answer_now") not in out["final_response"]
     assert not out.get("error")
     with active_user_profile_context(A):
         assert [i["text"] for i in items.match_pool("shopping", done=False)] == ["حليب"]
 
 
 def test_with_nothing_done_a_failure_is_still_an_error(brain_db):  # noqa: F811
-    assert lang.say("error") in _turn(_script(None))["final_response"]
+    assert lang.say("no_answer_now") in _turn(_script(None))["final_response"]
 
 
 def test_a_failed_read_of_what_to_undo_never_fails_the_turn(brain_db, monkeypatch):  # noqa: F811

@@ -8,9 +8,9 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from app import config
-from app.blocks import table_query, tables
+from app.blocks import table_query, tables, table_fields
 from app.blocks.boards import BOARD_ICONS, BUTTON_TOOLS, PIECES, ROW, SCHEMA, BoardError, _say, piece_said
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain.matching import match_key, match_rows
 
 _PAGE_KEYS = ("schema", "title", "icon", "pieces")
@@ -113,7 +113,7 @@ def _field_id(t: Mapping[str, Any], ref: Any, key: str, piece: str) -> str:
     if not isinstance(ref, str):
         raise BoardError("bad_value", part=key, piece=piece)
     try:
-        return tables.field_of(t, ref)["id"]
+        return table_fields.field_of(t, ref)["id"]
     except TableError as exc:
         raise BoardError("bad_binding", piece=piece, why=exc.message()) from None
 
@@ -182,20 +182,20 @@ def _table_source(src: Dict[str, Any], kind: str, piece: str) -> Tuple[Dict[str,
         kept["aggregate"] = {"op": op, **{k: _field_id(t, agg[k], k, piece) for k in ("field", "times")
                                           if k in agg}}
     if kind == "chart":
-        x = tables.field_of(t, _field_id(t, _need(src, "x", piece), "x", piece))
+        x = table_fields.field_of(t, _field_id(t, _need(src, "x", piece), "x", piece))
         op = _one_of(_need(src, "op", piece), _CHART_OPS, "op", piece)
         kept.update(x=x["id"], op=op)
         if "y" in src:
-            y = tables.field_of(t, _field_id(t, src["y"], "y", piece))
+            y = table_fields.field_of(t, _field_id(t, src["y"], "y", piece))
             if y["type"] not in ("number", "rating"):
-                raise BoardError("bad_field", field=y["name"], type=tables.type_name(y["type"]))
+                raise BoardError("bad_field", field=y["name"], type=table_fields.type_name(y["type"]))
             kept["y"] = y["id"]
         elif op != "count":
             raise BoardError("missing_key", part="y", piece=piece)
     if kind == "rating":
-        f = tables.field_of(t, _field_id(t, _need(src, "field", piece), "field", piece))
+        f = table_fields.field_of(t, _field_id(t, _need(src, "field", piece), "field", piece))
         if f["type"] != "rating":
-            raise BoardError("bad_rating_field", field=f["name"], type=tables.type_name(f["type"]))
+            raise BoardError("bad_rating_field", field=f["name"], type=table_fields.type_name(f["type"]))
         kept["field"] = f["id"]
     _bound(t, _query_of(kept), piece)
     return kept, t
@@ -519,7 +519,7 @@ def _field_name(t: Optional[Mapping[str, Any]], fid: Any) -> Any:
     if not t or not isinstance(fid, str):
         return fid
     try:
-        return tables.field_of(t, fid, every=True)["name"]
+        return table_fields.field_of(t, fid, every=True)["name"]
     except TableError:
         return fid
 

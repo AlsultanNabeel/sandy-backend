@@ -60,6 +60,12 @@ def _next_question(uid: str) -> Optional[Dict[str, str]]:
     return None
 
 
+def _answered(uid: str, nudge: Dict[str, Any]) -> bool:
+    """Whether today's question has its answer already, from any of his phones."""
+    from app.features import users_store
+    return nudge.get("kind") == "question" and nudge.get("qid") in (users_store.get_nudge_answers(uid) or {})
+
+
 def _was_up_late(uid: str) -> bool:
     """True if the user's last message, on any channel, was 00:00–04:59 local and recent."""
     last = recent_turns_for_user(uid, limit=1)
@@ -133,7 +139,7 @@ def _daily_nudge(mongo_db, uid: str) -> Dict[str, Any]:
     if coll is not None:
         cached = coll.find_one({"_id": key})
         if cached and cached.get("nudge"):
-            return cached["nudge"]
+            return {"kind": "none"} if _answered(uid, cached["nudge"]) else cached["nudge"]
 
     q = _next_question(uid) if _is_question_day() else None
     if q is not None:

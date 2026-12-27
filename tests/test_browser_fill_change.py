@@ -125,3 +125,16 @@ def test_in_a_turn_the_question_stays_and_his_yes_after_the_change_sends(world):
         third = loop.run_turn("yes", user_id="userA", chat_id="userA",
                               pending_state=second["pending_state"], complete=ScriptedModel(text_reply("ok")))
     assert "accepted it" in third["final_response"] and world.opened == [1]
+
+
+@pytest.mark.parametrize("said, value, made", [("خلي الأشخاص كتير", "كتير", None), ("خليهم لأربعة", "لأربعة", "4")])
+def test_a_number_box_takes_a_number_and_nothing_else(world, said, value, made):  # noqa: F811
+    _level("submit")
+    [job] = _fill("ar")["ids"]
+    holder = _page(world)
+    world.result = FORM_HTML.replace("<select", "<label for='p'>People</label><input id='p' name='people' type='number'><select")
+    out = _change(said, "People", value, "ar")
+    assert out["ok"] is bool(made)
+    assert _set(holder) == ([{"key": "people", "kind": "number", "text": made}] if made else [])
+    assert ("ما بتنفع بخانة «People»" in out["reply"]) is not bool(made)
+    assert ("People: 4" in _job(job)["summary"]) is bool(made)

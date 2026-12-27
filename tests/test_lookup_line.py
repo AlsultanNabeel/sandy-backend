@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from brain_fakes import A, ScriptedModel, brain_db, call, system_of, text_reply  # noqa: F401
 
-from app.brain import context, loop
+from app.brain import prompt_rules, loop
 from app.brain.model import Reply, clear_stream_hooks, set_stream_hooks
 from app.utils.user_profiles import active_user_profile_context
 
@@ -56,4 +56,4 @@ def test_no_line_without_a_stream(brain_db):  # noqa: F811
 def test_the_rule_is_in_the_steady_part(brain_db):  # noqa: F811
     chat = ScriptedModel(text_reply("أهلين"))
     _turn(chat, "مرحبا")
-    assert context.LOOKUP_LINE_RULE.strip() in chat.seen[0][0]["content"]  # the steady part, cached
+    assert prompt_rules.LOOKUP_LINE_RULE.strip() in chat.seen[0][0]["content"]  # the steady part, cached

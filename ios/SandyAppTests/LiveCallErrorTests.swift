@@ -154,6 +154,7 @@ private final class SilentAudio: LiveAudio, @unchecked Sendable {
     var onLost: (() -> Void)?
     var starts = 0
     func start(duplex: Bool) throws { starts += 1 }
+    func setMuted(_ on: Bool) {}
     func stop() {}
     func enqueuePlayback(_ data: Data) {}
     func flushPlayback() {}

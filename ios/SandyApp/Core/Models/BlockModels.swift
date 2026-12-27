@@ -82,7 +82,7 @@ struct LifeStats: Codable, Hashable {
         var out = self
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = calendar.timeZone
-        for e in added where e.kind == "expense" {
+        for e in added where e.kind == "expense" && e.isIn(currency) {
             guard let at = NotificationManager.parseISO(e.at ?? ""),
                   cal.isDate(at, equalTo: now, toGranularity: .month) else { continue }
             out.spent += e.amount ?? 0
@@ -117,6 +117,27 @@ struct LogEntry: Codable, Identifiable, Hashable {
     var source: String?
 
     var amount: Double? { data?["amount"]?.number }
+
+    /// The currency its amount is in; nil for one from before it was asked for.
+    var currency: String? { code("currency") }
+
+    /// What he handed over in another currency; its `amount` is that in his own, and is missing
+    /// while the day's rate has not come.
+    var paid: (amount: Double, currency: String)? {
+        guard let amount = data?["paid"]?.number, let code = code("paid_currency") else { return nil }
+        return (amount, code)
+    }
+
+    /// Whether its amount can be added to spending counted in `mine`.
+    func isIn(_ mine: String?) -> Bool {
+        guard let mine, !mine.isEmpty, let currency else { return true }
+        return currency == mine
+    }
+
+    private func code(_ key: String) -> String? {
+        if case .string(let code)? = data?[key], !code.isEmpty { return code }
+        return nil
+    }
 
     /// Expenses: food | transport | shopping | bills | fun | health | other.
     var category: String {
@@ -175,11 +196,15 @@ struct ListItem: Codable, Identifiable, Hashable {
         return nil
     }
 
+    /// Habits: put away, with its days kept in the log, until he brings it back.
+    var isArchived: Bool { data?["archived"] == .bool(true) }
+
     func isScheduled(on date: Date) -> Bool {
-        habitDays.isEmpty || habitDays.contains(Calendar.current.component(.weekday, from: date))
+        guard !isArchived else { return false }
+        return habitDays.isEmpty || habitDays.contains(Calendar.current.component(.weekday, from: date))
     }
 
-    /// Tasks: the notes on it (a shared link is kept here), or nil when there are none.
+    /// Tasks and shopping: the notes on it (a shared link is kept here), or nil when there are none.
     var notes: String? {
         guard case .string(let n)? = data?["notes"] else { return nil }
         let trimmed = n.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -191,8 +216,8 @@ struct ListItem: Codable, Identifiable, Hashable {
         notes.map(Linked.text)
     }
 
-    /// The lists whose rows carry notes (the kinds table declares `notes` as text on tasks).
-    static let listsWithNotes: Set<String> = ["tasks"]
+    /// The lists whose rows carry notes (the kinds table declares `notes` as text on them).
+    static let listsWithNotes: Set<String> = ["tasks", "shopping"]
 }
 
 /// What the edit sheet hands back for a list item.

@@ -19,6 +19,7 @@ from app.db import get_db
 from app.features.browser_store import (
     APPROVED, COLLECTION, DONE, FAILED, HANDED, OPEN, STOPPED, _HOLDING, _aware, _now, _on_her_face, _save,
 )
+from app.utils.tenant_db import scoped_for
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,8 @@ async def _shut(row: Dict[str, Any]) -> None:
 
 # A fill that has not beaten for this long has no holder any more (its worker died).
 STALE_S = 120
+# One closed longer ago than this is not told any more: he has moved on.
+UNTOLD = timedelta(hours=1)
 
 
 def _cut(db, job_id: str, statuses: tuple, reason: str) -> bool:
@@ -99,7 +102,7 @@ def _cut(db, job_id: str, statuses: tuple, reason: str) -> bool:
 def sweep() -> int:
     """Every session no one holds any more, closed and billed on its account (every minute,
     `schedule_runner`): a fill or a handed page whose holder stopped beating, a fill that ended
-    without closing. How many were closed."""
+    without closing. How many were looked at."""
     from app.features import browser_told
     from app.features import trace_store
     db = get_db()
@@ -108,9 +111,11 @@ def sweep() -> int:
     now = _now()
     stale = now - timedelta(seconds=STALE_S)
     try:
-        rows = list(db[COLLECTION].find({"closed_at": None, "$or": [
-            {"status": {"$in": [*_HOLDING, HANDED]}, "beat_at": {"$lt": stale}},
-            {"status": {"$in": [DONE, FAILED, STOPPED]}, "updated_at": {"$lt": stale}}]}).limit(100))
+        rows = list(db[COLLECTION].find({"$or": [
+            {"status": {"$in": [*_HOLDING, HANDED]}, "closed_at": None, "beat_at": {"$lt": stale}},
+            # Closed just now, its end never written: he still has to be told.
+            {"status": {"$in": list(_HOLDING)}, "closed_at": {"$gte": now - UNTOLD, "$lt": stale}, "beat_at": {"$lt": stale}},
+            {"status": {"$in": [DONE, FAILED, STOPPED]}, "closed_at": None, "updated_at": {"$lt": stale}}]}).limit(100))
     except PyMongoError:
         logger.warning("[browser] the sweep could not read", exc_info=True)
         return 0
@@ -323,17 +328,15 @@ def stop_for(user_id: str, site: str = "") -> None:
     """Every open fill of his (on ``site`` alone, when named) stops and its session closes now:
     the emergency stop (`stop_all.stop`), the account deleted or reset (`account_delete`),
     «طلّعها» on a site (`browser_sites.sign_out`). A holder that sees it lets the page go."""
-    db = get_db()
-    if db is None or not user_id:
+    his = scoped_for(get_db(), user_id, COLLECTION)
+    if his is None:
         return
-    query: Dict[str, Any] = {"user_id": str(user_id), "status": {"$in": list(OPEN)}}
+    query: Dict[str, Any] = {"status": {"$in": list(OPEN)}}
     if site:
         query["site"] = str(site)
-    # Called with his own id, in his own request or his account's erasing: raw, by his id only.
-    rows = list(db[COLLECTION].find(query, {"steel_id": 1, "created_at": 1, "status": 1}).limit(50))
+    rows = list(his.find(query, {"steel_id": 1, "created_at": 1, "status": 1}).limit(50))
     for r in rows:
-        db[COLLECTION].update_one({"_id": r["_id"], "user_id": str(user_id)},
-                                  {"$set": {"status": STOPPED, "updated_at": _now()}})
+        his.update_one({"_id": r["_id"]}, {"$set": {"status": STOPPED, "updated_at": _now()}})
         _release(r)
     if rows:
         _on_her_face(str(user_id))

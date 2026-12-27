@@ -55,7 +55,7 @@ def test_the_light_step_hands_off_to_the_big_model(provider, monkeypatch):
                             openai_model="m", timeout=0.3, breaker=CircuitBreaker("test-light"))
     monkeypatch.setattr(model, "chat_fn", lambda: ask)
     seen = []
-    turn = router._Turn(lambda *_a: Reply(text="من الكبير"), None)
+    turn = router._Turn(lambda *_a: Reply(text="من الكبير"), None, "كيفك")
     assert turn([{"role": "user", "content": "كيفك"}], [], seen.append).text == "من الكبير"
     assert seen == ["أه"], "the stream never started, so this proved nothing"
 

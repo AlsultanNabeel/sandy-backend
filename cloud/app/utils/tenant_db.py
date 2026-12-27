@@ -13,6 +13,9 @@ from typing import Any, Dict, List, Mapping, Optional
 from app.utils.user_profiles import current_user_id
 
 
+_BATCH = 1000
+
+
 class ScopedCollection:
     """A pymongo collection whose every operation is forced onto one tenant.
 
@@ -119,7 +122,8 @@ class ScopedCollection:
 
     # ── reads ────────────────────────────────────────────────────────────────
     def find(self, filter: Optional[Mapping[str, Any]] = None, *args, **kwargs):
-        return self._raw.find(self._scope(filter), *args, **kwargs)
+        # A long list in one trip: the driver's own first batch is 101 rows, the rest one more each.
+        return self._raw.find(self._scope(filter), *args, **kwargs).batch_size(_BATCH)
 
     def find_one(self, filter: Optional[Mapping[str, Any]] = None, *args, **kwargs):
         return self._raw.find_one(self._scope(filter), *args, **kwargs)
@@ -229,3 +233,13 @@ def scoped(mongo_db: Any, name: str, field: str = "user_id",
     if not tenant:
         return None
     return ScopedCollection(mongo_db[name], tenant, field=field, bump=bump)
+
+
+def scoped_for(mongo_db: Any, user_id: Any, name: str,
+               field: str = "user_id") -> Optional[ScopedCollection]:
+    """``scoped()`` for the account a caller names itself (a route's claims, a background job
+    after its turn); None with no db or no account. Its writes feed no cached persona (no bump)."""
+    tenant = str(user_id or "")
+    if mongo_db is None or not tenant:
+        return None
+    return ScopedCollection(mongo_db[name], tenant, field=field, bump=False)

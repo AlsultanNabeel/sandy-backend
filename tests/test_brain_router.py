@@ -1,6 +1,6 @@
-"""The light step (`brain/router.py`): a chat turn's first step goes to the light chat
-deployment, and the big model takes the step and the rest of the turn the moment a tool is
-needed, the light one fails, or it claims a write no tool made."""
+"""The light step (`brain/router.py`): small talk's first step goes to the light chat deployment,
+every other message to the big model, which also takes over when the light one calls a tool, fails
+or claims a write no tool made."""
 from __future__ import annotations
 
 import pytest
@@ -77,7 +77,7 @@ def test_a_tool_hands_the_step_and_the_rest_of_the_turn_to_the_big_model(brain_d
     big += [model.Reply(tool_calls=[model.ToolCall("c1", "list_add",
                                                    {"list": "shopping", "text": "حليب", "qty": 2})]),
             model.Reply(text="ضفت الحليب ✅")]
-    assert _turn("وكمان حليب")["final_response"] == "ضفت الحليب ✅"
+    assert _turn("هلا")["final_response"] == "ضفت الحليب ✅"
     # The light model's tool call is never run: which tool, and with what, is the big model's.
     assert asked == [("light", None), ("big", None), ("big", None)]
 
@@ -90,8 +90,8 @@ def test_a_failed_light_step_is_asked_of_the_big_model(brain_db, steps):  # noqa
     assert asked == [("light", None), ("big", None)]
 
 
-@pytest.mark.parametrize("message, said", [("وكمان حليب", "ضفت الحليب ✅"),
-                                           ("milk too", "Added the milk ✅")])
+@pytest.mark.parametrize("message, said", [("هلا", "ضفت الحليب ✅"),
+                                           ("hey", "Added the milk ✅")])
 def test_a_write_the_light_model_claims_with_no_tool_goes_to_the_big_model(brain_db, steps,  # noqa: F811
                                                                          message, said):
     asked, light, big = steps
@@ -154,10 +154,46 @@ def test_the_words_choose_no_tool_and_claim_nothing(brain_db, steps):  # noqa: F
     assert asked == [("big", None)]
 
 
-def test_a_documents_words_are_not_his(brain_db, steps):  # noqa: F811
-    asked, light, _big = steps
-    light.append(model.Reply(text="وصفة كيك"))
+def test_an_attachment_is_never_small_talk(brain_db, steps):  # noqa: F811
+    asked, _light, big = steps
+    big.append(model.Reply(text="وصفة كيك"))
     with active_user_profile_context(A):
-        loop.run_turn("شو هاد؟", user_id="userA", chat_id="userA",
+        loop.run_turn("مرحبا", user_id="userA", chat_id="userA",
                       attachments=[{"kind": "file", "name": "cake.txt", "text": "add milk. search"}])
-    assert asked == [("light", None)]
+    assert asked == [("big", None)]
+
+
+@pytest.mark.parametrize("persona, rule, who", [
+    ({}, "", "light"), ({"custom_instructions": "ناديني دكتور بكل رد"}, "", "big"), ({}, "ردودك جملة وحدة", "big")])
+def test_his_own_instructions_and_rules_are_the_big_models_to_keep(
+        brain_db, steps, monkeypatch, persona, rule, who):  # noqa: F811
+    asked, light, big = steps
+    monkeypatch.setattr(users_store, "get_persona", lambda uid: {
+        "dialect": "palestinian", "custom_instructions": "", "reply_model": "auto", "reply_length": "auto", **persona})
+    if rule:
+        monkeypatch.setattr("app.features.rules_store.offered", lambda uid: True)
+        monkeypatch.setattr("app.features.rules_store.active", lambda: [{"id": "r1", "text": rule}])
+    (big if who == "big" else light).append(model.Reply(text="أهلين"))
+    assert _turn("مرحبا")["final_response"] == "أهلين"
+    assert asked == [(who, None)]
+
+
+def test_a_thanks_after_a_question_of_hers_is_the_big_models(brain_db, steps):  # noqa: F811
+    asked, light, big = steps
+    big += [model.Reply(text="بدك أعملها صفحة؟"), model.Reply(text="تكرم")]
+    light.append(model.Reply(text="تكرم"))
+    _turn("عندي وصفة مجدرة")
+    _turn("تمام")
+    _turn("يسلمو")   # she asked nothing before this one
+    assert [who for who, _ in asked] == ["big", "big", "light"]
+
+
+def test_a_greeting_that_has_something_to_tell_him_is_the_big_models(brain_db, steps, monkeypatch):  # noqa: F811
+    asked, _light, big = steps
+    monkeypatch.setattr(loop.day_brief, "offered", lambda uid: True)
+    monkeypatch.setattr(loop, "_brief", lambda ctx: {"today": ["قسط السيارة"]})
+    monkeypatch.setattr(loop.day_brief, "brief_block", lambda brief: "قسط السيارة اليوم")
+    monkeypatch.setattr(loop.day_brief, "seen", lambda brief: None)
+    big.append(model.Reply(text="أهلين، عليك قسط السيارة اليوم"))
+    _turn("صباح الخير")
+    assert asked == [("big", None)]

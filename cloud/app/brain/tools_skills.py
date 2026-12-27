@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from pymongo.errors import PyMongoError
 
@@ -64,7 +64,8 @@ SKILL_SCHEMAS: List[Dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {}, "required": []}},
     {"name": "skill_open",
      "description": ("افتحي مهارة من الدفتر قبل ما تشتغلي فيها، لما الطلب بيطابقها؛ بترجع خطواتها. "
-                     "version لنسخة قديمة (قراية بس). (Open a skill before doing what it covers.)"),
+                     "version لنسخة قديمة (قراية بس). «فعّلي المهارة» مش فتح: skill_update مع activate. "
+                     "(Open a skill before doing what it covers; «turn it on» is skill_update with activate.)"),
      "parameters": {"type": "object", "properties": {
          **_WHICH, "name": {**_S, "description": "اسم المهارة"},
          "version": {"type": "integer", "description": "رقم نسخة قديمة للمقارنة (اختياري)"}},
@@ -78,7 +79,7 @@ SKILL_SCHEMAS: List[Dict[str, Any]] = [
          "required": ["name", "description", "steps"]}},
     {"name": "skill_update",
      "description": ("غيّري مهارة (نسخة جديدة، القديمة بتضل)، أو وقّفيها pause، أو رجّعيها resume، أو "
-                     "فعّلي مسودة activate، هلّق. («خلّي الملخص تلات أخبار»، "
+                     "فعّلي مسودة activate («فعّلي مهارة فطور»، «شغّلي المسودة»، «turn the skill on»)، هلّق. («خلّي الملخص تلات أخبار»، "
                      "«وقّفي مهارة الملخص»)"),
      "parameters": {"type": "object", "properties": {
          **_WHICH, **_WORDS, "activate": {"type": "boolean"}, "pause": {"type": "boolean"},
@@ -181,10 +182,9 @@ def _one(args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _failed(exc: S.SkillError) -> Dict[str, Any]:
-    slots = {k: v for k, v in exc.slots.items() if k != "field"}
-    key = f"skill_{exc.code}" if exc.code != "empty" else "skill_not_saved"
+    slots = {k: lang.number(v) if isinstance(v, int) else v for k, v in exc.slots.items() if k != "field"}
     return refused(f"not written: {exc.code} {exc.slots.get('field', '')}".strip(),
-                   reply=lang.say(key, **slots))
+                   reply=lang.say(exc.phrase(), **slots))
 
 
 # ── the tools ──────────────────────────────────────────────────────────────
@@ -311,6 +311,8 @@ def skill_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return found
     row = found["row"]
     given = {k: args[k] for k in _PARTS if args.get(k) not in (None, "", [])}
+    if given.get("name") == row["name"]:   # it names the skill: no change of its name
+        del given["name"]
     turn_on = bool(args.get("activate")) and row.get("status") == S.DRAFT
     if (given and row.get("status") != S.DRAFT) or turn_on:
         words = {**(S.version(row["_id"]) or {}), "name": row["name"], **given}
@@ -331,11 +333,17 @@ def skill_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("pause") and row.get("status") != S.PAUSED:
         S.set_status(row["_id"], S.PAUSED)
         replies.append(lang.say("skill_paused", name=row["name"]))
-    if args.get("resume") and row.get("status") == S.PAUSED:
+    # «فعّليها» on a paused one means back on.
+    back_on = bool(args.get("resume") or args.get("activate"))
+    if back_on and not args.get("pause") and row.get("status") == S.PAUSED:
         # Back to running only a skill he had turned on: a paused draft stays a draft.
         back = S.ACTIVE if row.get("activated_by") else S.DRAFT
         S.set_status(row["_id"], back)
         replies.append(lang.say("skill_resumed", name=row["name"]))
+    if not replies and back_on and row.get("status") == S.ACTIVE:
+        return {"ok": True, "changed": 0, "reply": lang.say("skill_on_already", name=row["name"])}
+    if not replies and args.get("pause") and row.get("status") == S.PAUSED:
+        return {"ok": True, "changed": 0, "reply": lang.say("skill_paused_already", name=row["name"])}
     if not replies:
         return refused("say what changes: its words, activate, pause or resume",
                        reply=lang.say("skill_nothing"))
@@ -452,7 +460,8 @@ def task_skill(spec: Dict[str, Any], user_id: str) -> Optional[Dict[str, Any]]:
     key = str(spec.get("skill_key") or "")
     if not key or not offered(user_id):
         return None
-    row = S.by_key(key)
+    # By its row, so a renamed one is still it; by its name for a task kept before that was.
+    row = S.get(str(spec.get("skill_id") or "")) or S.by_key(key)
     words = S.version(row["_id"]) if row and row.get("status") == S.ACTIVE else None
     if words is None:
         trace_store.note_skill(row["_id"] if row else "", int((row or {}).get("current") or 0),
@@ -466,6 +475,14 @@ def task_skill(spec: Dict[str, Any], user_id: str) -> Optional[Dict[str, Any]]:
             "pitfalls": words.get("pitfalls") or [],
             "steps": [s for i, s in enumerate(words.get("steps") or []) if i not in stop]}
     return {"row": row, "words": kept, "version": words.get("version"), "blocked": stop}
+
+
+def lost(spec: Dict[str, Any], user_id: str) -> bool:
+    """Whether the skill a task works by is gone, a draft or paused: it ran without it."""
+    if not spec.get("skill_key") or not offered(user_id):
+        return False
+    row = S.get(str(spec.get("skill_id") or "")) or S.by_key(str(spec["skill_key"]))
+    return row is None or row.get("status") != S.ACTIVE
 
 
 def method(spec: Dict[str, Any], user_id: str) -> str:
@@ -503,15 +520,24 @@ def _corrects(message: str) -> bool:
     return any(f" {confirm._norm_answer(w)} " in said for w in S.CORRECTION)
 
 
-def before_turn(ctx: TurnCtx) -> None:
+def trials(user_id: str, thread_id: str) -> List[Dict[str, Any]]:
+    """The drafts on trial that his next message in this conversation counts (`before_turn`)."""
+    if not thread_id or not offered(user_id):
+        return []
+    try:
+        return S.trials_in(thread_id)
+    except PyMongoError:  # a trial is never worth a failed turn
+        logger.warning("[skills] the trials could not be read", exc_info=True)
+        return []
+
+
+def before_turn(ctx: TurnCtx, waiting: Iterable[Dict[str, Any]]) -> None:
     """The next message after a draft's trial in this conversation counts it: a correction fails
     it, anything else is a success; the second success turns it on when he allowed it, and the
     reply says so in the code's words."""
-    if not ctx.thread_id or not offered(ctx.user_id):
-        return
     corrected = _corrects(ctx.message)
     try:
-        for row in S.trials_in(ctx.thread_id):
+        for row in waiting:
             if S.settle_trial(row, corrected=corrected, user_id=ctx.user_id):
                 ctx.artifacts.setdefault("notices", []).append(
                     lang.say("skill_auto_activated", name=row.get("name", "")))

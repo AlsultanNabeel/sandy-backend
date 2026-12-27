@@ -21,3 +21,11 @@ def test_the_model_asked_is_the_one_google_serves(monkeypatch):
 def test_its_price_is_known():
     from app.features import pricing
     assert pricing._listed("gemini-3.1-flash-tts-preview") == "gemini-3.1-flash-tts"
+
+
+def test_an_english_reply_is_read_in_english(monkeypatch):
+    from app.integrations import gemini_tts
+    for name in ("SANDY_TTS_STYLE_HAPPY", "SANDY_TTS_STYLE_NEUTRAL"):
+        monkeypatch.delenv(name, raising=False)
+    assert gemini_tts._style("happy", "Your list is ready.") == "Speak natural, warm English. Happy mood."
+    assert "Arabic" in gemini_tts._style("happy", "قائمتك جاهزة.")

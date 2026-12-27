@@ -19,7 +19,7 @@ from brain_fakes import A, brain_db  # noqa: F401 (fixture)
 from robot_fakes import says
 
 from app.integrations.robot_link import Sent
-from app.features import idle_life, notify_prefs, radio_store
+from app.features import idle_life, idle_glances, idle_moves, notify_prefs, radio_store
 from app.integrations import robot_link
 from app.utils.user_profiles import active_user_profile_context
 
@@ -90,22 +90,22 @@ def test_beats_come_minutes_apart_never_the_same_move_close_together(sent, brain
 
 
 def test_she_has_many_moves_and_a_good_few_from_the_first_day():
-    assert len(idle_life.QUIRKS) >= 20
-    assert len(idle_life.unlocked(0)) >= 8
-    assert len(idle_life.unlocked(30)) == len(idle_life.QUIRKS)
+    assert len(idle_moves.QUIRKS) >= 20
+    assert len(idle_moves.unlocked(0)) >= 8
+    assert len(idle_moves.unlocked(30)) == len(idle_moves.QUIRKS)
 
 
 def test_moves_unlock_with_the_days_and_the_first_showing_says_so(sent, brain_db):  # noqa: F811
     brain_db["sandy_nodes"].update_many({}, {"$set": {"paired_at": NOON - timedelta(hours=2)}})
     run(brain_db, 6 * 60)
     first_day = [b for b in beats(sent) if b["move"] not in ("peek", "bounce")]
-    assert {b["move"] for b in first_day} <= set(idle_life.unlocked(0))
+    assert {b["move"] for b in first_day} <= set(idle_moves.unlocked(0))
     assert all(b["line"] == "" for b in first_day)
     sent.clear()
     # Five days later the moves unlocked since (the sneeze, the fly...) are hers: each once with a line.
     run(brain_db, 6 * 60, start=NOON + timedelta(days=5))
     told = [b for b in beats(sent) if b["line"] and b["move"] not in ("peek", "bounce")]
-    assert sorted(b["move"] for b in told) == sorted(set(idle_life.unlocked(5)) - set(idle_life.unlocked(0)))
+    assert sorted(b["move"] for b in told) == sorted(set(idle_moves.unlocked(5)) - set(idle_moves.unlocked(0)))
     assert all(b["line"] == "تعلّمت حركة جديدة!" for b in told)
 
 
@@ -117,9 +117,9 @@ def test_moves_she_already_had_when_the_switch_came_on_are_not_news(sent, brain_
 def test_the_time_of_day_weighs_the_move():
     morning = datetime(2026, 12, 16, 8, 0)
     evening = datetime(2026, 12, 16, 21, 0)
-    assert idle_life.part_of_day(morning) == 0 and idle_life.part_of_day(evening) == 2
+    assert idle_moves.part_of_day(morning) == 0 and idle_moves.part_of_day(evening) == 2
     rng = random.Random(3)
-    state = {"learned": idle_life.unlocked(30)}
+    state = {"learned": idle_moves.unlocked(30)}
     picks = [idle_life.choose(state, datetime(2026, 12, 16, 14, 0), 30, rng)["move"] for _ in range(400)]
     # The afternoon favours the fly over stretching.
     assert picks.count("fly") > 2 * picks.count("stretch")
@@ -199,7 +199,7 @@ def glance(state, kind_first, local, monkeypatch, user="userA"):
     """The glance she would pick with ``kind_first`` tried first."""
     monkeypatch.setattr(random.Random, "shuffle",
                         lambda self, xs: xs.sort(key=lambda k: k != kind_first))
-    return idle_life._glance(state, user, local, random.Random(0))
+    return idle_glances.glance(state, user, local, random.Random(0))
 
 
 CAIRO_10AM = NOON.astimezone(ZoneInfo("Africa/Cairo"))
@@ -256,12 +256,12 @@ def test_coming_home_is_a_tool_only_with_the_switch(sent, brain_db, monkeypatch)
 
 
 def test_on_his_way_home_she_looks_at_the_door_and_the_chat_knows(sent, brain_db, monkeypatch):  # noqa: F811
-    from app.brain import context
+    from app.brain import context_state
     real = datetime.now(timezone.utc)
     got = coming_home(brain_db, state="on_way", minutes=30)
     assert got == {"ok": True, "state": "on_way", "reply": "تمام، رح أستناك."}
     with active_user_profile_context(A):
-        assert "جاي عالبيت هلأ، قال بيوصل حوالي" in context.state_block()
+        assert "جاي عالبيت هلأ، قال بيوصل حوالي" in context_state.state_block()
     run(brain_db, 30, start=real)
     waits = beats(sent)
     assert len(waits) >= 7 and all(b["move"] == "look_door" for b in waits)   # every 2 to 4 minutes
@@ -270,13 +270,13 @@ def test_on_his_way_home_she_looks_at_the_door_and_the_chat_knows(sent, brain_db
 
 
 def test_a_call_on_the_robot_welcomes_him_and_ends_the_wait(sent, brain_db):  # noqa: F811
-    from app.brain import context
+    from app.brain import context_state
     coming_home(brain_db, state="on_way")
     idle_life.heard_on_robot("userA")
     welcome = beats(sent)
     assert len(welcome) == 1 and welcome[0]["move"] == "welcome" and welcome[0]["line"]
     with active_user_profile_context(A):
-        assert "جاي عالبيت" not in context.state_block()
+        assert "جاي عالبيت" not in context_state.state_block()
     idle_life.heard_on_robot("userA")      # not waiting any more: no second welcome
     assert len(beats(sent)) == 1
 
@@ -324,10 +324,10 @@ def birthday(brain_db, **args):  # noqa: F811
 
 def test_the_tabular_islamic_calendar_lands_on_the_known_days():
     from datetime import date
-    assert idle_life.hijri(date(2026, 2, 18)) == (1447, 9, 1)      # Ramadan 1447
-    assert idle_life.hijri(date(2026, 3, 20)) == (1447, 10, 1)     # Eid al-Fitr
-    assert idle_life.hijri(date(2026, 5, 27)) == (1447, 12, 10)    # Eid al-Adha
-    assert idle_life.hijri(date(2027, 2, 8)) == (1448, 9, 1)
+    assert idle_glances.hijri(date(2026, 2, 18)) == (1447, 9, 1)      # Ramadan 1447
+    assert idle_glances.hijri(date(2026, 3, 20)) == (1447, 10, 1)     # Eid al-Fitr
+    assert idle_glances.hijri(date(2026, 5, 27)) == (1447, 12, 10)    # Eid al-Adha
+    assert idle_glances.hijri(date(2027, 2, 8)) == (1448, 9, 1)
 
 
 def test_his_birthday_is_kept_and_celebrated_on_the_day(sent, brain_db):  # noqa: F811

@@ -128,18 +128,17 @@ def test_the_app_s_call_waits_for_it(env):
     assert handshake._authenticate(_WS(), "t")
 
 
-def test_a_row_that_cannot_be_read_lets_the_request_through(env, monkeypatch):
-    """A database hiccup must not send everyone back to the consent screen, nor fail every
-    request: the consent check passes it on, as its own words say."""
-    from pymongo.errors import PyMongoError
-    from app.api import auth_handlers
+def test_a_consent_that_cannot_be_read_stops_the_request_for_now(env, monkeypatch):
+    """Neither sent on without his yes nor sent back to the consent screen: 503, asked again."""
+    from pymongo.errors import AutoReconnect
     client, _, uid = env
+    headers = _h(uid)
 
     def broken(_uid):
-        raise PyMongoError("down")
+        raise AutoReconnect("down")
     monkeypatch.setattr(users_store, "get_user", broken)
-    with client.application.test_request_context("/api/items"):
-        assert auth_handlers._waits_for_consent(uid) is False
+    r = client.post("/api/agent", json={"message": "x"}, headers=headers)
+    assert (r.status_code, r.get_json()["error"]) == (503, "database_unreachable")
 
 
 def test_the_refusal_says_what_to_do_in_his_language(env):
@@ -151,8 +150,8 @@ def test_the_refusal_says_what_to_do_in_his_language(env):
     assert "وافق" in ar and "agree" in en
 
 
-def test_a_call_goes_on_when_the_row_cannot_be_read(env, monkeypatch):
-    """The call asks the same question as a request, so a database hiccup does not end it."""
+def test_a_consent_that_cannot_be_read_is_not_taken_as_given(env, monkeypatch):
+    """Nor as missing: the request is asked again later (503)."""
     from pymongo.errors import PyMongoError
     from app.api import auth_handlers
     _, _, uid = env
@@ -160,4 +159,5 @@ def test_a_call_goes_on_when_the_row_cannot_be_read(env, monkeypatch):
     def broken(_uid):
         raise PyMongoError("down")
     monkeypatch.setattr(users_store, "get_user", broken)
-    assert auth_handlers.consent_missing(uid) is False
+    with pytest.raises(users_store.AccountUnreadable):
+        auth_handlers.consent_missing(uid)

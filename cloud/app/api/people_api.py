@@ -56,10 +56,17 @@ def register_people_api(app):
     @_switched
     def api_person_add(claims):
         body = request.get_json(silent=True) or {}
+        what = {"relation": str(body.get("relation") or ""), "work": str(body.get("work") or ""),
+                "note_text": str(body.get("note") or ""), "via": "app"}
+        name = str(body.get("name") or "")
         try:
-            person = P.note(str(body.get("name") or ""), relation=str(body.get("relation") or ""),
-                            work=str(body.get("work") or ""), note_text=str(body.get("note") or ""),
-                            via="app")
+            try:
+                person = P.note(name, **what)
+            except P.Refused as exc:
+                if exc.code != "another":
+                    raise
+                # He pressed add, and what he is to him is another: two of one name.
+                person = P.note(name, **what, person_id=P.ANOTHER)
         except P.Refused as exc:
             return _refused(exc)
         return jsonify({"person": _person(person)}), 201

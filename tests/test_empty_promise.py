@@ -9,12 +9,13 @@ from __future__ import annotations
 import pytest
 from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
-from app.brain import honesty, loop, model, responses
+from app.brain import honesty, loop, loop_steps, model, responses
 from app.utils.user_profiles import active_user_profile_context
 
 PROMISES = ["خليني أشوف 👀", "لحظة، بشوفلك الطقس برام الله", "هلأ بدوّرلك على الموضوع",
             "ثانية وحدة يا عيوني", "رح أتأكد من مواعيدك", "عم بفحص قائمتك",
-            "هلأ بضيفها إلك", "خليني أطفيلك الضو", "Let me check your list", "One moment…",
+            "هلأ بضيفها إلك", "خليني أطفيلك الضو", "رح أذكّرك الساعة سبعة.", "رح أرسل لك رسالة بكرا",
+            "تمام، رح أصحيك الساعة ٥", "Let me check your list", "One moment…",
             "I'll look that up for you", "I'm checking the weather now", "Hold on a sec",
             "Sure! Let me just pull that up."]
 ANSWERS = ["أهلين! كيفك؟", "بدك أشوفلك الطقس؟", "بشوف إنه الفكرة حلوة", "الاجتماع بعد دقيقة",
@@ -31,6 +32,11 @@ def test_a_promise_to_look_or_do_is_seen(text):
 @pytest.mark.parametrize("text", ANSWERS)
 def test_an_answer_or_an_offer_is_no_promise(text):
     assert not honesty.promises(text)
+
+
+def test_a_reminder_promised_after_the_tool_set_it_is_kept():
+    assert not honesty.promises("رح أذكّرك الساعة سبعة.", ["schedule"])
+    assert honesty.promises("خليني أشوف", ["recall"])
 
 
 @pytest.mark.parametrize("message, promise, answer", [
@@ -57,7 +63,7 @@ def test_the_big_models_own_promise_is_asked_to_be_kept_once(brain_db, message, 
     with active_user_profile_context(A):
         out = loop.run_turn(message, user_id="userA", chat_id="userA", complete=kept)
     assert out["tools_used"] == ["recall"] and promise not in out["final_response"]
-    assert loop.PROMISE_NOTE in kept.seen[1][-1]["content"]
+    assert loop_steps.PROMISE_NOTE in kept.seen[1][-1]["content"]
 
 
 def test_a_second_promise_ends_the_turn(brain_db):  # noqa: F811

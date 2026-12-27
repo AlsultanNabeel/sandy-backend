@@ -156,7 +156,16 @@ def test_the_app_reads_his_own_and_only_his(c, db):
     body = r.get_json()
     assert body["keep_days"] == 30
     assert [(e["kind"], e["why"]) for e in body["events"]] == [("radio", "wake_closed")]
+    assert body["more"] is False
     assert c.get("/api/robot/events").status_code == 401
+
+
+def test_the_app_is_told_when_there_are_older_ones(c, db):
+    now = RE._now()
+    db[RE.COLL].insert_many([{"user_id": "userA", "node_id": MINE, "kind": "wake", "why": "heard", "detail": "",
+                              "at": now - timedelta(minutes=n)} for n in range(230)])
+    body = c.get("/api/robot/events?days=30", headers=_h()).get_json()
+    assert (len(body["events"]), body["more"]) == (200, True)
 
 
 def test_an_update_that_did_not_hold_is_kept(db):

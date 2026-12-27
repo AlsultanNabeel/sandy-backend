@@ -79,8 +79,8 @@ struct SandyWidgetEntryView: View {
         content
             .environment(\.locale, locale)
             .environment(\.layoutDirection, entry.isArabic ? .rightToLeft : .leftToRight)
-            // نقرة خارج الأزرار تفتح الشات.
-            .widgetURL(SandyLinks.chat)
+            // A tap outside the buttons opens what is shown: his reminders, or the chat with none.
+            .widgetURL(entry.reminderText == nil ? SandyLinks.chat : SandyLinks.reminders)
             .containerBackground(for: .widget) {
                 isAccessory ? Color.clear : Color.black
             }

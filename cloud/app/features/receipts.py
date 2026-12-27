@@ -20,7 +20,7 @@ import re
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from openai import OpenAIError
+from openai import BadRequestError, OpenAIError
 
 from app.brain import background
 from app.brain.matching import match_key
@@ -32,13 +32,17 @@ logger = logging.getLogger(__name__)
 
 RECEIPT, UNPAID, REFUND, OTHER = "receipt", "unpaid", "refund", "other"
 CATEGORIES = ("food", "transport", "shopping", "bills", "fun", "health", "other")
-MAX_LINES = 40
-# The short side the photo is read at: small print stays legible, and the look stays cheap.
+MAX_LINES = 60
+# How a line is sold when it is not by the piece.
+UNITS = ("g", "kg", "ml", "l")
+# The short side the photo is read at, a bigger one made smaller and a smaller one bigger: small
+# print is read whole at it (a receipt 400 pixels wide gave half its names as it came), and the
+# look stays cheap.
 READ_SIDE = 1024
 # A look is waited on inside a chat turn, so all its providers share this.
 READ_S = 40.0
 # What a kept reading holds; one kept in an older shape is read again.
-_SHAPE = 2
+_SHAPE = 3
 # A receipt older than this is more likely a misread year than a late one.
 OLDEST = timedelta(days=366)
 
@@ -50,10 +54,11 @@ _PROMPT = (
     '{"kind": "receipt" | "unpaid" | "refund" | "other", "shop": "", '
     '"foot": [{"label": "", "amount": "", "is": ""}], "total": 0, '
     '"currency_printed": "", "currency": "", "date_printed": "", "date": "YYYY-MM-DD", "time": "HH:MM", "number": "", '
-    '"category": "", "tax": 0, "discount": 0, "lines": [{"name": "", "qty": 1, "price": 0}], '
+    '"category": "", "tax": 0, "discount": 0, "lines": [{"name": "", "qty": 1, "unit": null, "each": 0, "price": 0}], '
     '"unclear": []}\n'
     "- kind: receipt = money already paid; unpaid = a bill, invoice or quote still to be paid; "
-    "refund = money given back; other = not a receipt at all (a menu, a price tag, any other photo).\n"
+    "refund = money given back; other = not a receipt at all (a menu, a price tag, a bank's slip of a "
+    "transfer, a deposit or a withdrawal, an account's statement, any other photo).\n"
     "- shop: its name as printed.\n"
     "- foot: every amount printed below the lines, in order, none left out: its label and its amount "
     "copied exactly as printed, digits and separators; is: total (what the purchase came to: المجموع, "
@@ -68,13 +73,28 @@ _PROMPT = (
     "- date_printed: the purchase date exactly as printed; date: your reading of it.\n"
     "- number: the receipt's or invoice's own number.\n"
     f"- category: one of {', '.join(CATEGORIES)}, when the purchase makes it clear.\n"
-    f"- lines: what was bought, at most {MAX_LINES}, only those you read clearly, each with the "
-    "price of its whole line. Tax, discount, delivery and totals are not lines.\n"
+    f"- lines: every line of what was bought, in order, none left out, at most {MAX_LINES}. A line whose "
+    "name you cannot read still counts: its amounts are nearly always legible, so give them with a null "
+    "name. Tax, discount, delivery and totals are not lines. name: as printed, never invented. qty: the "
+    "number printed for it. unit: g, kg, ml or l when the line is sold by weight or volume (the unit is "
+    "beside the quantity, or the quantity is one like 390 at a tiny price for each: grams), else null; a "
+    "size inside the name (a 500 ml bottle) is not its unit. each: the price of one, as printed. price: "
+    "of the whole line.\n"
     "- unclear: the names among total, currency, date that are on the photo but cannot be read "
     "with certainty (blurred, cut off, covered). Anything absent is null.")
 
-_READ_ERRORS = (OpenAIError, SandyError, OSError, RuntimeError, ValueError, TypeError,
+_READ_ERRORS = (RuntimeError, ValueError, TypeError,
                 AttributeError, IndexError, KeyError)
+# The same number with a part of it in words, or in the small coin: «87 ونص», «87 شيكل و30 اغورة».
+_AND_PART = re.compile(r"(\d+)(?:\s+[^\W\d]+)?\s+(?:و\s?(?:(نصف?|ربع|تلات ارباع)(?!\w)|(\d{1,3})\s*(?:اغور|قرش|قروش|سنت|هلل|فلس))"
+                       r"|and\s(?:a\s)?(half|quarter)\b|and\s(\d{1,3})\s*(?:cent|agor|pias|fils))")
+_PARTS = {"نص": 0.5, "نصف": 0.5, "half": 0.5, "ربع": 0.25, "quarter": 0.25, "تلات ارباع": 0.75}
+
+
+class ReaderAway(Exception):
+    """No model could be asked just now: nothing is wrong with his photo."""
+
+
 # «05/12/2026», «2026-12-5», «5.12.26», with or without spaces round the marks.
 _NUMERIC_DAY = re.compile(r"(?<!\d)(\d{4}|\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{4}|\d{2})(?!\d)")
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
@@ -119,6 +139,17 @@ def amounts(printed: Any) -> Set[float]:
     if len(set(marks)) > 1 or len(tail) != 3:
         return {as_decimal}
     return {as_decimal, as_thousands}
+
+
+def written(line: Any) -> Set[float]:
+    """Every amount a line of his writes in digits, whole: «87 ونص» is 87.5 and no 87."""
+    text = str(line or "").translate(_DIGITS)
+    out: Set[float] = set()
+    for m in _AND_PART.finditer(text):
+        part, small = m[2] or m[4], m[3] or m[5]
+        out.add(round(float(m[1]) + (_PARTS[part] if part else int(small) / (1000 if "فلس" in m[0] or "fils" in m[0] else 100)), 3))
+    rest = _AND_PART.sub(" ", text)
+    return out | {n for part in re.findall(r"\d[\d.,]*", rest) for n in amounts(part)}
 
 
 # The words beside the cash handed over and the change, whatever the model calls them.
@@ -220,18 +251,35 @@ def moment(d: Optional[date], clock: str = "") -> datetime:
 
 
 def _lines(value: Any) -> List[Dict[str, Any]]:
+    """The lines bought: {name, qty, unit, price}; one with no name that can be read keeps its price
+    with an empty one."""
     out = []
     for row in value if isinstance(value, list) else []:
-        name = words(row.get("name"), 60) if isinstance(row, dict) else ""
-        if not name:
+        if not isinstance(row, dict):
             continue
-        line: Dict[str, Any] = {"name": name}
+        line: Dict[str, Any] = {"name": words(row.get("name"), 60)}
         for key in ("qty", "price"):
             n = number(row.get(key))
             if n is not None and n > 0:
                 line[key] = n
-        out.append(line)
+        if "qty" in line and row.get("unit") in UNITS:
+            line["unit"] = row["unit"]
+        if line["name"] or "price" in line:
+            out.append(line)
     return out[:MAX_LINES]
+
+
+def _rest(reading: Dict[str, Any], foot: Any) -> float:
+    """What of the receipt its lines do not show: 0 when their prices add up to its total, or to it
+    before the tax or the discount; never a line made up for it."""
+    if not reading["lines"] or not reading["total"]:
+        return 0.0
+    shown = sum(line.get("price", 0.0) for line in reading["lines"])
+    tax, whole = reading.get("tax", 0.0), reading["total"] + reading.get("discount", 0.0)
+    before = {n for what, can_be in _foot(foot) if what == "subtotal" for n in can_be}
+    if any(abs(shown - n) <= 0.05 for n in {reading["total"], whole, whole - tax, *before}):
+        return 0.0
+    return max(round(whole - shown, 3), 0.0)
 
 
 def _code(value: Any) -> str:
@@ -270,6 +318,9 @@ def checked(raw: Any) -> Optional[Dict[str, Any]]:
         n = number(raw.get(key))
         if n:
             out[key] = abs(n)
+    rest = _rest(out, raw.get("foot"))
+    if rest:
+        out["lines_rest"] = rest
     return out
 
 
@@ -277,10 +328,10 @@ def checked(raw: Any) -> Optional[Dict[str, Any]]:
 
 def _part(photo: Dict[str, Any]) -> Dict[str, Any]:
     data = bytes(photo["data"])
-    small = photo_album.smaller(data, READ_SIDE)
-    mime = (photo.get("mime") or "image/jpeg") if small is data else "image/jpeg"
+    sized = photo_album.sized(data, READ_SIDE)
+    mime = (photo.get("mime") or "image/jpeg") if sized is data else "image/jpeg"
     return {"type": "image_url", "image_url": {
-        "url": f"data:{mime};base64,{base64.b64encode(small).decode()}", "detail": "high"}}
+        "url": f"data:{mime};base64,{base64.b64encode(sized).decode()}", "detail": "high"}}
 
 
 def _kept(photos: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -303,7 +354,8 @@ def keep_said(photos: List[Dict[str, Any]], words_of_his: Dict[str, Any]) -> Non
 
 
 def read(photos: List[Dict[str, Any]], user_id: str) -> Optional[Dict[str, Any]]:
-    """The reading of one receipt from its photos (attachment rows); None when the look failed."""
+    """The reading of one receipt from its photos (attachment rows); None when nothing
+    could be read on them, `ReaderAway` when no model could be asked."""
     if _kept(photos).get("reading"):
         return photos[0]["receipt"]["reading"]
     try:
@@ -311,10 +363,15 @@ def read(photos: List[Dict[str, Any]], user_id: str) -> Optional[Dict[str, Any]]
             {"role": "system", "content": _PROMPT},
             {"role": "user", "content": [{"type": "text", "text": "The receipt:"},
                                          *(_part(p) for p in photos)]}],
-            priority=background.DIRECT, user_id=user_id, max_tokens=3000, temperature=0,
+            priority=background.DIRECT, user_id=user_id, max_tokens=6000, temperature=0,
             response_format={"type": "json_object"}, budget=READ_S)
         said = str(answer.choices[0].message.content or "")
         reading = checked(json.loads(said[said.index("{"):said.rindex("}") + 1]))
+    except (OpenAIError, SandyError, OSError) as exc:
+        logger.warning("[receipts] the look failed: %s", type(exc).__name__)
+        if isinstance(exc, BadRequestError):   # it was asked, and would not take the photo
+            return None
+        raise ReaderAway from exc
     except _READ_ERRORS as exc:
         logger.warning("[receipts] a photo could not be read: %s", type(exc).__name__)
         return None

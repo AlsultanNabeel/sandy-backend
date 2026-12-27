@@ -19,17 +19,18 @@ import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-from app.brain import lang, tool_groups
+from app.brain import lang
 from app.brain.ctx import TurnCtx
 from app.features import self_state as S
 
-# Past this a message is mostly pasted text or a story (`tool_groups.asks`).
+# Past this a message is mostly pasted text or a story, and a word in it says little.
 _CHARS = 300
+_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": ""})
 _MARKS = re.compile("[\u064b-\u0652\u0670]")
 
 
 def _plain(text: str) -> str:
-    out = _MARKS.sub("", str(text or "").lower().replace("’", "'")).translate(tool_groups._FOLD)
+    out = _MARKS.sub("", str(text or "").lower().replace("’", "'")).translate(_FOLD)
     return re.sub(r"(.)\1{2,}", r"\1", out)
 
 
@@ -64,7 +65,7 @@ _ASK = {"شو", "ايش", "وش", "شنو", "ليش", "ليه", "هل", "وين"
 # What she did, said to her: «عملتي», «عملتيه», «حذفتيها». The same verb without its «ي» is his own
 # doing («عملت», «ضفته») and is never taken for a slip of it.
 _DID = ("عمل", "سوي", "نفذ", "ضف", "اضف", "حذف", "مسح", "شل", "شغل", "طفي", "سجل", "غير", "عدل", "لغي",
-        "حفظ", "بعت", "حطي", "ذكر", "رجع", "تراجع", "انجز", "خلص")
+        "حفظ", "بعت", "حطي", "ذكر", "رجع", "تراجع", "انجز", "خلص", "زبط", "ضبط")
 _DID_HER = {v + "تي" + e for v in _DID for e in ("", "ه", "ها", "هم", "لي", "لنا")}
 _DID_HIS = {v + "ت" + e for v in _DID for e in ("", "ه", "ها", "هم", "لي", "لنا")}
 # One letter from hers, and words of their own: my family, my party, my job.
@@ -75,7 +76,12 @@ _WORKED = {"زبط", "زبطت", "ظبط", "ظبطت", "ضبط", "ضبطت"}
 _WORKED_WORDS = 6
 # Her own parts, named to her; and a part or the robot named with how it is.
 _PARTS_HER = {"قطعك", "مايكك", "ميكروفونك", "سماعتك", "سماعاتك", "شاشتك", "رقبتك", "حساسك", "حساساتك",
-              "محركك", "محركاتك"}
+              "محركك", "محركاتك", "ريموتك", "نسختك", "اصدارك", "اشارتك"}
+# Her version, her signal, her remote, and whether anything of hers is broken, asked in other words.
+_PARTS_SAID = re.compile(
+    r"(?<!\w)(?:(?:اي|شو|ايش|رقم) (?:ال)?(?:نسخه|اصدار|فيرم ?وير)(?: عندك| فيك| انتي?|$|\?|؟)|(?:ال)?(?:نسخه|اصدار|ريموت|واي ?فاي|اشاره)\w* (?:تبعك|تاعك|تبعتك|عندك)"
+    r"|(?:قديش|كيف|شو) (?:قوه |اشاره |وضع |حال )?(?:ال)?واي ?فاي(?:\s*[?؟]|\s*$)|(?:في|عندك) (?:شي|اشي) (?:خربان|معطل|مش شغال)|"
+    r"(?:ال)?ريموت (?:شغال|خربان|معطل))(?!\w)|\b(?:your|what) (?:firmware |software )?version\b|\byour (?:firmware|wi-?fi|signal|remote)\b")
 _PARTS = {"الروبوت", "الربوت", "المايك", "الميكروفون", "السماعه", "الشاشه", "الرقبه", "القطع", "الحساس"}
 _HOW = re.compile(r"^(?:شغال|خربان|معطل|عطلان|مطفي|متصل|موصول|واصل|شابك|سليم)(?:ه|ين|ات)?$")
 _YOU = {"عندك", "فيك", "فيكي", "انت", "انتي", "حالك"}
@@ -116,7 +122,7 @@ def about(message: str) -> Optional[str]:
             or _WORKED & set(words) and (len(words) <= _WORKED_WORDS or "ليش" in words)):
         found.add("actions")
     how = any(_HOW.match(w) for w in words)
-    if _PARTS_EN.search(text) or asked and (_near(words, _PARTS_HER, "ك") or how and (
+    if _PARTS_EN.search(text) or _PARTS_SAID.search(text) or asked and (_near(words, _PARTS_HER, "ك") or how and (
             _near(words, _PARTS, "") or _YOU & set(words))):
         found.add("parts")
     if _CAN_EN.search(text) or asked and (_near(words, _ABILITIES, "ك") or (
@@ -130,6 +136,7 @@ def about(message: str) -> Optional[str]:
 _NOTE = """[قراءة حالتك الحية هلّق ({about}) من أداة self_state، انقرت لأنه يمكن عم يسأل عنك. إذا سؤاله عنك
 (قطعك، قدراتك، شو عملتي وزبط ولا لأ) جاوبيه منها هي بس، مش من المحادثة ولا من تذكير قديم، وبلا تحية
 جديدة: unreachable يعني الروبوت مش واصل وما بتعرفي حال القطعة، وunknown وunchecked يعني ما بتعرفي.
+إذا مش متصل، قولي من إيمتى (last_seen).
 «آخر إشي» هو أول واحد بالقائمة. إذا سؤاله عن إشي تاني، تجاهليها. Her live state, read now: a question
 about her is answered from this alone, in his message's language; otherwise ignore it.
 {state}]"""

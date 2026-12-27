@@ -87,19 +87,46 @@ final class BlockDetailTests: XCTestCase {
 
     func testAReceiptsExpenseShowsWhatWasBought() throws {
         let json = #"""
-        {"id":"1","kind":"expense","text":"Zahran Market","data":{"amount":293.99,"currency":"EGP","discount":5,
+        {"id":"1","kind":"expense","text":"Zahran Market","data":{
+         "amount":293.99,"currency":"EGP","discount":5,"lines_rest":12.5,
          "lines":[{"name":"Tuna","qty":3,"price":59.25},{"name":"Vinegar","qty":1,"price":4.25},{"name":"Bag"},
-                  {"price":2}]}}
+                  {"name":"Cheese","qty":390,"unit":"g","price":16.36},{"name":"","price":2},{"qty":2}]}}
         """#
         let entry = try JSONDecoder().decode(LogEntry.self, from: Data(json.utf8))
         let receipt = try XCTUnwrap(ReceiptDetails(entry))
         XCTAssertEqual(receipt.lines, [.init(name: "Tuna", quantity: 3, price: 59.25),
                                        .init(name: "Vinegar", quantity: nil, price: 4.25),
-                                       .init(name: "Bag", quantity: nil, price: nil)])
+                                       .init(name: "Bag", quantity: nil, price: nil),
+                                       .init(name: "Cheese", quantity: 390, unit: "g", price: 16.36),
+                                       .init(name: "", quantity: nil, price: 2)])
+        XCTAssertEqual(receipt.rest, 12.5)
+        for unit in ReceiptDetails.units {
+            XCTAssertTrue(lang.s("blocks.receipt.unit." + unit).contains("%@"))
+        }
         XCTAssertEqual(receipt.discount, 5)
         XCTAssertNil(receipt.tax)
         XCTAssertNil(ReceiptDetails(LogEntry(id: "2", kind: "expense", text: "Lunch", at: nil,
                                              data: ["amount": .number(35)])), "one said in words has none")
+    }
+
+    @MainActor
+    func testAnExpenseIsNotAddedBeforeHisCurrencyIsKnown() {
+        let life = LifeStatsStore.shared
+        defer { life.reset() }
+        var draft = BlockDraft(.entry(LogEntry.blank(kind: "expense")))
+        draft.amount = "20"
+        life.reset()
+        XCTAssertFalse(draft.needsCurrency, "not read yet: the server says")
+        life.noteCurrency("")
+        XCTAssertTrue(draft.needsCurrency)
+        draft.currency = "USD"
+        XCTAssertFalse(draft.needsCurrency)
+        life.firstCurrency("USD")
+        XCTAssertEqual(life.stats.currency, "USD")
+        draft.currency = nil
+        XCTAssertEqual(draft.expenseCurrency, "USD")
+        life.firstCurrency("ILS")
+        XCTAssertEqual(life.stats.currency, "USD", "only the first one he names")
     }
 
     func testACurrencyChosenByTalkIsAmongTheChoices() {
@@ -109,6 +136,22 @@ final class BlockDetailTests: XCTestCase {
         for code in CurrencyRow.codes {
             XCTAssertNotEqual(lang.s("settings.currency." + code), "settings.currency." + code)
         }
+    }
+
+    func testAWeeklyReminderIsKeptOnTheDaysPicked() throws {
+        XCTAssertEqual(EditTimes.weekdays("FREQ=WEEKLY;BYDAY=MO,WE;INTERVAL=1"), [2, 4])
+        XCTAssertEqual(EditTimes.weekdays("FREQ=WEEKLY"), [])
+        XCTAssertEqual(EditTimes.weekdays("FREQ=DAILY;BYDAY=MO"), [])
+        var draft = BlockDraft(text: "نادي")
+        let monday = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28,
+                                                                              hour: 18)))
+        draft.time = monday
+        draft.repeatRule = "weekly"
+        XCTAssertEqual(draft.reminderEdit.recurrence, "weekly")
+        XCTAssertEqual(draft.reminderEdit.at, monday)
+        draft.days = [3, 5]
+        XCTAssertEqual(draft.reminderEdit.recurrence, "FREQ=WEEKLY;BYDAY=TU,TH")
+        XCTAssertEqual(draft.reminderEdit.at, Calendar.current.date(byAdding: .day, value: 1, to: monday))
     }
 
     func testAReminderKeepsItsRepeatAndAlarm() {

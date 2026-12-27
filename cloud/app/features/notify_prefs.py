@@ -27,18 +27,29 @@ def get(user_id: str) -> Dict[str, Any]:
     return {k: saved.get(k, v) for k, v in DEFAULTS.items()}
 
 
-def clean(body: Dict[str, Any]) -> Dict[str, Any]:
-    """The known fields of a request, checked; raises ValueError on a bad clock."""
+def clean(body: Dict[str, Any], user_id: str = "") -> Dict[str, Any]:
+    """The known fields of a request, checked; ValueError with what is wrong: `bad_switch` (a switch
+    is on or off, nothing else), `time_format`, `quiet_needs_both` (one end set, and the other not
+    kept for ``user_id`` either)."""
     out: Dict[str, Any] = {}
     for key in ("reminders", "daily", "proactive"):
         if key in body:
-            out[key] = bool(body[key])
+            if not isinstance(body[key], bool):
+                raise ValueError("bad_switch")
+            out[key] = body[key]
     for key in ("quiet_start", "quiet_end"):
         if key in body:
             value = str(body[key] or "")
             if value and not _CLOCK.match(value):
-                raise ValueError(key)
+                raise ValueError("time_format")
             out[key] = value
+    ends = [k for k in ("quiet_start", "quiet_end") if k in out]
+    if len(ends) == 1 and not out[ends[0]]:
+        out.update(quiet_start="", quiet_end="")        # one end taken off takes the window off
+    elif ends:
+        after = {**(get(user_id) if len(ends) == 1 else {}), **out}
+        if bool(after["quiet_start"]) != bool(after["quiet_end"]):
+            raise ValueError("quiet_needs_both")
     return out
 
 

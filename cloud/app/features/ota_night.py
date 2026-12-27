@@ -73,19 +73,18 @@ def may_offer(node_id: str, now: Optional[datetime] = None) -> bool:
     return is_night(owner, now) and not in_use(owner, now)
 
 
-def turned_down(owner: str, node_id: str, offered: str) -> bool:
+def turned_down(owner: str, node_id: str, offered: str, *, for_good: bool = False) -> bool:
     """The robot already tried this update and went back on it (`sandy_ota.c`: its event
     `update` `rolled_back` or `buried`, the version tried as its detail): telling it again
-    would promise an update that never installs."""
+    would promise an update that never installs. ``for_good``: only one it gave up on (`buried`)."""
     from app.db import get_db
     from app.features import robot_events
-    db = get_db()
-    if db is None:
-        return False
+    from app.utils.tenant_db import scoped_for
     # By its owner first: the collection's `user_id+at` index serves it.
-    return db[robot_events.COLL].find_one({"user_id": owner, "node_id": node_id, "kind": "update",
-                                           "detail": offered,
-                                           "why": {"$in": ["rolled_back", "buried"]}}) is not None
+    his = scoped_for(get_db(), owner, robot_events.COLL)
+    return his is not None and his.find_one({
+        "node_id": node_id, "kind": "update", "detail": offered,
+        "why": {"$in": ["buried"] if for_good else ["rolled_back", "buried"]}}) is not None
 
 
 def _tell(owner: str, node_id: str, version: str, now: datetime) -> bool:
@@ -97,7 +96,8 @@ def _tell(owner: str, node_id: str, version: str, now: datetime) -> bool:
         return False
     if not ota_check.take_slot(f"{node_id}:night", TELL_EVERY_S):
         return False
-    sent = get_robot_link().send_service(ota_check.ADDRESS.format(node_id=node_id), "")
+    with active_user_profile_context(as_user(owner)):
+        sent = get_robot_link().send_service(ota_check.ADDRESS.format(node_id=node_id), "")
     logger.info("[ota] %s told of %s in the night: %s", node_id, waiting, "taken" if sent else sent.why)
     return bool(sent)
 

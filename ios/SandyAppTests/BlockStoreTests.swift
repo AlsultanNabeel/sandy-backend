@@ -40,6 +40,23 @@ final class BlockStoreTests: XCTestCase {
         XCTAssertNotNil(BlockDate.text(store.items.first?.doneAt))
     }
 
+    func testTheLogGoesBackAPageAtATime() async throws {
+        StubNetwork.install { req in
+            let older = req.url?.query?.contains("until=") == true
+            let rows = (0..<(older ? 3 : LogStore.page)).map { n in
+                let id = older ? "old\(n)" : "new\(n)"
+                return #"{"id":"\#(id)","kind":"note","text":"x","at":"2026-12-0\#(older ? 1 : 9)T09:00:00+00:00"}"#
+            }
+            return (200, Data("{\"items\":[\(rows.joined(separator: ","))]}".utf8))
+        }
+        let store = LogStore()
+        await store.load(api: api)
+        XCTAssertTrue(store.hasOlder)
+        await store.loadOlder(api: api)
+        XCTAssertEqual(store.entries.count, LogStore.page + 3)
+        XCTAssertFalse(store.hasOlder)
+    }
+
     /// «فضّي اللي تمّ»: gone from the done half at once, asked of the server, back if it refused.
     func testClearingTheDoneOnesHidesThemAndPutsThemBackOnARefusal() async throws {
         serve(#"{"id":"s1","list":"shopping","text":"رمان","done":true}"#)

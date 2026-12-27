@@ -23,6 +23,7 @@ enum ShareError: LocalizedError {
     case limit
     case updateApp
     case connection
+    case fileTooBig, fileUnreadable
     case server(String?)
 
     var errorDescription: String? {
@@ -39,6 +40,12 @@ enum ShareError: LocalizedError {
         case .connection:
             return ShareText.t("تعذّر الاتصال. تأكد من الإنترنت وجرّب كمان مرة.",
                                "Couldn't connect. Check your internet and try again.")
+        case .fileTooBig:
+            return ShareText.t("الملف كبير. أكبر ملف بتقراه ساندي خمسة ميجا.",
+                               "The file is too big. Sandy reads files up to 5 MB.")
+        case .fileUnreadable:
+            return ShareText.t("ما قدرت أقرا الملف. إذا هو على آيكلاود افتحه أول وبعدين جرّب.",
+                               "I couldn't read the file. If it's in iCloud, open it first, then try again.")
         case .server(let message):
             return message ?? ShareText.t("صار خطأ، جرّب كمان مرة.", "Something went wrong, try again.")
         }

@@ -171,8 +171,8 @@ def register_photos_api(app, mongo_db=None):
             image_bytes = base64.b64decode(image_b64, validate=True)
         except (ValueError, TypeError):
             return jsonify({"error": "bad_image"}), 400
-        if not image_bytes:
-            return jsonify({"error": "bad_image"}), 400
+        if not photo_album.is_picture(image_bytes):
+            return jsonify({"error": "bad_image", "message": lang.say("photo_not_a_picture")}), 400
         if len(image_bytes) > _MAX_PHOTO_BYTES:
             # Whitespace can slip past the character check.
             return jsonify({"error": "image_too_large"}), 413

@@ -10,7 +10,7 @@ import uuid
 import pytest
 from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
-from app.blocks import table_query, tables
+from app.blocks import changes, table_query, tables
 from app.brain import context, lang, loop, tools
 from app.brain.ctx import TurnCtx
 from app.utils.user_profiles import active_user_profile_context
@@ -214,7 +214,7 @@ def test_a_resend_runs_no_table_tool_again(brain_db, on, monkeypatch):  # noqa: 
     real = loop.run_turn
     add = call("table_rows_update", table="المخزون", match_text="برازيلي", add=[{"field": "الكمية", "value": "10"}])
     monkeypatch.setattr(loop, "run_turn", lambda message, **kw: real(
-        message, **kw, complete=ScriptedModel(tools_reply(add), text_reply("تم"))))
+        message, **{**kw, "complete": ScriptedModel(tools_reply(add), text_reply("تم"))}))
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
     client = create_app(mongo_db=brain_db).test_client()
     body = {"message": "زيدي عشرة كيلو برازيلي", "client_msg_id": uuid.uuid4().hex}
@@ -286,7 +286,7 @@ def test_an_export_in_the_chat_comes_back_as_its_file(brain_db, on, monkeypatch)
     real = loop.run_turn
     made = call("table_export", table="المخزون")
     monkeypatch.setattr(loop, "run_turn", lambda message, **kw: real(
-        message, **kw, complete=ScriptedModel(tools_reply(made), text_reply("هاد الملف"))))
+        message, **{**kw, "complete": ScriptedModel(tools_reply(made), text_reply("هاد الملف"))}))
     monkeypatch.setattr(usage_store, "check_and_record", lambda *a, **k: None)
     client = create_app(mongo_db=brain_db).test_client()
     headers = {"Authorization": f"Bearer {make_token('user', user_id='userA')}"}
@@ -361,3 +361,31 @@ def _rows_all():
     with active_user_profile_context(A):
         t = tables.all_tables()[0]
         return table_query.select(t, {})["rows"]
+
+
+def test_a_row_added_beside_one_of_its_name_tells_of_it(brain_db, on):  # noqa: F811
+    _run("table_create", name="المخزن", fields=[{"name": "الصنف", "type": "text"}, {"name": "الكمية", "type": "number"},
+                                                {"name": "التاريخ", "type": "date"}])
+
+    def row(name, amount, day):
+        return [[{"field": "الصنف", "value": name}, {"field": "الكمية", "value": amount},
+                 {"field": "التاريخ", "value": day}]]
+
+    assert "same_name" not in _run("table_rows_add", table="المخزن", rows=row("موز", "20", "yesterday"))
+    more = _run("table_rows_add", table="المخزن", rows=row("موز", "10", "today"))
+    assert more["ok"] and [r["values"]["الكمية"] for r in more["same_name"]] == [20]
+
+
+def test_a_step_back_is_one_request_with_all_it_changed(brain_db, on):  # noqa: F811
+    with changes.recording("made"):
+        _stock(("برازيلي", 12, 5))
+    for turn, names in (("first", ("هندي", "يمني")), ("second", ("حبشي", "كيني", "كولومبي"))):
+        with changes.recording(turn):
+            _run("table_rows_add", table="المخزون", rows=[[{"field": "الصنف", "value": n}] for n in names])
+    back = _run("table_restore", table="المخزون")
+    assert back["changed"] == 3 and set(_rows()) == {"برازيلي", "هندي", "يمني"}
+    _run("table_restore", table="المخزون")
+    assert set(_rows()) == {"برازيلي"}
+    # The rows it was made with are the table itself.
+    last = _run("table_restore", table="المخزون")
+    assert not last["ok"] and set(_rows()) == {"برازيلي"}

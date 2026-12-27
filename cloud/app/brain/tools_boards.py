@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Mapping
 
 from app.blocks import board_spec, boards
 from app.blocks.boards import BoardError
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
 from app.brain.tools_tables import _WHERE
@@ -56,8 +56,10 @@ SCHEMAS: List[Dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {
          "title": _S, "icon": {"type": "string", "enum": list(boards.BOARD_ICONS)},
          "pieces": {"type": "array", "items": _PIECE}}, "required": ["title", "pieces"]}},
-    {"name": "board_list", "description": "صفحاته؛ مع board: قطعها بأرقامها ومصادرها.",
-     "parameters": {"type": "object", "properties": {"board": _BOARD}, "required": []}},
+    {"name": "board_list", "description": ("صفحاته؛ مع board: قطعها بأرقامها ومصادرها؛ مع version: شو كان "
+                                             "بنسخة قديمة («فرجيني النسخة القديمة قبل ما ترجعيها»)."),
+     "parameters": {"type": "object", "properties": {"board": _BOARD, "version": {"type": "integer"}},
+                    "required": []}},
     {"name": "board_change",
      "description": ("عدّلي صفحة: rename، icon، add قطع (بعد after)، change قطعة كاملة برقمها، drop أرقام، "
                      "move [{id, after}]. «لا، بلا الرسم» بعد ما عملتيها = drop."),
@@ -168,12 +170,20 @@ def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
            "pieces": [from_flat(p) for p in pieces] if isinstance(pieces, list) else pieces}
     board = boards.create(raw, language=lang.current())
     _made(ctx, board)
+    if not board["spec"]["pieces"]:
+        return _out(board, lang.say("board_made_empty", title=board["title"]))
     return _out(board, lang.say("board_made", title=board["title"], pieces=_pieces(board["spec"]["pieces"])))
 
 
 def _list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("board"):
         b = boards.find(args["board"])
+        if args.get("version") and args["version"] != b["current"]:
+            old = boards.version(b["id"], args["version"])
+            if old is None:
+                raise BoardError("no_old_version", n=min((v["version"] for v in boards.versions(b["id"])), default=1))
+            return {"ok": True, "read": True, "board": b["id"], "title": old["title"], "version": old["version"],
+                    "current": b["current"], "pieces": board_spec.named(old["spec"])["pieces"]}
         return {"ok": True, "read": True, "board": b["id"], "title": b["title"], "version": b["current"],
                 "pieces": board_spec.named(b["spec"])["pieces"]}
     found = boards.all_boards()
@@ -255,8 +265,7 @@ def _restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         _made(ctx, back)
         return _out(back, lang.say("board_undeleted", title=back["title"]))
     to = args.get("to_version")
-    after, n, broken = boards.restore(b["id"], int(args.get("steps") or 1),
-                                      int(to) if isinstance(to, int) and not isinstance(to, bool) else None)
+    after, n, broken = boards.restore(b["id"], int(args.get("steps") or 1), to)
     said = lang.say("board_restored", title=after["title"], n=lang.number(n))
     if broken:
         gone = [p for p in after["spec"]["pieces"] if p["id"] in {x["id"] for x in broken}]

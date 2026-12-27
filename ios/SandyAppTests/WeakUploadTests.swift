@@ -11,6 +11,19 @@ final class WeakUploadTests: XCTestCase {
         super.tearDown()
     }
 
+    func testAFifthPickSaysItWasNotAdded() {
+        StubNetwork.install { _ in (StubNetwork.offline, Data()) }
+        let composer = AttachmentComposer()
+        let api = TestClient.make()
+        for n in 1...4 { composer.addFile(at: URL(fileURLWithPath: "/tmp/\(n).txt"), api: api) }
+        XCTAssertEqual(composer.notice, "")
+        composer.addFile(at: URL(fileURLWithPath: "/tmp/5.txt"), api: api)
+        XCTAssertEqual(composer.items.count, AttachmentComposer.maxItems)
+        XCTAssertEqual(composer.notice, LanguageManager.shared.s("chat.attachFull"))
+        composer.clear()
+        XCTAssertEqual(composer.notice, "")
+    }
+
     private func settled(_ composer: AttachmentComposer) async throws {
         for _ in 0..<80 where composer.items.contains(where: { $0.uploaded == nil && $0.error == nil }) {
             try await Task.sleep(nanoseconds: 25_000_000)

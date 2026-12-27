@@ -270,3 +270,70 @@ def test_a_radio_the_page_draws_itself_is_ticked_by_a_click():
     out = subprocess.run(["node", "-e", _RUN_SET % form_map.SET_JS], capture_output=True, text=True, check=True)
     ran = json.loads(out.stdout)
     assert ran == {"events": ["click:pm"], "checked": [False, True]}
+
+
+# ── Values said the way he talks: a name in a sentence, a number as a word, a day in words ──
+
+TABLE = [{"key": "customer", "label": "Full name", "kind": "text", "required": True, "options": []},
+         {"key": "people", "label": "Guests", "kind": "number", "required": True, "options": []},
+         {"key": "day", "label": "Date", "kind": "date", "required": True, "options": []},
+         {"key": "at", "label": "Time", "kind": "time", "required": True, "options": []},
+         {"key": "wish", "label": "Special requests", "kind": "textarea", "required": False, "options": []}]
+
+
+def _table(said, **values):
+    out = form_map.checked(TABLE, [{"field": k, "value": v} for k, v in values.items()], _his(said))
+    return {o["key"]: o["text"] for o in out["ops"]}, [r["field"] for r in out["refused"]]
+
+
+def _in(days):
+    from datetime import datetime, timedelta
+
+    from app.utils.time import USER_TZ
+    return (datetime.now(USER_TZ).date() + timedelta(days=days)).isoformat()
+
+
+@pytest.mark.parametrize("said, name, people, days", [
+    ("احجزيلي طاولة لأربعة بعد بكرا الساعة ٧ المسا باسم عمر خالد ورقمي 0599123456", "عمر خالد", "4", 2),
+    ("بدي طاولة لشخصين بكرا الساعة سبعة المسا، اسمي ليلى حسن", "ليلى حسن", "2", 1),
+    ("book a table for four in 3 days at 7 pm, my name is Omar Khaled", "Omar Khaled", "4", 3)])
+def test_a_booking_said_in_a_sentence_fills_its_name_number_day_and_time(said, name, people, days):
+    filled, refused = _table(said, customer=name, people=people, day=_in(days), at="19:00")
+    assert refused == [] and filled == {"customer": name, "people": people, "day": _in(days), "at": "19:00"}
+
+
+def test_a_day_in_his_words_is_written_as_the_field_takes_it():
+    assert _table("خليها بعد بكرا", day="بعد بكرا") == ({"day": _in(2)}, [])
+    assert _table("خليها بعد بكرا", day=_in(1)) == ({}, ["Date"])          # another day is not his
+    assert _table("الساعة 7 المسا", day=_in(0)) == ({}, ["Date"])          # an hour alone names no day
+
+
+def test_half_past_is_written_with_its_minutes():
+    assert _table("الساعة 7 ونص المسا", at="19:30") == ({"at": "19:30"}, [])
+    assert _table("الساعة 7 ونص المسا", at="19:00") == ({}, ["Time"])
+
+
+def test_a_text_of_his_with_a_comma_is_written_whole():
+    said = "عبي النموذج واكتبي بالطلبات بدنا كرسي أطفال، وطاولة جنب الشباك"
+    text = "بدنا كرسي أطفال، وطاولة جنب الشباك"
+    assert _table(said, wish=text) == ({"wish": text}, [])
+    assert _table(said, wish="بدنا كرسي أطفال جنب الشباك") == ({}, ["Special requests"])   # not in a row
+
+
+@pytest.mark.parametrize("name", ["باسم عمر", "عبي النموذج", "عمر ورقمي", "طاولة لأربعة باسم عمر", "خالد عمر"])
+def test_words_that_are_no_name_of_his_are_still_refused(name):
+    assert _table("عبي النموذج طاولة لأربعة باسم عمر ورقمي 0599123456", customer=name) == ({}, ["Full name"])
+
+
+def test_a_choice_among_the_words_is_still_no_name():
+    values = _his("نبيل أحمد لارج")
+    field = {"type": "text", "label": "الاسم", "choices": ["Large", "Small"]}
+    assert fill_values.vet_type(values, "نبيل أحمد لارج", field) == fill_values.A_CHOICE
+    assert fill_values.vet_type(values, "نبيل أحمد", field) is None
+
+
+def test_boxes_with_no_title_are_called_by_their_own_words_never_the_pages_code_name():
+    page = ("<form><label><input type=checkbox name=veg value=t> بندورة</label>"
+            "<label><input type=checkbox name=veg value=c> خيار</label><button>أرسل</button></form>")
+    [field] = form_map.read(page)["fields"]
+    assert field["key"] == "veg" and field["label"] == "بندورة / خيار"

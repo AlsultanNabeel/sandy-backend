@@ -3,13 +3,14 @@ line that fails once. Each ends within its time with a clear failure, and a paid
 once, never again by itself."""
 
 import sys
+from datetime import date
 
 import pytest
 import requests
 
 from weak_net import timed, weak_server
 
-from app.features import radio_store, weather, web_page
+from app.features import radio_store, rates, weather, web_page
 from app.integrations import azure_flux, azure_image, exa_client, steel_client
 
 LIMIT = 1.5
@@ -26,6 +27,12 @@ def base():
 def _weather(base, path, monkeypatch):
     monkeypatch.setattr(weather, "FETCH_S", LIMIT)
     return weather._fetch_weather(base + path)
+
+
+def _rates(base, path, monkeypatch):
+    monkeypatch.setattr(rates, "WITHIN_S", LIMIT)
+    monkeypatch.setattr(rates, "URL", base + path)
+    return rates.rate("USD", "ILS", date(2026, 12, 20))
 
 
 def _exa(base, path, monkeypatch):
@@ -64,7 +71,7 @@ def _page(base, path, monkeypatch):
     return web_page._fetch_html(base + path)
 
 
-CALLS = {"weather": _weather, "exa": _exa, "flux": _flux, "image link": _image_link,
+CALLS = {"weather": _weather, "rates": _rates, "exa": _exa, "flux": _flux, "image link": _image_link,
          "steel": _steel, "radio directory": _radio, "page": _page}
 
 

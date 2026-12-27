@@ -7,7 +7,9 @@ from datetime import datetime, timedelta, timezone
 import mongomock
 import pytest
 
+from app.brain import lang
 from app.features import monitor
+from app.utils import circuit_breaker
 
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
 OWNER, OTHER = "owner1", "u2"
@@ -19,7 +21,6 @@ def world(monkeypatch):
     monkeypatch.setattr(monitor, "get_db", lambda: db)
     monkeypatch.setattr(monitor, "_in_row", {})
     from app import config
-    from app.brain import lang
     from app.features import notify_prefs, push_tokens_store
     from app.services import apns, schedule_runner
     monkeypatch.setattr(config, "SANDY_OWNER_ACCOUNTS", OWNER)
@@ -53,6 +54,37 @@ def test_a_failure_is_told_once_to_the_owner_and_once_when_solved(world):
     token, title, body, data = sent[1]
     assert token == "tok-owner1" and data == {"kind": "alert", "what": "voice"}
     assert monitor.SAY["voice"]["ar"][0] in title and "٣٠" in body
+
+
+@pytest.mark.parametrize("what", ["voice", "browser", "model"])
+def test_a_restart_in_an_outage_is_not_the_end_of_it(world, monkeypatch, what):
+    db, sent = world
+    if what == "model":
+        monkeypatch.setattr(circuit_breaker, "states", lambda: {monitor.MODEL_BREAKER: "OPEN"})
+    for _ in range(monitor.FAILS_IN_ROW):
+        monitor.note(what, False)
+    monitor.tick(db, NOW)
+    assert len(sent) == 1
+    monitor._in_row.clear()             # another process: nothing counted yet
+    monkeypatch.setattr(circuit_breaker, "states", lambda: {})
+    monkeypatch.setattr(circuit_breaker, "answered", lambda name: False)
+    monitor.tick(db, NOW + timedelta(minutes=8))
+    monitor.note(what, False)
+    monitor.tick(db, NOW + timedelta(minutes=10))
+    assert len(sent) == 1
+    monitor.note(what, True)
+    monkeypatch.setattr(circuit_breaker, "answered", lambda name: True)
+    monitor.tick(db, NOW + timedelta(minutes=12))
+    monitor.tick(db, NOW + timedelta(minutes=14))
+    assert len(sent) == 2 and "١٢ دقيقة" in sent[1][2]
+
+
+@pytest.mark.parametrize("minutes, said", [(1, "بعد دقيقة"), (2, "دقيقتين"), (8, "٨ دقايق"), (11, "١١ دقيقة")])
+def test_how_long_it_lasted_is_counted_as_people_count(minutes, said):
+    with lang.using("ar"):
+        assert said in monitor._words("voice", minutes)[1]
+    with lang.using("en"):
+        assert "1 minute" in monitor._words("voice", 1)[1]
 
 
 def test_the_same_problem_after_it_was_solved_is_told_again(world):

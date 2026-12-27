@@ -37,7 +37,7 @@ def test_paused_is_not_due_and_resumes(brain_db):  # noqa: F811
 def test_its_interval_changes(brain_db):  # noqa: F811
     with active_user_profile_context(A):
         tid = tasks.add("the price", SPEC, every_minutes=60, first_at=_soon())
-        assert tasks.set_every(tid, 120)
+        assert tasks.edit(tid, every=120)
         assert schedules.get(tid)["recurrence"] == "FREQ=MINUTELY;INTERVAL=120"
 
 

@@ -170,17 +170,17 @@ def test_rules_reach_the_chat_the_call_the_summary_the_nudge_and_a_tasks_message
 
 
 def test_the_rules_come_before_the_reply_language_and_after_the_channel_line(brain_db, on):  # noqa: F811
-    from app.brain import context
+    from app.brain import context, prompt_rules
     _run("rule_save", text="اكتبي الأرقام بالكلمات")
     time.sleep(0.005)  # the store keeps milliseconds: two saves in one would tie on the order
     _run("rule_save", text="ردودك قصيرة")
     system = _prompt(message="صباح الخير")
     rules = system.index(rules_store.RULES_HEAD)
-    assert system.index(context.CHAT_CHANNEL) < rules < system.index(context.reply_language("صباح الخير"))
+    assert system.index(prompt_rules.CHAT_CHANNEL) < rules < system.index(context.reply_language("صباح الخير"))
     # The newest first, each with its id, and said to hold in both languages.
     assert rules < system.index("- ردودك قصيرة #") < system.index("- اكتبي الأرقام بالكلمات #") \
         < system.index(rules_store.RULES_TAIL)
-    assert context.LEARNING_RULE in system
+    assert prompt_rules.LEARNING_RULE in system
 
 
 def test_pausing_a_rule_takes_it_out_of_the_prompt_and_back(brain_db, on):  # noqa: F811
@@ -215,16 +215,16 @@ def test_a_rule_gives_no_permission_a_bulk_delete_still_asks(brain_db, on):  # n
 
 def test_with_the_switches_off_the_prompt_is_as_before(brain_db, monkeypatch):  # noqa: F811
     from app.api.voice_ws.memory import session_context_for
-    from app.brain import context
+    from app.brain import prompt_rules
     monkeypatch.setenv("SANDY_FLAGS", '{"rules": ["userA"]}')
     _run("rule_save", text="اكتبي الأرقام بالكلمات")
     before = _prompt()
-    assert "اكتبي الأرقام بالكلمات" in before and context.LEARNING_RULE in before
+    assert "اكتبي الأرقام بالكلمات" in before and prompt_rules.LEARNING_RULE in before
     monkeypatch.setenv("SANDY_FLAGS", "{}")
     off = _prompt()
-    assert "اكتبي الأرقام بالكلمات" not in off and context.LEARNING_RULE not in off
+    assert "اكتبي الأرقام بالكلمات" not in off and prompt_rules.LEARNING_RULE not in off
     assert rules_store.RULES_HEAD not in off
-    assert context.LEARNING_RULE.strip() not in session_context_for("userA", "التطبيق", "", history=[])
+    assert prompt_rules.LEARNING_RULE.strip() not in session_context_for("userA", "التطبيق", "", history=[])
 
 
 def test_one_accounts_rules_never_reach_anothers_prompt(brain_db, on):  # noqa: F811
@@ -235,3 +235,12 @@ def test_one_accounts_rules_never_reach_anothers_prompt(brain_db, on):  # noqa: 
     # Asked for A's block in B's tenant, nothing comes: a prompt reads only its own account.
     with active_user_profile_context(B):
         assert rules_store.rules_block("userA") == ""
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_rule_never_takes_the_words_of_another(brain_db, on, language):  # noqa: F811
+    _run("rule_save", text="ردي طويل ومفصل")
+    rid = _run("rule_save", text="ردي قصير")["id"]
+    out = _run("rule_update", language, id=rid, text="ردي طويل ومفصل")
+    assert not out["ok"] and out["reply"] == lang.PHRASES["rule_same_words"][language]
+    assert sorted(r["text"] for r in _rules()) == ["ردي طويل ومفصل", "ردي قصير"]

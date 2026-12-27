@@ -219,3 +219,15 @@ def test_reading_a_skill_while_a_change_is_written_finds_its_newest_kept_words(s
     store[S.COLLECTION].update_one({"_id": sid}, {"$inc": {"current": 1}})   # number taken
     now = S.version(sid)
     assert now is not None and now["description"] == NEWS["description"]
+
+
+@pytest.mark.parametrize("change, key", [
+    ({"name": ""}, "skill_needs_name"), ({"steps": []}, "skill_needs_steps"), ({"name": "x" * 51}, "skill_long_name"),
+    ({"description": "x" * 81}, "skill_long_description"), ({"steps": ["خطوة"] * 16}, "skill_long_steps"),
+    ({"steps": ["x" * 301]}, "skill_too_long")])
+def test_what_keeps_a_skill_out_is_said_by_its_name(change, key):
+    from app.brain import lang
+    with pytest.raises(S.SkillError) as refused:
+        S.clean({"name": "صباحية", "description": "ملخص", "steps": ["خطوة"], **change})
+    assert refused.value.phrase() == key
+    assert "{" not in lang.say(key, **{k: v for k, v in refused.value.slots.items() if k != "field"})
