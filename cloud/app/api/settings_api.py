@@ -67,12 +67,14 @@ def register_settings_api(app):
         text = str(body.get("text") or "").strip()
         if not text:
             return jsonify({"error": "empty", "message": lang.say("note_empty")}), 400
+        if len(text) > _MAX_FEEDBACK_CHARS:
+            return jsonify({"error": "too_long", "message": lang.say("note_too_long", n=_MAX_FEEDBACK_CHARS)}), 400
         db = get_db()
         if db is None:
             return jsonify({"error": "not_saved", "message": lang.say("not_saved")}), 503
         db["sandy_feedback"].insert_one({
             "user_id": claims.get("user_id") or "",
-            "text": text[:_MAX_FEEDBACK_CHARS],
+            "text": text,
             "version": str(body.get("version") or "")[:_MAX_META_CHARS],
             "device": str(body.get("device") or "")[:_MAX_META_CHARS],
             "os": str(body.get("os") or "")[:_MAX_META_CHARS],
