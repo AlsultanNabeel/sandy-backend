@@ -200,7 +200,7 @@ struct ListItem: Codable, Identifiable, Hashable {
         habitDays.isEmpty || habitDays.contains(Calendar.current.component(.weekday, from: date))
     }
 
-    /// Tasks: the notes on it (a shared link is kept here), or nil when there are none.
+    /// Tasks and shopping: the notes on it (a shared link is kept here), or nil when there are none.
     var notes: String? {
         guard case .string(let n)? = data?["notes"] else { return nil }
         let trimmed = n.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -212,8 +212,8 @@ struct ListItem: Codable, Identifiable, Hashable {
         notes.map(Linked.text)
     }
 
-    /// The lists whose rows carry notes (the kinds table declares `notes` as text on tasks).
-    static let listsWithNotes: Set<String> = ["tasks"]
+    /// The lists whose rows carry notes (the kinds table declares `notes` as text on them).
+    static let listsWithNotes: Set<String> = ["tasks", "shopping"]
 }
 
 /// What the edit sheet hands back for a list item.

@@ -83,6 +83,7 @@ the same tools, plus `confirm` and `end_call`.
 | What she knows | `fact` entries in the log, and the onboarding profile |
 | Recall | the log's entries by embedding through the Atlas vector index `entries_vector` (the tenant in its filter; `scripts/ensure_vector_index.py` makes it), text search without a key |
 | Emotional moments | `mood` entries, the user's words Fernet-encrypted |
+| Journal | `journal` entries, the text Fernet-encrypted |
 
 ## Multi-tenancy
 

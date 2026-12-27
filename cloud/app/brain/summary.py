@@ -29,7 +29,7 @@ def summarize_text(user_id: str, period: str, focus: str = "", *,
     system = "\n\n".join(p for p in (build_effective_persona(user_id or None),
                                      address_instruction(), rules_block(user_id),
                                      result["instruction"], dialect_line(user_id)) if p)
-    rows = json.dumps({k: result[k] for k in ("period", "from", "to", "rows")},
+    rows = json.dumps({k: result[k] for k in ("period", "from", "to", "rows", "spending", "left_out") if k in result},
                       ensure_ascii=False, default=str)
     with trace_store.background(user_id, "summary"):
         reply = model.complete(

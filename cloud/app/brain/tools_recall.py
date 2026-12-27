@@ -21,6 +21,8 @@ MAX_ROWS = 30
 SUMMARY_ROWS = 200
 # Up to this many rows found, a receipt's own lines come with it.
 WITH_LINES = 3
+# How far back a reminder he names is looked for once it has rung.
+OLD_REMINDERS = timedelta(days=90)
 
 
 
@@ -88,7 +90,9 @@ def _alias_filters(query: str) -> Tuple[Optional[str], Optional[str], str]:
     rest = []
     for word in match_key(query).split():
         hit = None
-        for form in (word, word[2:] if word.startswith("ال") else "", word.rstrip("ي")):
+        bare = word.rstrip("ي")
+        # «قراءتي» is «قراءة».
+        for form in (word, word[2:] if word.startswith("ال") else "", bare, bare[:-1] + "ه" if bare.endswith("ت") else ""):
             hit = hit or (by_alias(form) if form else None)
         if hit is not None and hit.block == LIST and list_name is None:
             list_name = hit.name
@@ -164,12 +168,30 @@ def in_scope(scope: Dict[str, Any], event: Dict[str, Any]) -> bool:
     return _matches_query({"text": event.get("label") or ""}, scope["words"])
 
 
+def _period(args: Dict[str, Any]) -> str:
+    return str(args.get("period") or "").strip().lower().removeprefix("this_")
+
+
+def _bound(value: Any, end: bool = False) -> Optional[datetime]:
+    """One end of a range: ISO, or a day in words («مبارح», «قبل 3 ايام»), whole."""
+    text = str(value or "").strip()
+    day = None if not text or W.parse_bound(text) else W.past_day(text) or W.parse_day(text)
+    return W.parse_bound(day.isoformat() if day else text, end=end)
+
+
 def _bounds(args: Dict[str, Any]) -> Tuple[Optional[datetime], Optional[datetime]]:
     """A recall's range: a named period by the code (`W.period_range`), else its dates."""
-    period = str(args.get("period") or "")
-    if period in W.PERIODS:
-        return W.period_range(period)
-    return W.parse_bound(args.get("since")), W.parse_bound(args.get("until"), end=True)
+    if _period(args) in W.PERIODS:
+        return W.period_range(_period(args))
+    return _bound(args.get("since")), _bound(args.get("until"), end=True)
+
+
+def _unread(args: Dict[str, Any], since: Optional[datetime], until: Optional[datetime]) -> str:
+    """The end of the range that was sent and could not be read: leaving it out would answer for all
+    time as if for the time he asked of."""
+    if _period(args):
+        return "" if _period(args) in W.PERIODS else "period"
+    return "since" if args.get("since") and not since else "until" if args.get("until") and not until else ""
 
 
 def _far(*bounds: Optional[datetime]) -> bool:
@@ -180,6 +202,10 @@ def _far(*bounds: Optional[datetime]) -> bool:
 def recall(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     kind, list_name, query = _recall_filters(args)
     since, until = _bounds(args)
+    unread = _unread(args, since, until)
+    if unread:
+        return refused(f"could not read {unread}, nothing was looked up: period is one of {'|'.join(W.PERIODS)}, "
+                       "since and until are YYYY-MM-DD", **{unread: args[unread]})
     if _far(since, until):
         return refused("a date more than a year from today: ask him which date he means before "
                        "reading; for «this month», «last week» send period, never dates")
@@ -211,6 +237,9 @@ def recall(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         reads.append(lambda: [_schedule_row(s) for s in schedules.list_schedules(
             kind, status="pending", since=since, until=until, limit=SUMMARY_ROWS)
             if s.get("kind") in USER_SCHEDULES])
+        if match_key(query):
+            # «شو كان موعد الدكتور؟»: one that has rung is still his to ask about.
+            reads.append(lambda: _rung(since, until, query, OLD_REMINDERS))
     spends = not list_name and kind in (None, "expense")
     if spends:
         reads.append(lambda: _period_spending(since, until, lambda r: _matches_query(r, query),
@@ -244,16 +273,27 @@ def _period_spending(since, until, keep, *, keep_all: bool = False) -> Optional[
 
 
 def _rang(since, until, query: str) -> Dict[str, Any]:
-    """«شو فاتني؟»: reminders that already rang (the last day unless a range is given)."""
-    start = since or W.now_utc() - timedelta(days=1)
-    end = until or W.now_utc()
-    rows = []
-    for s in schedules.list_schedules("reminder", fired_since=start, limit=SUMMARY_ROWS):
-        fired = W.aware_utc(s["fired_at"])
-        if s.get("status") != "cancelled" and fired <= end:
-            rows.append({**_schedule_row(s), "rang_at": W.iso(fired)})
-    rows = [r for r in rows if _matches_query(r, query)]
+    """«شو فاتني؟»: reminders that already rang (the last day unless a range is given, or one is named)."""
+    rows = _rung(since, until, query, OLD_REMINDERS if match_key(query) else timedelta(days=1))
     return {"ok": True, "count": len(rows), "rows": rows[:MAX_ROWS]}
+
+
+def _rung(since, until, query: str, back: timedelta) -> List[Dict[str, Any]]:
+    """The reminders of ``query`` that rang in the range (since ``back`` ago with none), the last first."""
+    start, end = since or W.now_utc() - back, until or W.now_utc()
+    rows = [(W.aware_utc(s["fired_at"]), _schedule_row(s)) for s in schedules.list_schedules(
+        "reminder", fired_since=start, limit=_base.MAX_LIMIT) if s.get("status") != "cancelled"]
+    rows = [{**row, "rang_at": W.iso(fired)} for fired, row in sorted(rows, key=lambda r: r[0], reverse=True)
+            if fired <= end]
+    return [r for r in rows if _matches_query(r, query)]
+
+
+def _shared(parts: List[List[Dict[str, Any]]], room: int) -> List[Dict[str, Any]]:
+    """Rows of every part within ``room``: a long log never pushes his tasks and reminders out."""
+    out: List[Dict[str, Any]] = []
+    for i, part in enumerate(sorted(parts, key=len)):
+        out += part[:(room - len(out)) // (len(parts) - i)]
+    return out
 
 
 def summarize(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -262,17 +302,28 @@ def summarize(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused(f"period must be one of {W.PERIODS}")
     start, end = W.period_range(period)
     focus = str(args.get("focus") or "")
-    rows = _without_lines([entry_row(e) for e in entries.list_entries(since=start, until=end,
-                                                                       limit=SUMMARY_ROWS)])
-    rows += [_item_row(i) for i in items.touched_between(start, end, limit=SUMMARY_ROWS)]
-    rows += [_schedule_row(s) for s in schedules.list_schedules(since=start, until=end,
-                                                                limit=SUMMARY_ROWS)
-             if s.get("kind") in USER_SCHEDULES]
-    def _focused(r: Dict[str, Any]) -> bool:
-        return not focus or (r.get("kind") == focus or r.get("list") == focus
-                             or _matches_query(r, focus))
-    rows = [r for r in rows if _focused(r)]
-    spent = _period_spending(start, end, _focused)
+    kind, list_name = _route(focus or None, focus or None)
+    words = ""
+    if focus and kind == list_name:                       # no name of a kind or a list as it stands
+        kind, list_name, words = _alias_filters(focus)    # «قراءتي هالشهر» is his reading
+    named = {n for n in (kind, list_name) if n}
+
+    def _of(r: Dict[str, Any]) -> bool:
+        return not named or bool(named & {r.get("kind"), r.get("list")})
+    parts = [[r for r in part if _of(r)] for part in (
+        [_item_row(i) for i in items.touched_between(start, end, limit=_base.MAX_LIMIT)],
+        [_schedule_row(s) for s in schedules.list_schedules(since=start, until=end, limit=_base.MAX_LIMIT)
+         if s.get("kind") in USER_SCHEDULES],
+        _without_lines([entry_row(e) for e in entries.list_entries(
+            kind if get_kind(LOG, kind or "") else None, since=start, until=end, limit=_base.MAX_LIMIT)]))]
+    said = [[r for r in part if _matches_query(r, words)] for part in parts]
+    # A kind already chose the rows; words left over («هالشهر») must not empty them.
+    parts, words = (said, words) if any(said) or not named else (parts, "")
+    spent = _period_spending(start, end, lambda r: _of(r) and _matches_query(r, words))
+    count = sum(map(len, parts))
+    rows = _shared(parts, SUMMARY_ROWS)
     return {"ok": True, "period": period, "from": W.iso(start), "to": W.iso(end),
-            "count": len(rows), "rows": rows[:SUMMARY_ROWS], **({"spending": spent} if spent else {}),
+            "count": count, "rows": rows, **({"spending": spent} if spent else {}),
+            **({"left_out": f"{count - len(rows)} rows of {count} are not here: say the summary is of part of them"}
+               if count > len(rows) else {}),
             "instruction": "لخّصي هالصفوف للمستخدم بجمل قصيرة."}

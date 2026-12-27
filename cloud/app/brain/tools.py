@@ -5,6 +5,7 @@ Adding a kind or a list is a row in `blocks/kinds.py`; the enums below follow.
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 from typing import Any, Callable, Dict, List
@@ -86,7 +87,9 @@ LOG_DATA = {"type": "object", "description": "حقول إضافية حسب ال�
     "currency": {**_S, "description": "عملة المصروف ISO بس لو حكاها (شيكل ILS، جنيه EGP، دينار JOD، دولار USD...)؛ ما تخمّنيها ولا تحوّلي"},
     "category": {**_S, "description": "تصنيف المصروف: food transport shopping bills fun health other"},
     "mood": {**_S, "description": "للمزاج: stressed frustrated sad angry happy excited"},
-    "book": _S, "pages": _I}}
+    "book": _S, "pages": _I,
+    "metric": {**_S, "description": "للصحة: weight sleep steps heart_rate blood_pressure..."},
+    "value": {**_N, "description": "للصحة: الرقم («نمت 5 ساعات» = 5)"}, "unit": _S}}
 DAY = {**_S, "description": "أي يوم صار، بس لو مش اليوم: كلامه («مبارح»، «الخميس»، «قبل 3 ايام») أو YYYY-MM-DD"}
 LIST_DATA = {"type": "object", "description": "حقول إضافية حسب القائمة (اختياري)", "properties": {
     "days": {"type": "array", "items": _I, "description": "أيام العادة: 1 الأحد … 7 السبت"},
@@ -164,7 +167,7 @@ def _schemas() -> List[Dict[str, Any]]:
                              "device": {**_S, "description": "أمر جهاز بوقت («طفّي المكيف بعد ساعة»، «turn off the AC in an hour»): الجهاز"},
                              "value": {**_S, "description": "مع device: الأمر (on/off/رقم...)"}},
                             ["kind", "text"])},
-        {"name": "schedule_update", "description": "غيّري وقت/نص/تكرار تذكير، أو أجّلي واحد لسا رنّ (للإلغاء schedule_cancel)؛ خدي الـ id من «وضعه هلأ»، والنص بس لو مش ظاهر.",
+        {"name": "schedule_update", "description": "غيّري وقت/نص/تكرار تذكير موجود، بس لما يطلب التغيير («خليه»، «أجّليه»، «غيّري»). «ذكريني…» و«صحيني…» دايماً تذكير جديد بـ schedule، حتى لو في واحد بيشبهه. أو أجّلي واحد لسا رنّ (للإلغاء schedule_cancel)؛ خدي الـ id من «وضعه هلأ»، والنص بس لو مش ظاهر.",
          "parameters": _obj({**target,
                              "shift_minutes": {**_I, "description": "أجّلي (موجب) أو قدّمي (سالب) بهالعدد من الدقايق من وقته الحالي («أجّليه شوي» = 15، «كمان نص ساعة» = 30)"},
                              "when": {**_S, "description": "وقت جديد محدد، بنفس شكل when بأداة schedule"},
@@ -370,6 +373,23 @@ def openai_tools(user_id: str = "") -> List[Dict[str, Any]]:
     return [{"type": "function", "function": d} for d in [*_offered_core(user_id), *extra]]
 
 
+_YES, _NO = ("true", "yes", "1", "نعم", "اه", "أه"), ("false", "no", "0", "لا", "")
+
+
+@functools.cache
+def _flags() -> Dict[str, List[str]]:
+    return {d["name"]: [k for k, v in d["parameters"]["properties"].items() if v.get("type") == "boolean"]
+            for d in _schemas()}
+
+
+def _with_flags(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    """The call's yes and no fields as yes and no: "false" sent as text is no yes, and one that is
+    neither is left out."""
+    said = {k: str(args[k]).strip().lower() for k in _flags().get(name, ()) if isinstance(args.get(k), str)}
+    return {**{k: v for k, v in args.items() if k not in said},
+            **{k: v in _YES for k, v in said.items() if v in _YES + _NO}}
+
+
 def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     handler = HANDLERS.get(name)
     if handler is None:
@@ -382,7 +402,7 @@ def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     t0 = time.perf_counter()
     running = IN_TOOL.set(True)
     try:
-        result = handler(dict(args or {}), ctx)
+        result = handler(_with_flags(name, args or {}), ctx)
     except Exception as exc:  # noqa: BLE001 — one tool never breaks the turn
         logger.exception("[brain] tool %s raised", name)
         result = {"ok": False, "broke": True, "error": f"tool failed: {type(exc).__name__}"}

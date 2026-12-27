@@ -181,7 +181,7 @@ def _offer_part(row: Dict[str, Any]) -> str:
 def _said(row: Dict[str, Any]) -> str:
     from app.features import routines
     words = ltm_crypto.decrypt_field(row.get("said") or "") if row.get("said") else ""
-    if not words or words.startswith(ltm_crypto._PREFIX):
+    if not words or words.startswith(ltm_crypto.SEAL):
         words = routines.described(row)
     return " ".join(words.split())[:120]
 

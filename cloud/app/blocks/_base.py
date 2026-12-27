@@ -259,12 +259,13 @@ def _put_fields(handle, e: Dict[str, Any]) -> int:
 
 def _with_vector(row: Dict[str, Any]) -> Dict[str, Any]:
     """A log row put back by undo gets its vector again (the journal keeps it without one,
-    and a row with none is never found by meaning). Sealed rows are never embedded."""
-    if (row.get("data") or {}).get("encrypted"):
-        return row
-    from app.blocks.entries import embed_text
+    and a row with none is never found by meaning). Sealed rows are never embedded, but his diary (`entries.SEALED`)."""
+    from app.blocks.entries import SEALED, embed_text
+    from app.utils.ltm_crypto import decrypt_field
 
-    return {**row, "embedding": embed_text(str(row.get("text") or ""))}
+    if (row.get("data") or {}).get("encrypted") and row.get("kind") not in SEALED:
+        return row
+    return {**row, "embedding": embed_text(decrypt_field(str(row.get("text") or "")))}
 
 
 def undo(effects: List[Dict[str, Any]], mongo_db=None) -> int:
@@ -377,8 +378,20 @@ def written_before(row_id: str, when: datetime) -> Dict[str, Any]:
                     {"began_us": {"$exists": False}, "created_at": {"$lt": when}}]}
 
 
+# Letters written one for another, and the marks some write over them: «احمد» finds «أحمد».
+_ALIKE = ("اأإآٱ", "هة", "يىئ", "وؤ", *(f"{n}{'٠١٢٣٤٥٦٧٨٩'[n]}" for n in range(10)))
+_LETTERS = {c: f"[{same}]" for same in _ALIKE for c in same}
+_MARKS = re.compile("[\u064b-\u0652\u0640]*").pattern
+
+
+def text_pattern(text: str) -> str:
+    """``text`` as a search reads it, however its letters are written."""
+    plain = re.sub(_MARKS, "", text.strip())
+    return _MARKS.join(_LETTERS.get(c) or re.escape(c) for c in plain)
+
+
 def text_filter(text: str) -> Dict[str, Any]:
-    return {"text": {"$regex": re.escape(text), "$options": "i"}}
+    return {"text": {"$regex": text_pattern(text), "$options": "i"}}
 
 
 def range_filter(since: Optional[datetime], until: Optional[datetime]) -> Optional[Dict[str, Any]]:

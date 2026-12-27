@@ -355,6 +355,8 @@ def register_blocks_api(app):
         # On the trace as her own undo is, so «شو آخر شي عملتيه؟» knows of it (`features/self_state`).
         trace = trace_store.Trace(current_user_id(), "board")
         done = changes.undo(picked)
+        if not done:   # each was changed again since: nothing is back, and none is said to be
+            raise _Invalid("nothing_to_undo", 404)
         trace.add_tool("undo", {}, {"ok": bool(done), "reply": f"{said}: " + "، ".join(n for n in names[:3] if n)})
         trace.finish(reply=said, routed_by="undo")
         return jsonify({"ok": True, "undone": done, "said": said}), 200

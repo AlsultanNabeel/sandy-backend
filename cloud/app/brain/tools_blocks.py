@@ -7,15 +7,15 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.blocks import _base, changes, entries, items, schedules
-from app.blocks.kinds import LIST, LOG, KindError, get_kind
+from app.blocks.kinds import LIST, LOG, KindError, get_kind, holds
 from app.blocks.tables import TableError
-from app.brain import budget, currency, lang, takeback
+from app.brain import budget, currency, lang, repeats, takeback
 from app.brain import when as W
-from app.brain.categorize import categorize_later
+from app.brain.categorize import CATEGORIES, categorize_later
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.matching import match_key, match_rows
 from app.brain.tools_recall import MAX_ROWS, entry_row, list_name_of
-from app.features import money
+from app.features import money, people_store
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.time import USER_TZ
 
@@ -51,7 +51,8 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("text is empty")
     if kind == "mood":
         return _mood(args, ctx)
-    data, first = _known_data(LOG, kind, args.get("data")), ""
+    left: List[str] = []
+    data, first = _known_data(LOG, kind, args.get("data"), left), ""
     day, wrong = _day_said(args)
     if wrong:
         return wrong
@@ -61,7 +62,8 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     at = _moment(day) if day else None
     if kind == "expense":
         # Only the code links a purchase to its items, and works out its value.
-        data = {k: v for k, v in data.items() if k in ("amount", "currency", "category", "note")}
+        data = {k: v for k, v in data.items() if k in ("amount", "currency", "category", "note")
+                and not (k == "category" and v not in CATEGORIES)}      # picked for it later instead
         wrong = currency.unclear(data, ctx)
         if wrong:
             return wrong
@@ -82,7 +84,9 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if day and day != money.day_of():
         said, on = {"day": W.said_day(day)}, "_on"
     out = {"ok": True, "id": eid, "at": W.iso(at or W.now_utc()), "reply": lang.say(f"logged{on}", text=text, **said)}
-    categorize_later(eid, kind, text, args.get("data"))
+    _not_kept(out, left)
+    categorize_later(eid, kind, text, {k: v for k, v in (args.get("data") or {}).items()
+                                       if k != "category" or v == data.get(k)})
     if kind == "expense":
         currency.tell(out, data, first, lang.say(f"money_logged{on}", text=text, money="{money}", **said))
         currency.guessed(out, (args.get("data") or {}).get("currency"), data)
@@ -239,6 +243,10 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         extra = _known_data(LOG, str(current.get("kind") or kind or ""), args.get("data"))
         if amount is not None:
             extra["amount"] = amount
+        if extra.get("category") and current.get("kind") == "expense" and extra["category"] not in CATEGORIES:
+            return refused(f"category is one of {'|'.join(CATEGORIES)}")
+        if current.get("kind") == "mood" and extra.get("mood", SIGNIFICANT_MOODS[0]) not in SIGNIFICANT_MOODS:
+            return refused(f"data.mood must be one of {SIGNIFICANT_MOODS}")
         if current.get("kind") == "expense":
             wrong = currency.unclear(extra, ctx)
             if wrong:
@@ -307,11 +315,15 @@ def list_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if due is None:
             return refused("could not read the due time", due=args["due"])
     qty = _number(args.get("qty"))
+    if qty is not None and not 0 < qty < 1e6:
+        return refused("qty is a number above 0")
     same = match_key(text)
     for row in items.match_pool(name, done=False):
         if match_key(row.get("text", "")) == same:
-            return _add_to_existing(row, qty, due)
-    data = {**_known_data(LIST, name, args.get("data")), **({"qty": qty} if qty is not None else {})}
+            return _add_to_existing(row, qty, due, _known_data(LIST, name, args.get("data")).get("notes"))
+    left: List[str] = []
+    given = {**(args.get("data") or {}), **({"qty": qty} if qty is not None else {})}
+    data = _repeat(_known_data(LIST, name, given, left))
     try:
         iid = items.add(name, text, data or None, due=due,
                         priority=str(args.get("priority") or ""))
@@ -319,25 +331,29 @@ def list_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused(str(exc))
     if not iid:
         return refused("not saved")
-    return {"ok": True, "id": iid, "reply": lang.say("added", text=text)}
+    return _not_kept({"ok": True, "id": iid, "reply": lang.say("added", text=text)}, left)
 
 
-def _add_to_existing(row: Dict[str, Any], qty: Optional[float], due: Any) -> Dict[str, Any]:
-    """The same open item again: «كمان حليب» adds to its quantity, a new time moves it;
-    with nothing new it is only reported."""
-    if qty is None and due is None:
+def _add_to_existing(row: Dict[str, Any], qty: Optional[float], due: Any, notes: Any) -> Dict[str, Any]:
+    """The same open item again: «كمان حليب» adds to its quantity, a new time moves it, a note is
+    put on it; with nothing new it is only reported."""
+    had = row.get("data") or {}
+    notes = None if notes == had.get("notes") else notes
+    if qty is None and due is None and not notes:
         return {"ok": True, "id": row["id"], "already": True,
                 "reply": lang.say("already_listed", text=row["text"])}
     data = None
     if qty is not None:
-        have = _number((row.get("data") or {}).get("qty")) or 1
-        data = {**(row.get("data") or {}), "qty": have + qty}
+        have = _number(had.get("qty")) or 1
+        data = {**had, "qty": have + qty}
+    if notes:
+        data = {**(data or had), "notes": notes}
     try:
         items.update(row["id"], data=data, due=due if due is not None else items._UNSET)
     except KindError as exc:
         return refused(str(exc))
-    parts = ([lang.say("qty_now", qty=f"{data['qty']:g}")] if data else []) + (
-        [W.local_text(due)] if due else [])
+    parts = ([lang.say("qty_now", qty=f"{data['qty']:g}")] if qty is not None else []) + (
+        [W.said(due)] if due else []) + ([str(notes)] if notes else [])
     return {"ok": True, "id": row["id"], "updated": True,
             "reply": lang.say("existed_updated", text=row["text"], parts=lang.say("sep").join(parts))}
 
@@ -450,20 +466,26 @@ def _number(value: Any) -> Optional[float]:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _check_in(row: Dict[str, Any]) -> Dict[str, Any]:
-    """«خلصت الجيم اليوم»: today is ticked for the habit; the habit itself stays open."""
+def _check_in(row: Dict[str, Any], done: bool) -> str:
+    """«خلصت الجيم اليوم», «لا ما عملتها»: today is ticked for the habit, or its tick taken off; the
+    habit itself stays open."""
     today = datetime.now(USER_TZ).date().isoformat()
-    for e in entries.list_entries("habit", limit=200):
-        data = e.get("data") or {}
-        if data.get("habit_item_id") == row["id"] and data.get("date") == today:
-            return {"ok": True, "already": True,
-                    "reply": lang.say("checked_already", text=row["text"])}
+    ticks = [e["id"] for e in entries.list_entries("habit", since=W.now_utc() - timedelta(days=2), limit=200)
+             if (e.get("data") or {}).get("habit_item_id") == row["id"] and e["data"].get("date") == today]
+    if not done:
+        for tick in ticks:
+            entries.delete(tick)
+        return lang.say("unchecked_today" if ticks else "unchecked_already", text=row["text"])
+    if ticks:
+        return lang.say("checked_already", text=row["text"])
     entries.add("habit", row.get("text", ""), {"habit_item_id": row["id"], "date": today})
-    return {"ok": True, "reply": lang.say("checked_today", text=row["text"])}
+    return lang.say("checked_today", text=row["text"])
 
 
 def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     name = list_name_of(args) or None
+    if args.get("text") is not None and not str(args["text"]).strip():
+        return refused("text is empty; to remove the item call list_delete")
     if args.get("hide_done"):
         # «فضّي اللي تمّ»: hidden from the list, kept with their date; nothing deleted.
         if not name:
@@ -490,17 +512,19 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     move = list_name_of({"list": args.get("move_to"), "project": args.get("move_to_project")}) or None
     extra = args.get("data") if isinstance(args.get("data"), dict) else {}
     qty = _number(args.get("qty"))
-    replies = []
+    replies: List[str] = []
+    left: List[str] = []
     before = [items.get(r["id"]) for r in rows]
     for r in rows:
-        if args.get("done") and r.get("list") == "habits":
-            replies.append(_check_in(r)["reply"])
+        if args.get("done") is not None and r.get("list") == "habits":
+            replies.append(_check_in(r, bool(args["done"])))
             continue
         data = None
-        if extra or qty is not None:
-            # Merged into what the row has: days, time, qty, repeat, details.
-            data = {**(r.get("data") or {}), **_known_data(LIST, str(r.get("list") or ""), extra),
-                    **({"qty": qty} if qty is not None else {})}
+        if extra or qty is not None or move:
+            # Merged into what the row has: days, time, qty, repeat, details; all of it as the list it
+            # goes to can hold it.
+            data = _repeat(_known_data(LIST, move or str(r.get("list") or ""), {
+                **(r.get("data") or {}), **extra, **({"qty": qty} if qty is not None else {})}, left))
         try:
             items.update(r["id"], text=args.get("text"), done=args.get("done"), due=due, data=data,
                          priority=args.get("priority"), list_name=move, tick=ctx.turn_id)
@@ -514,7 +538,7 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("done"):
         _bought(rows)
     said = lang.say("finished" if args.get("done") else "edited", names=_names(rows))
-    return {"ok": True, "changed": len(rows), "reply": "\n".join([*replies, said])}
+    return _not_kept({"ok": True, "changed": len(rows), "reply": "\n".join([*replies, said])}, left)
 
 
 def _minutes(value: Any) -> Optional[int]:
@@ -527,17 +551,29 @@ def _minutes(value: Any) -> Optional[int]:
         return None
 
 
-def _known_data(block: str, kind: str, data: Any) -> Dict[str, Any]:
-    """The model's ``data`` without the fields the kind does not have («time» on a task):
-    set aside quietly, so a row is never refused for a detail it cannot hold."""
-    row = get_kind(block, kind) if kind else None
-    data = dict(data) if isinstance(data, dict) else {}
-    if row is None:
-        return data
-    dropped = sorted(k for k in data if k not in row.fields)
+def _known_data(block: str, kind: str, data: Any, left: Optional[List[str]] = None) -> Dict[str, Any]:
+    """The model's ``data`` without the fields the kind does not have («time» on a task): a row is
+    never refused for a detail it cannot hold; its name goes in ``left``, for her to say so."""
+    known, dropped = holds(block, kind, data if isinstance(data, dict) else {})
     if dropped:
         logger.info("[brain] %s %s: set aside data fields %s", block, kind, dropped)
-    return {k: v for k, v in data.items() if k in row.fields}
+        if left is not None:
+            left.extend(d for d in dropped if d not in left)
+    return known
+
+
+def _repeat(data: Dict[str, Any]) -> Dict[str, Any]:
+    """A task's repeat by its name, however the model sent it («كل يوم», FREQ=DAILY)."""
+    rule = repeats.recurrence_rule(str(data.get("repeat") or ""))
+    named = next((name for name in items.REPEATS if repeats.NAMED[name] == rule), None)
+    return {**data, "repeat": named} if named else data
+
+
+def _not_kept(out: Dict[str, Any], left: List[str]) -> Dict[str, Any]:
+    if left:
+        out["not_kept"] = left
+        out["tell"] = "these were NOT kept, the list has no place for them: do not say they were"
+    return out
 
 
 # A reminder that rang this recently can still be snoozed («أجّليه ربع ساعة»).
@@ -595,6 +631,9 @@ def log_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         {"rows": pool} if everything else _log_targets(args, ctx, kind, pool, getter))
     picked = takeback.not_corrected("log_delete", picked, ctx)
     out = _remove(picked, ctx, "held_delete", "deleted", entries.delete, everything)
+    if everything and kind == "fact" and out.get("ok") and people_store.listed(1):
+        # Whom he told her of is kept apart from what she knows of him (`features/people_store`).
+        out["reply"] += "\n" + lang.say("people_stay")
     if left and out.get("needs_confirmation"):
         out["summary"] += lang.say("held_delete_left", n=lang.number(left))
     elif left and out.get("ok"):
