@@ -449,7 +449,7 @@ def test_a_true_sentence_stands_on_the_tool_that_did_it(said, tool):
     ("حطّيت ساعات الهدوء من ١١ لـ٧.", "notifications"), ("شلت ساعات الهدوء.", "notifications"),
     ("ضبطت ساعات الهدوء.", "notifications"), ("I removed your quiet hours.", "notifications"),
     ("حطّيتلك ميزانية ٣٠٠٠ بالشهر.", "settings"), ("شلت الميزانية.", "settings"), ("لغيت الميزانية.", "settings"),
-    ("شلت الموعد عن المهمة.", "list_update"), ("رجعت عن آخر تعديل.", "undo"),
+    ("حطّيت الموعد يوم الخميس.", "list_update"), ("رجعت عن آخر تعديل.", "undo"),
     ("نقلت البيض لقائمة المهام.", "list_add"), ("علّمت «الكهربا» إنها خلصت ✅", "list_update"),
     ("خصمت ٢ كيلو من التفاح الأحمر.", "table_rows_update"), ("بلّشت جلسة تركيز لمدة ٤٠ دقيقة.", "focus"),
     ("كتبت عن وزنك اليوم.", "remember"), ("تذكّرت إنك صرت تحب البصل.", "remember"),
