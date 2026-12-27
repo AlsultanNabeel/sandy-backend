@@ -20,7 +20,7 @@ import re
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from openai import OpenAIError
+from openai import BadRequestError, OpenAIError
 
 from app.brain import background
 from app.brain.matching import match_key
@@ -57,7 +57,8 @@ _PROMPT = (
     '"category": "", "tax": 0, "discount": 0, "lines": [{"name": "", "qty": 1, "unit": null, "each": 0, "price": 0}], '
     '"unclear": []}\n'
     "- kind: receipt = money already paid; unpaid = a bill, invoice or quote still to be paid; "
-    "refund = money given back; other = not a receipt at all (a menu, a price tag, any other photo).\n"
+    "refund = money given back; other = not a receipt at all (a menu, a price tag, a bank's slip of a "
+    "transfer, a deposit or a withdrawal, an account's statement, any other photo).\n"
     "- shop: its name as printed.\n"
     "- foot: every amount printed below the lines, in order, none left out: its label and its amount "
     "copied exactly as printed, digits and separators; is: total (what the purchase came to: المجموع, "
@@ -82,8 +83,18 @@ _PROMPT = (
     "- unclear: the names among total, currency, date that are on the photo but cannot be read "
     "with certainty (blurred, cut off, covered). Anything absent is null.")
 
-_READ_ERRORS = (OpenAIError, SandyError, OSError, RuntimeError, ValueError, TypeError,
+_READ_ERRORS = (RuntimeError, ValueError, TypeError,
                 AttributeError, IndexError, KeyError)
+# The same number with a part of it in words, or in the small coin: «87 ونص», «87 شيكل و30 اغورة».
+_AND_PART = re.compile(r"(\d+)(?:\s+[^\W\d]+)?\s+(?:و\s?(?:(نصف?|ربع|تلات ارباع)(?!\w)|(\d{1,3})\s*(?:اغور|قرش|قروش|سنت|هلل|فلس))"
+                       r"|and\s(?:a\s)?(half|quarter)\b|and\s(\d{1,3})\s*(?:cent|agor|pias|fils))")
+_PARTS = {"نص": 0.5, "نصف": 0.5, "half": 0.5, "ربع": 0.25, "quarter": 0.25, "تلات ارباع": 0.75}
+
+
+class ReaderAway(Exception):
+    """No model could be asked just now: nothing is wrong with his photo."""
+
+
 # «05/12/2026», «2026-12-5», «5.12.26», with or without spaces round the marks.
 _NUMERIC_DAY = re.compile(r"(?<!\d)(\d{4}|\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{4}|\d{2})(?!\d)")
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
@@ -128,6 +139,17 @@ def amounts(printed: Any) -> Set[float]:
     if len(set(marks)) > 1 or len(tail) != 3:
         return {as_decimal}
     return {as_decimal, as_thousands}
+
+
+def written(line: Any) -> Set[float]:
+    """Every amount a line of his writes in digits, whole: «87 ونص» is 87.5 and no 87."""
+    text = str(line or "").translate(_DIGITS)
+    out: Set[float] = set()
+    for m in _AND_PART.finditer(text):
+        part, small = m[2] or m[4], m[3] or m[5]
+        out.add(round(float(m[1]) + (_PARTS[part] if part else int(small) / (1000 if "فلس" in m[0] or "fils" in m[0] else 100)), 3))
+    rest = _AND_PART.sub(" ", text)
+    return out | {n for part in re.findall(r"\d[\d.,]*", rest) for n in amounts(part)}
 
 
 # The words beside the cash handed over and the change, whatever the model calls them.
@@ -332,7 +354,8 @@ def keep_said(photos: List[Dict[str, Any]], words_of_his: Dict[str, Any]) -> Non
 
 
 def read(photos: List[Dict[str, Any]], user_id: str) -> Optional[Dict[str, Any]]:
-    """The reading of one receipt from its photos (attachment rows); None when the look failed."""
+    """The reading of one receipt from its photos (attachment rows); None when nothing
+    could be read on them, `ReaderAway` when no model could be asked."""
     if _kept(photos).get("reading"):
         return photos[0]["receipt"]["reading"]
     try:
@@ -344,6 +367,11 @@ def read(photos: List[Dict[str, Any]], user_id: str) -> Optional[Dict[str, Any]]
             response_format={"type": "json_object"}, budget=READ_S)
         said = str(answer.choices[0].message.content or "")
         reading = checked(json.loads(said[said.index("{"):said.rindex("}") + 1]))
+    except (OpenAIError, SandyError, OSError) as exc:
+        logger.warning("[receipts] the look failed: %s", type(exc).__name__)
+        if isinstance(exc, BadRequestError):   # it was asked, and would not take the photo
+            return None
+        raise ReaderAway from exc
     except _READ_ERRORS as exc:
         logger.warning("[receipts] a photo could not be read: %s", type(exc).__name__)
         return None
