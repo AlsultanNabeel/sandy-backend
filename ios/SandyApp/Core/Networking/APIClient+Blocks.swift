@@ -40,10 +40,11 @@ extension APIClient {
 
     /// Newest first; `q` searches the text and `since` bounds the time, over the whole log.
     func entries(kind: String? = nil, limit: Int = 200, q: String? = nil,
-                 since: Date? = nil) async throws -> [LogEntry] {
+                 since: Date? = nil, until: Date? = nil) async throws -> [LogEntry] {
         let r: Rows<LogEntry> = try await fetch(query("/api/entries", [
             "kind": kind, "limit": String(limit), "q": q,
-            "since": since.map { Self.iso.string(from: $0) }]))
+            "since": since.map { Self.iso.string(from: $0) },
+            "until": until.map { Self.iso.string(from: $0) }]))
         return r.items ?? []
     }
 
@@ -209,7 +210,7 @@ extension APIClient {
 
     func schedules(kind: String? = nil) async throws -> [ScheduleItem] {
         let r: Rows<ScheduleItem> = try await fetch(query("/api/schedules",
-                                                          ["kind": kind, "status": "pending"]))
+                                                          ["kind": kind, "status": "pending", "limit": "500"]))
         return r.items ?? []
     }
 

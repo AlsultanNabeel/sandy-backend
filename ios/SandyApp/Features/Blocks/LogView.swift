@@ -18,6 +18,7 @@ struct LogView: View {
     @State private var editing: LogEntry?
     @State private var summary: String?
     @State private var summarizing = false
+    @State private var bringing = false
     @State private var search = ""
     @ObservedObject private var lifeStats = LifeStatsStore.shared
     @State private var spending: SpendingOpen?
@@ -94,6 +95,7 @@ struct LogView: View {
                     }
                 }
             }
+            if store.hasOlder, query.isEmpty { olderButton.blockRow() }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -201,9 +203,26 @@ struct LogView: View {
         .buttonStyle(.plain)
     }
 
+    private var olderButton: some View {
+        Button {
+            bringing = true
+            Task {
+                await store.loadOlder(api: state.api)
+                bringing = false
+            }
+        } label: {
+            Group { if bringing { LoadingDots() } else { Text(lang.s("blocks.older")) } }
+                .font(Theme.Typography.callout)
+                .foregroundColor(Theme.Colors.accent)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(bringing)
+    }
+
     private var summaryMenu: some View {
         Menu {
-            ForEach(["today", "week", "month", "year"], id: \.self) { period in
+            ForEach(["today", "yesterday", "week", "last_week", "month", "last_month", "year"], id: \.self) { period in
                 Button(lang.s("blocks.period." + period)) { summarize(period) }
             }
         } label: {
