@@ -249,3 +249,12 @@ def test_an_undo_she_did_by_mistake_is_taken_back_in_the_same_reply(his):
 def test_with_no_undo_there_is_nothing_to_take_back(his):
     _run("list_add", list="tasks", text="الموقع")
     assert not _run("undo", again=True)["ok"] and items.list_items("tasks")
+
+
+def test_a_shop_he_says_in_another_script_can_be_picked_by_id(his):
+    eid = entries.add("expense", "CARREFOUR EGYPT", {"amount": 300, "currency": "EGP"},
+                      at=datetime.now(timezone.utc) - timedelta(days=1))
+    out = _run("log_update", kind="expense", match_text="كارفور", text="كارفور")
+    assert not out["ok"] and [r["id"] for r in out["newest"]] == [eid]
+    assert _run("log_update", id=out["newest"][0]["id"], text="كارفور")["ok"]
+    assert entries.get(eid)["text"] == "كارفور"

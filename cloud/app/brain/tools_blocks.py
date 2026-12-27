@@ -14,7 +14,7 @@ from app.brain import when as W
 from app.brain.categorize import CATEGORIES, categorize_later
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.matching import match_key, match_rows
-from app.brain.tools_recall import MAX_ROWS, entry_row, list_name_of
+from app.brain.tools_recall import MAX_ROWS, _without_lines, entry_row, list_name_of
 from app.features import money, people_store
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.time import USER_TZ
@@ -225,7 +225,8 @@ def undo(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return _redo(args, ctx)
     recent = [c for c in changes.recent() if c.get("turn") != ctx.turn_id]
     if not recent:
-        return refused("nothing to undo", reply=lang.say("undo_nothing"))
+        return refused("nothing to undo; if he wants back what an undo took away, again=true",
+                       reply=lang.say("undo_nothing"))
     said = str(args.get("match_text") or "").strip()
     count = _minutes(args.get("count"))
     if said:
@@ -334,7 +335,14 @@ def _log_targets(args: Dict[str, Any], ctx: TurnCtx, kind: Optional[str], pool, 
     if picked is not None:
         return picked
     if args.get("id") or args.get("ids") or args.get("match_text"):
-        return _named(args, pool, getter)
+        found = _named(args, pool, getter)
+        if found.get("error") == "not found" and pool:
+            # A shop printed in English and said in Arabic, a day other than today's: she has the
+            # newest ones to pick from by id, instead of telling him it is not there.
+            found["newest"] = [{k: r[k] for k in ("id", "kind", "text", "at", "data") if k in r}
+                               for r in _without_lines(pool[:NEWEST])]
+            found["tell"] = "If one of `newest` is the one he means, call again with its id"
+        return found
     if pool:
         return {"rows": pool[:1]}
     return refused("nothing logged",
@@ -496,6 +504,8 @@ def _names(rows: List[Dict[str, Any]]) -> str:
 # More rows than this deleted in one turn is a big delete, and waits for a yes (as emptying a
 # list or a kind does); an edit of any number of rows runs at once and is undone by «تراجعي».
 BULK_ROWS = 5
+# The log rows given back when the name he said is none of them.
+NEWEST = 5
 
 
 def _same(before: List[Dict[str, Any]], fetch) -> bool:
