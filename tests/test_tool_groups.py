@@ -55,6 +55,7 @@ def test_a_hello_is_sent_a_fraction_of_the_tools(everything_on):  # noqa: F811
 _SAID = {
     "tables": ["سجليلي بنزين 200 شيكل بجدول السيارة", "كم صرفت على البنزين هالشهر بجدول المصاريف؟",
                "track my inventory in a table", "اعمليلي جدول للأدوية مع المواعيد"],
+    "files": ["اعمليلي ملف بي دي إف فيه جدول العروض", "حوليه لبي دي إف", "اعمليلي فاتورة لخالد", "make me a quote for Delta"],
     "tasks": ["كل ساعة شوفي سعر الدولار وقليلي اذا نزل", "تابعيلي سعر الايفون",
               "نبهيني اذا الطقس صار مطر", "track the bitcoin price and tell me if it drops"],
     "browser": ["اقري هالرابط https://x.com/a", "احجزيلي غرفة على بوكينج", "اطلبيلي سماعة من جوميا",

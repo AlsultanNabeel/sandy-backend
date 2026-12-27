@@ -180,7 +180,7 @@ stock table with item, quantity and price". Then add rows, change them, ask ques
 - «زيدي ٣ على كمية الرز» adds to a number. The model never does arithmetic.
 - A new row is always a new row. She asks "is it the same one?" only when it has the same day
   and about the same amount as one already there.
-- Export to CSV.
+- Export to CSV, or to a PDF to send (below).
 - Renaming a field breaks nothing: a task or a page that reads it follows the rename.
 - A dropped table waits seven days; «رجّعي الجدول اللي انحذف» brings it back. So does its button
   under «المحذوفة», below his tables and pages in the app, where the deleted pages are too.
@@ -188,6 +188,20 @@ stock table with item, quantity and price". Then add rows, change them, ask ques
 In the app a table is a grid you can scroll and sort.
 
 Switch: `tables`. In the map: §2.4, §2.12.
+
+---
+
+## PDF files
+
+«اعمليلي ملف بي دي إف فيه جدول العروض» / "make me a PDF quote for Delta Tech". An offer, an invoice, a
+letter or one of your tables, as a tidy page that comes under her reply, ready to send.
+
+- Arabic is joined and runs from the right, English from the left, and a line may mix them.
+- A table's rows are read from the table. An invoice's lines are multiplied and added by the code.
+- Nothing on the page says who made it.
+- On a call she says to ask for it in the chat.
+
+Every account. In the map: §2.4.
 
 ---
 

@@ -65,6 +65,9 @@ GROUPS: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = {
         "table_query", "table_export", "table_list", "table_restore"), (
         "جدول", "الجدول", "بالجدول", "للجدول", "صف", "صفوف", "عمود", "اعمد", "أعمد", "تصدير",
         "صدر", "اكسل", "إكسل", "table", "row", "column", "export", "csv", "excel", "sheet")),
+    "files": ("ملف بي دي إف مرتب بينبعت لغيره: عرض سعر، فاتورة، رسالة، أو جدول من جداوله", ("pdf_make",), (
+        "pdf", "بي دي", "بيدي", "ملف", "وثيق", "عرض", "عروض", "فاتور", "فواتير", "حول", "حوّل", "document", "file",
+        "invoice", "quote", "offer", "proposal", "convert")),
     "pages": ("صفحاته بالتطبيق (لوحة، رسم، أرقام من جداوله): إنشاء وتعديل وحذف", (
         "board_create", "board_change", "board_delete", "board_list", "board_restore"), (
         "صفح", "الصفح", "بصفح", "لوح", "اللوح", "page", "board", "dashboard")),

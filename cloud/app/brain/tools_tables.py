@@ -108,7 +108,7 @@ SCHEMAS: List[Dict[str, Any]] = [
              "op": {"type": "string", "enum": list(tables.AGGREGATES)}, "field": _S, "group_by": _S,
              "times": _S},
              "required": ["op"]}}, "required": ["table"]}},
-    {"name": "table_export", "description": "صدّري جدول لملف CSV.",
+    {"name": "table_export", "description": "صدّري جدول لملف CSV (لبي دي إف: pdf_make).",
      "parameters": {"type": "object", "properties": {"table": _TABLE, "where": _WHERE}, "required": ["table"]}},
     {"name": "table_restore",
      "description": ("رجّعي جدول للنسخة السابقة («رجّعي النسخة السابقة»)، أو جدول انحذف "

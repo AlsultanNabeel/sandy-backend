@@ -17,6 +17,8 @@ google-genai==1.65.0
 google-auth==2.48.0  # google-genai's own dependency
 Pillow==13.0.0
 pypdf==7.4.2  # text out of PDF chat attachments (features/attachments)
+fpdf2==2.9.0  # the PDFs she makes (features/pdf_file)
+uharfbuzz==0.57.0  # fpdf2's Arabic: the letters joined, the line in its order
 beautifulsoup4==4.15.0  # a page's words and links (features/web_page)
 # A fill's agent (features/browser_job); its own telemetry is turned off in code, and cdp-use with it
 # drives Steel sessions (integrations/browser_cdp).

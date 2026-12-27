@@ -8,9 +8,9 @@ from typing import Callable, List, Optional, Sequence, TypeVar
 
 T = TypeVar("T")
 
-# Tools that read what another tool of the turn may change.
+# Tools that read what another tool of the turn may change (a PDF is made of a table as it is then).
 READS = frozenset({
-    "board_list", "device_state", "fill_status", "listen_sessions", "person_recall", "photos_find", "recall",
+    "board_list", "device_state", "fill_status", "listen_sessions", "pdf_make", "person_recall", "photos_find", "recall",
     "rule_list", "self_state", "service_read", "skill_list", "skill_open", "summarize", "table_export",
     "table_list", "table_query", "task_list"})
 # Tools that look outside: nothing here changes what they find, so they wait for no one.

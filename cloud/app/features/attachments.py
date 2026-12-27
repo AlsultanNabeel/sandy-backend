@@ -166,9 +166,10 @@ def sent_before(sent_as: str) -> Optional[Dict[str, Any]]:
 
 
 def save(data: bytes, name: str, mime: str, *, source: str = "upload",
-         sent_as: str = "") -> Dict[str, Any]:
+         sent_as: str = "", text: str = "") -> Dict[str, Any]:
     """Store one attachment for the current user; raises AttachmentError when refused.
-    ``sent_as``: the app's id for this upload; sent again, it is the one kept."""
+    ``sent_as``: the app's id for this upload; sent again, it is the one kept. ``text``: the words
+    of a document she wrote herself, known without reading them back out of it."""
     mime = (mime or "").lower().split(";")[0].strip()
     kind = kind_of(mime)
     limit, too_big = ((MAX_IMAGE_BYTES, lang.say("file_too_big_image")) if kind == "image"
@@ -189,7 +190,7 @@ def save(data: bytes, name: str, mime: str, *, source: str = "upload",
         "mime": mime,
         "size": len(data),
         "data": Binary(data),
-        "text": extract_text(data, mime) if kind == "file" else "",
+        "text": (text[:MAX_TEXT_CHARS] or extract_text(data, mime)) if kind == "file" else "",
         "source": source,
     }
     doc["created_at"] = _now()
