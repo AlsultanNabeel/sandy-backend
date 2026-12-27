@@ -272,3 +272,52 @@ def test_voice_a_which_one_waits_behind_a_held_yes_instead_of_replacing_it(gym):
         # One row picked: it goes at once, with no second question.
         assert "حذفت «اتصل بأحمد الشغل»" in out["reply"] and items.get(ahmad2) is None
         assert "ما في إشي" in voice.dispatch("confirm", {}, "userA", heard="اه")["reply"]
+
+
+@pytest.mark.parametrize("asks, yes", [
+    ("أسجّل فاتورة كارفور", "اه سجليها"), ("أسجّل فاتورة كارفور", "سجليها"), ("أسجّل فاتورة كارفور", "يلا سجليها"),
+    ("log the receipt", "yes log it"), ("تلغي 5 تذكيرات", "اه احذفيهم"), ("تلغي 5 تذكيرات", "اه امسحيهم"),
+    ("أنشر «صباح الخير» على فيسبوك", "اه انشري"), ("أنشر «صباح الخير» على فيسبوك", "انشريه"),
+    ("أبعت إيميل لسامي", "اه ابعتيله ياه"), ("أبعت إيميل لسامي", "اه ابعتي"), ("أفتح بلاغ", "اه افتحيها"),
+    ("post it to Facebook", "yes post it"), ("أنقل الموعد", "انقليه"), ("أضيف موعد", "اه"), ("أفتح بلاغ", "يلا"),
+])
+def test_the_questions_own_verb_said_back_is_a_yes(asks, yes):
+    assert confirm.read(yes, {"summary": asks, "steps": []})[0] == "yes"
+
+
+@pytest.mark.parametrize("asks, said", [
+    ("أنشر «صباح الخير» على فيسبوك", "نشرة الأخبار شو فيها"), ("أنشر «صباح الخير» على فيسبوك", "لا تنشريها"),
+    ("أسجّل فاتورة", "ما تسجليها"), ("أسجّل فاتورة", "سجلي إني شربت مي"), ("تلغي 5 تذكيرات", "لا تلغيهم"),
+    ("أفتح بلاغ", "يلا نغير العنوان"), ("post it to Facebook", "don't post it"),
+])
+def test_the_questions_verb_in_a_no_or_a_new_request_is_no_yes(asks, said):
+    assert confirm.read(said, {"summary": asks, "steps": []})[0] != "yes"
+
+
+def test_what_he_asks_for_instead_takes_the_questions_place(gym):
+    others = _bulk("بيت")
+    held = _ask_delete(gym)["pending_state"]
+    model = ScriptedModel(tools_reply(call("list_delete", **_bulk_args("بيت"))), text_reply(""))
+    state = _turn(model, "خليها بس مهام البيت", pending=held)
+    assert state["final_response"].startswith("اعتبرتك ما بدك تحذف «جيم 0»")
+    assert state["final_response"].count("متأكد إنك بدك") == 1 and "«بيت 0»" in state["final_response"]
+    state = _turn(ScriptedModel(), "اه", pending=state["pending_state"])
+    assert _gone(others) and _exists(gym) and state["pending_state"] is None
+
+
+def test_voice_what_he_asks_for_in_a_later_turn_takes_the_questions_place(gym):
+    others = _bulk("بيت")
+    with active_user_profile_context(A):
+        voice.dispatch("list_delete", BULK, "userA", turn="t1", heard="احذفي الجيم")
+        out = voice.dispatch("list_delete", _bulk_args("بيت"), "userA", turn="t2", heard="لا خليها مهام البيت")
+        assert "«بيت 0»" in out["reply"] and out["reply"].count("متأكد إنك") == 1
+        assert voice.dispatch("confirm", {}, "userA", turn="t3", heard="آه")["ok"]
+    assert _gone(others) and _exists(gym)
+
+
+def test_voice_the_same_word_in_a_later_turn_is_a_new_answer(gym):
+    with active_user_profile_context(A):
+        voice.dispatch("list_delete", BULK, "userA", turn="t1", heard="آه")
+        assert not voice.dispatch("confirm", {}, "userA", turn="t1", heard="آه").get("ok")
+        assert voice.dispatch("confirm", {}, "userA", turn="t2", heard="آه")["ok"]
+    assert _gone(gym)

@@ -63,7 +63,7 @@ _ASKED = re.compile(r"[?؟]|\b(?:let me know|tell me|if you(?:'d)? (?:want|like)
                     r"|(?<!\w)(?:اذا (?:بدك|حابب|حاب|بتحب)|احكيلي|خبرني|خبريني|قولي?لي|بدك|بتحب)(?!\w)", re.I)
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     """Its words: letters folded, a letter drawn out («مرحبااا») said once, marks and emoji gone."""
     text = "".join(c for c in unicodedata.normalize("NFKC", text).lower() if not unicodedata.combining(c))
     text = re.sub(r"([^\Wه])\1{2,}", r"\1", text.translate(_FOLD))
@@ -76,7 +76,7 @@ def only(message: str, before: str = "") -> bool:
     message = str(message or "").strip()
     if not message or len(message) > _CHARS:
         return False
-    said = _plain(message)
+    said = plain(message)
     asked = bool(_ASKED.search(before.translate(_FOLD)))
     if not said:   # an emoji alone, or marks alone
         return not asked and any(unicodedata.category(c) in ("So", "Sk") for c in message)

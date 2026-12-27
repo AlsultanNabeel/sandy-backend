@@ -23,7 +23,7 @@ from app import notify
 from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
-from app.brain import (confirm, context, future, honesty, lang, language_guard, model, parts, past_turns, quick_answer,
+from app.brain import (confirm, context, future, hard_talk, honesty, lang, language_guard, model, parts, past_turns, quick_answer,
                        refusals, router, self_answer, step_lines, stm, stops, tool_groups, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
@@ -529,6 +529,8 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
             outcome = {**outcome, "text": _joined(body, question)}
     # The fill he can watch is the app's own button (`live`): a link the model wrote is taken out.
     outcome = {**outcome, "text": self_answer.greeting(_unlinked(outcome.get("text") or ""), message)}
+    if outcome.get("hard"):
+        outcome = {**outcome, "text": hard_talk.complete(outcome["text"])}
     shown = None
     # Three reads that need nothing of one another, side by side as `context.build_system`'s:
     # the stream's `done` waits for one round trip after the last word, not three.
@@ -652,6 +654,14 @@ def _settle(held, message, ctx, user_id, thread_id, history, complete,
         result = tools.execute("stop_everything", {}, ctx)
         return {"text": result.get("reply") or lang.say("stop_failed"), "pending": None,
                 "tools": ["stop_everything"]}
+    if hard_talk.said(message):
+        # Nothing of his is asked about or done now: what waited for a yes is let go, so the
+        # answer to «إنت بأمان؟» can never be taken for it.
+        if held:
+            confirm.let_go(held)
+        outcome = _answer(None, message, ctx, user_id, thread_id, history, complete, attachments, began, note=hard_talk.NOTE)
+        return outcome if outcome.get("stopped") else {**outcome, "text": "" if outcome.get("error") else _done(outcome),
+                                                       "pending": None, "error": False, "alone": True, "hard": True}
     with turn_timing.step("pending"):
         resolved = _resolve_pending(held, message, ctx, answer) if held else None
     settled = resolved if resolved is not None and resolved.get("rest") else None
@@ -674,6 +684,10 @@ def _settle(held, message, ctx, user_id, thread_id, history, complete,
     elif held and confirm.asked_once(held) and not outcome.get("pending"):
         # A fill's question was said once and still waits: not asked again, not let go.
         outcome = {**outcome, "pending": held, "quiet": True}
+    elif held and confirm.instead(held, outcome.get("pending")):
+        confirm.let_go(held)
+        outcome = _asked_first(confirm.then(outcome["pending"], confirm.following(held)),
+                               confirm.gone_line(held, outcome["pending"]), {**outcome, "text": _done(outcome), "pending": None})
     elif held and not outcome.get("error") and not outcome.get("stopped"):
         # Neither yes nor no: the message was answered, and the question is asked once
         # more; a second unclear answer lets it go, and what waited behind it is asked.

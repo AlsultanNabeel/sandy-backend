@@ -245,7 +245,7 @@ def test_nothing_the_server_says_is_written_in_one_language_only():
 _PROMPTS = {
     "api/daily_nudge_api.py": {"_AGENDA_INSTRUCTION"},
     "api/voice_ws/_config.py": {"_APP_CHANNEL", "_ROBOT_CHANNEL"},
-    "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP"},
+    "api/voice_ws/memory.py": {"_END_CALL_ROBOT", "_END_CALL_APP", "_HARD_TALK"},
     "api/voice_ws/live_relay.py": {"_UNHEARD_QUESTION", "_JOB_DONE_NOTE"},
     "api/voice_ws/speech_lang.py": {"RULE"},
     "brain/essentials.py": {"NOTE"},
@@ -255,6 +255,7 @@ _PROMPTS = {
                          "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS", "LEARNING_RULE",
                          "TABLES_RULE", "LISTEN_RULE", "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE",
                          "RADIO_RULE", "SCENES_RULE", "COMPARE_RULE"},
+    "brain/hard_talk.py": {"NOTE", "_WANT", "_NOT_WANT", "_SOMEWHERE", "_FIGURE"},
     "brain/job_runner.py": {"_RESULT_COMPARE"},
     "brain/loop.py": {"PROMISE_NOTE", "HELD_NOTE"},
     "brain/past_turns.py": {"_BEFORE_THE_DIALECT"},
@@ -269,6 +270,7 @@ _PROMPTS = {
     # Not said at all: the letters a group's word may carry in front, matched in his message.
     "brain/tool_groups.py": {"_PREFIX"},
     "features/day_brief.py": {"_BRIEF", "_BRIEF_CALL"},
+    "features/picture_rules.py": {"_CLOTHES"},
     "features/receipts.py": {"_PROMPT", "_HANDED", "_GIVEN_BACK"},
     "features/research.py": {"_SUMMARY_SYSTEM"},
     "features/rules_store.py": {"RULES_HEAD", "RULES_TAIL"},

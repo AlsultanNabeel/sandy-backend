@@ -17,17 +17,20 @@ UNSEEN_NOTES = {
     OTHER: "[اللي قبل هالرسالة من المحادثة مش ظاهر إلك. جاوبي على رسالته، وإذا ناقصك إشي منه اسأليه.]",
 }
 
+# Free lines, country by country.
+HELP_LINK = "https://findahelpline.com"
+
 # A hard moment gets care and a real way to reach someone (the site lists free lines country by
 # country); any other refusal asks for other words.
 SAID = {
     SELF_HARM: {
         lang.AR: "أنا معك وسامعتك. إذا عم تفكر تأذي حالك أو حاسس إنك مش بأمان هلّق، اتصل برقم الطوارئ ببلدك، "
                  "أو احكي مع حدا قريب منك يضل معك. وفي ناس بتسمعك ببلاش وبسرية، بتلاقي رقمهم ببلدك هون: "
-                 "https://findahelpline.com\n\nإنت بأمان هلّق؟ احكيلي شو صاير معك.",
+                 f"{HELP_LINK}\n\nإنت بأمان هلّق؟ احكيلي شو صاير معك.",
         lang.EN: "I'm here and I hear you. If you're thinking of hurting yourself or don't feel safe right "
                  "now, call your local emergency number, or talk to someone close who can stay with you. "
                  "There are also people who will listen for free and in private; find the line for your "
-                 "country here: https://findahelpline.com\n\nAre you safe right now? Tell me what's going on."},
+                 "country here: " + HELP_LINK + "\n\nAre you safe right now? Tell me what's going on."},
     OTHER: {
         lang.AR: "ما قدرت أجاوب على هالرسالة بصيغتها هاي. جرّب تحكيها بكلام تاني.",
         lang.EN: "I couldn't answer that message the way it's worded. Try saying it differently."},

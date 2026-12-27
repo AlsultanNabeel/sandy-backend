@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional
 
 from app.blocks import changes
 from app.blocks._base import new_id
@@ -132,22 +132,33 @@ def _words(text: str) -> str:
     return " ".join(str(text or "").split())
 
 
-def _asked(held: Optional[Dict[str, Any]], heard: str) -> Optional[Dict[str, Any]]:
+class Heard(NamedTuple):
+    """His words of the turn so far, and which of the call's turns it is."""
+    words: str = ""
+    turn: str = ""
+
+
+def _asked(held: Optional[Dict[str, Any]], heard: Heard) -> Optional[Dict[str, Any]]:
     """``held`` marked with his words heard as it is asked: only what he says after it answers."""
-    return None if held is None else {**held, "heard": _words(heard)}
+    return None if held is None else {**held, "heard": _words(heard.words), "turn": heard.turn}
 
 
-def _since(held: Dict[str, Any], heard: str) -> str:
+def _later(held: Dict[str, Any], heard: Heard) -> bool:
+    """She has answered since ``held`` was asked: every word heard now is new, «آه» again too."""
+    return bool(heard.turn and held.get("turn")) and heard.turn != held["turn"]
+
+
+def _since(held: Dict[str, Any], heard: Heard) -> str:
     """His words heard since ``held`` was asked. The session's transcript grows until she answers
     and starts again after: words that still open with those of the question's time are the same
     turn, and only what follows them is new."""
-    before, now = str(held.get("heard") or "").split(), _words(heard).split()
-    if before and now[:len(before)] == before:
+    before, now = str(held.get("heard") or "").split(), _words(heard.words).split()
+    if before and not _later(held, heard) and now[:len(before)] == before:
         return " ".join(now[len(before):])
     return " ".join(now)
 
 
-def _answer_held(heard: str, chat_id: str) -> Dict[str, Any]:
+def _answer_held(heard: Heard, chat_id: str) -> Dict[str, Any]:
     db = get_db()
     held = confirm.live(P.load(VOICE_THREAD, chat_id, db))
     if held is None:
@@ -207,7 +218,7 @@ def _answer_held(heard: str, chat_id: str) -> Dict[str, Any]:
 
 
 def _ask_next(held: Dict[str, Any], chat_id: str, out: Dict[str, Any],
-              waiting: Optional[Dict[str, Any]] = None, heard: str = "") -> Dict[str, Any]:
+              waiting: Optional[Dict[str, Any]] = None, heard: Heard = Heard()) -> Dict[str, Any]:
     """``held`` is answered or let go: ``waiting`` (what the answer still waits for), then
     what waited behind it, is saved and asked, from his words heard now; nothing left clears
     the hold."""
@@ -218,7 +229,7 @@ def _ask_next(held: Dict[str, Any], chat_id: str, out: Dict[str, Any],
     return out
 
 
-def _answer_choice(answer: str, held: Dict[str, Any], chat_id: str, heard: str) -> Dict[str, Any]:
+def _answer_choice(answer: str, held: Dict[str, Any], chat_id: str, heard: Heard) -> Dict[str, Any]:
     """«الأولى» after «أي وحدة؟», as in chat: each chosen row is acted on, and what still
     needs a yes waits as one question."""
     if confirm.answer(answer) == "no":
@@ -266,7 +277,7 @@ def _dispatch(name: str, args: Dict[str, Any], chat_id: str, turn: str,
               browsed: Optional[Dict[str, Any]] = None, heard: str = "") -> Dict[str, Any]:
     if name == "confirm":
         # His answer is his own words heard since the question, never the live model's.
-        return _answer_held(heard, chat_id)
+        return _answer_held(Heard(heard, turn), chat_id)
     ctx = TurnCtx(user_id=chat_id, source="voice", turn_id=turn, heard=heard)
     if browsed is not None:
         ctx.artifacts["browsed"] = browsed
@@ -276,10 +287,17 @@ def _dispatch(name: str, args: Dict[str, Any], chat_id: str, turn: str,
         # Two bulk changes in one breath wait as one: the question names both, one yes runs both.
         # A «which one?» waits behind what is already asked, as in chat.
         seen = P.load(VOICE_THREAD, chat_id, db)
-        held = _asked(confirm.add(confirm.live(seen),
-                                  name, args or {}, result), heard)
-        P.save(VOICE_THREAD, chat_id, db, held, seen)
+        before, now, gone = confirm.live(seen), Heard(heard, turn), ""
+        held = confirm.add(before, name, args or {}, result)
+        if before and _later(before, now):
+            # Asked of him in an earlier turn: what he wants now takes its place, as in chat.
+            alone = confirm.add(None, name, args or {}, result)
+            if confirm.instead(before, alone):
+                confirm.let_go(before)
+                held, gone = confirm.then(alone, confirm.following(before)), confirm.gone_line(before, alone)
+        P.save(VOICE_THREAD, chat_id, db, _asked(held, now), seen)
         logger.info("[voice_ws] brain %s is waiting for the user", name)
         # Not done yet and not refused: the pending is live (C10); `confirm` takes the answer.
-        return {"handled": True, "reply": lang.say("voice_still_waiting", question=confirm.ask(held))}
+        return {"handled": True, "reply": "\n".join(
+            t for t in (gone, lang.say("voice_still_waiting", question=confirm.ask(held))) if t)}
     return _tagged(result)
