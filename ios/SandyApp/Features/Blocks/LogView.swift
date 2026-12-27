@@ -5,7 +5,6 @@ import SwiftUI
 struct LogView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
-    @Environment(\.scenePhase) private var phase
     @ObservedObject private var kinds = KindsStore.shared
     @StateObject private var store: LogStore
     /// The My Life tab: the cards and search above the log.
@@ -131,10 +130,6 @@ struct LogView: View {
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             lifeSearch.forget()
             Task { await store.load(api: state.api) }
-        }
-        // Back in the front: what was added elsewhere meanwhile shows.
-        .onChange(of: phase) { _, now in
-            if now == .active { Task { await store.load(api: state.api) } }
         }
         .task(id: "\(query)|\(store.kind ?? "")") { await lookUp() }
         .task(id: isLife ? query : "") {

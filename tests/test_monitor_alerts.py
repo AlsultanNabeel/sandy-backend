@@ -84,7 +84,7 @@ def test_how_long_it_lasted_is_counted_as_people_count(minutes, said):
     with lang.using("ar"):
         assert said in monitor._words("voice", minutes)[1]
     with lang.using("en"):
-        assert "one minute" in monitor._words("voice", 1)[1]
+        assert "1 minute" in monitor._words("voice", 1)[1]
 
 
 def test_the_same_problem_after_it_was_solved_is_told_again(world):

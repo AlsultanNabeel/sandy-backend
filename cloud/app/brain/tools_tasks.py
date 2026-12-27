@@ -448,7 +448,7 @@ def _named_list(check: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if check != "recall":
         return None
     from app.blocks import items, kinds
-    from app.brain.tools_blocks import _route
+    from app.brain.tools_recall import _route
     named, kind = str(args.get("list") or ""), str(args.get("kind") or "")
     if named and named != "project":
         if _route(None, named) != (None, named) or kinds.get_kind(kinds.LIST, named):

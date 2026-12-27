@@ -7,7 +7,6 @@ import SwiftUI
 struct ItemsView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
-    @Environment(\.scenePhase) private var phase
     @ObservedObject private var kinds = KindsStore.shared
     @StateObject private var open: ItemsStore
     @StateObject private var closed: ItemsStore
@@ -118,10 +117,6 @@ struct ItemsView: View {
         .refreshOnReturn { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
             Task { await load() }
-        }
-        // Back in the front: what was added elsewhere meanwhile shows.
-        .onChange(of: phase) { _, now in
-            if now == .active { Task { await load() } }
         }
     }
 
