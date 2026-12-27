@@ -1,7 +1,8 @@
 """Tasks: work Sandy does on her own at its time (`brain/task_runner.py`), set up by talk.
 
 A task is a `sandy_schedules` row of kind «task», so the minute runner claims, fires and
-moves it on like any other row. It repeats every N minutes (an RRULE), may be paused
+moves it on like any other row. It repeats every N minutes (an RRULE; one of whole days runs
+at one hour of his clock, `hour_of`, and what it finds is told then), may be paused
 (`status: paused`, never due), and carries what to do in its payload: the user's own words
 (`instructions`), a check the code runs first (`probe`: one read tool and its arguments),
 what is worth telling (`notify_when`), the tools the model may use, the language, whether it is
@@ -16,10 +17,11 @@ results (`notify.forget_task`).
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from app.blocks import _base, schedules
+from app.utils.time import USER_TZ, as_utc
 
 KIND = "task"
 STATE = "sandy_task_state"
@@ -77,10 +79,11 @@ def clean_delivery(mode: Any = None, hours: Any = None, at: Any = None) -> Dict[
     raise ValueError(f"the way is one of {INSTANT}, {DAILY}, {EVERY}")
 
 
-# What change it tells: only what is new (news, feeds), or anything added, removed or changed
-# (lists, prices, states), the default and every task saved before it was asked.
-NEW, ALL = "new", "all"
-CHANGES = (NEW, ALL)
+# What it tells: only what is new (news, feeds); anything added, removed or changed (lists,
+# prices, states), the default and every task saved before it was asked; or a report, how
+# things are, every time it runs, changed or not.
+NEW, ALL, REPORT = "new", "all", "report"
+CHANGES = (NEW, ALL, REPORT)
 
 
 def changes_of(row: Mapping[str, Any]) -> str:
@@ -97,24 +100,85 @@ def how(row: Mapping[str, Any]) -> Dict[str, Any]:
         return dict(DEFAULT_DELIVERY)
 
 
-def set_delivery(task_id: str, delivery: Mapping[str, Any]) -> bool:
-    row = get(task_id)
-    if not row:
-        return False
-    return schedules.update(task_id, payload={**(row.get("payload") or {}), "delivery": dict(delivery)})
+DAY = 24 * 60
+
+
+def clean_hour(at: Any) -> str:
+    """An hour of the day as «HH:MM», "" with none. ValueError when it cannot be read."""
+    if not at:
+        return ""
+    found = _AT.match(str(at).strip())
+    if not found:
+        raise ValueError("the hour is HH:MM")
+    return f"{int(found[1]):02d}:{found[2]}"
+
+
+def _at_hour(day: datetime, at: str) -> datetime:
+    """``at`` on ``day``, on his clock."""
+    hour, minute = (int(x) for x in at.split(":"))
+    return day.astimezone(USER_TZ).replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def first_run(every_minutes: int, at: str = "", now: Optional[datetime] = None) -> datetime:
+    """When a task that repeats so runs first: a whole interval from now, or, for one of whole
+    days with an hour, at that hour (every day: the next time it comes)."""
+    now = now or datetime.now(timezone.utc)
+    if not at or every_minutes % DAY:
+        return now + timedelta(minutes=every_minutes)
+    first = _at_hour(now, at) + timedelta(days=every_minutes // DAY - 1)
+    return (first if first > now else first + timedelta(days=1)).astimezone(timezone.utc)
+
+
+def hour_of(row: Mapping[str, Any]) -> str:
+    """The hour of his day a task of whole days runs at; "" for one that runs more often."""
+    if not row.get("recurrence") or every_minutes(row) % DAY or not row.get("fire_at"):
+        return ""
+    return as_utc(row["fire_at"]).astimezone(USER_TZ).strftime("%H:%M")
+
+
+def _retimed(row: Mapping[str, Any], every: Optional[int], at: str) -> Dict[str, Any]:
+    """The rule and the next time a change of how often it runs, or at what hour, gives it; {}
+    when neither changes."""
+    was, hour = every_minutes(row), hour_of(row)
+    every = every or was
+    if every % DAY:
+        return {} if every == was else {"recurrence": _rule(every), "fire_at": first_run(every)}
+    saved = how(row)
+    at = at or hour or (saved["at"] if saved["mode"] == DAILY else "")
+    if every != was or every == DAY:
+        if every == was and at == hour:
+            return {}
+        return {"recurrence": _rule(every), "fire_at": first_run(every, at)}
+    if at == hour:
+        return {}
+    # Every few days: the day it was to run stays, at the new hour.
+    return {"recurrence": _rule(every),
+            "fire_at": _ahead(_at_hour(as_utc(row["fire_at"]), at), every)}
+
+
+def _ahead(at: datetime, every: int) -> datetime:
+    """The first time from ``at`` on, every ``every`` minutes (whole days), still to come."""
+    now = datetime.now(timezone.utc)
+    while at <= now:
+        at += timedelta(days=every // DAY)
+    return at.astimezone(timezone.utc)
 
 
 def _rule(every_minutes: int) -> str:
     minutes = int(every_minutes)
     if minutes <= 0:
         raise ValueError("every_minutes must be above zero")
+    if minutes % DAY == 0:
+        # On his clock, so its hour stays his across a clock change or a trip.
+        return f"FREQ=DAILY;INTERVAL={minutes // DAY}"
     return f"FREQ=MINUTELY;INTERVAL={minutes}"
 
 
 def every_minutes(row: Mapping[str, Any]) -> int:
     """How many minutes apart it runs (0 for a row with no interval)."""
     rule = str(row.get("recurrence") or "")
-    return int(rule.rsplit("INTERVAL=", 1)[-1]) if "INTERVAL=" in rule else 0
+    n = int(rule.rsplit("INTERVAL=", 1)[-1]) if "INTERVAL=" in rule else 0
+    return n * DAY if "FREQ=DAILY" in rule else n
 
 
 def add(title: str, spec: Mapping[str, Any], *, every_minutes: int, first_at: datetime) -> str:
@@ -141,28 +205,50 @@ def running() -> List[Dict[str, Any]]:
 
 
 def pause(task_id: str) -> bool:
-    return bool(get(task_id)) and schedules.update(task_id, status="paused")
+    if not get(task_id) or not schedules.update(task_id, status="paused"):
+        return False
+    save_state(task_id, {"gave_up": False})
+    return True
+
+
+def quiet(task_id: str) -> bool:
+    """He paused it: what it found before is held until he brings it back. One its own failures
+    paused still tells him so."""
+    row = get(task_id)
+    return bool(row) and row.get("status") == "paused" and not state(task_id).get("gave_up")
+
+
+def to_his_hour(row: Mapping[str, Any]) -> bool:
+    """A task of whole days told by a daily summary, saved to run at another hour than the
+    summary's, is moved to it; whether it was."""
+    way, hour = how(row), hour_of(row)
+    if not hour or way["mode"] != DAILY or way["at"] == hour:
+        return False
+    return edit(str(row.get("_id") or row.get("id") or ""), at=way["at"])
 
 
 def resume(task_id: str) -> bool:
     """Runs again, its failures counted from zero: one stopped by them is not stopped again by
-    the next one."""
-    if not get(task_id) or not schedules.update(task_id, status="pending"):
+    the next one. One of whole days waits for its hour."""
+    row = get(task_id)
+    if not row:
         return False
-    save_state(task_id, {"failures": 0, "last_error": ""})
+    late = hour_of(row) and as_utc(row["fire_at"]) <= datetime.now(timezone.utc)
+    moved = _ahead(as_utc(row["fire_at"]).astimezone(USER_TZ), every_minutes(row)) if late else None
+    if not schedules.update(task_id, status="pending", fire_at=moved, keep_series=True):
+        return False
+    save_state(task_id, {"failures": 0, "last_error": "", "gave_up": False})
     return True
-
-
-def set_every(task_id: str, every_minutes: int) -> bool:
-    return bool(get(task_id)) and schedules.update(task_id, recurrence=_rule(every_minutes))
 
 
 def edit(task_id: str, *, title: Optional[str] = None, instructions: Optional[str] = None,
          probe: Optional[Mapping[str, Any]] = None, every: Optional[int] = None,
          delivery: Optional[Mapping[str, Any]] = None, language: Optional[str] = None,
-         changes: Optional[str] = None, skill_key: Optional[str] = None) -> bool:
+         changes: Optional[str] = None, skill_key: Optional[str] = None,
+         skill_id: Optional[str] = None, notify_when: Optional[str] = None, at: str = "") -> bool:
     """One change of a task, whatever asks for it (talk, a call, the Tasks screen): what is not
-    given stays. New words or a new check forget what it saw (`afresh`), so the next run starts from now.
+    given stays. A new «how often» or hour (``at``) moves its next run; a task of whole days with
+    a daily summary runs at the summary's hour, one hour for both. New words or a new check forget what it saw (`afresh`), so the next run starts from now.
     The caller has checked the values (`probe` reads, `delivery` is clean)."""
     row = get(task_id)
     if not row:
@@ -174,18 +260,28 @@ def edit(task_id: str, *, title: Optional[str] = None, instructions: Optional[st
         payload["probe"] = dict(probe)
         payload["tools"] = list(dict.fromkeys(
             [probe["tool"], *[t for t in payload.get("tools") or [] if t in ALLOWED]]))
+    whole_days = (every or every_minutes(row)) % DAY == 0
     if delivery is not None:
         payload["delivery"] = dict(delivery)
+        if whole_days and not at and delivery.get("mode") == DAILY:
+            at = delivery["at"]
+    if whole_days and at and how({"payload": payload})["mode"] == DAILY:
+        payload["delivery"] = {"mode": DAILY, "at": at}
+    if notify_when is None and instructions is not None and \
+            instructions != (row.get("payload") or {}).get("instructions"):
+        notify_when = ""       # what was worth telling was of what it did before
+    if notify_when is not None:
+        payload["notify_when"] = notify_when
     if language is not None:
         payload["lang"] = language
     if skill_key is not None:
-        payload["skill_key"] = skill_key
+        payload.update(skill_key=skill_key, skill_id=skill_id or "")
     if changes is not None:
         if changes not in CHANGES:
             raise ValueError(f"changes is one of {CHANGES}")
         payload["changes"] = changes
     changed = schedules.update(task_id, text=title or None, payload=payload,
-                               recurrence=_rule(every) if every else None)
+                               **_retimed(row, every, at))
     was = row.get("payload") or {}
     if any(payload.get(k) != was.get(k) for k in ("instructions", "probe")):
         afresh(task_id)
@@ -239,7 +335,7 @@ def state(task_id: str) -> Dict[str, Any]:
 def save_state(task_id: str, values: Mapping[str, Any]) -> None:
     from app.utils.ltm_crypto import encrypt_field
     coll = _base.coll(STATE)
-    if coll is not None:
+    if coll is not None and get(task_id) is not None:      # a run that ends after its task was deleted
         kept = {k: _walk(v, encrypt_field, k == "last_result") if k in _SEALED else v
                 for k, v in values.items()}
         coll.update_one({"_id": task_id}, {"$set": kept}, upsert=True)

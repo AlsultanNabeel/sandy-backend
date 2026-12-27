@@ -14,7 +14,7 @@ from app.brain.matching import match_key
 
 # ── versions: the fields in `history`, the rows in the log ───────────────────
 
-def _changes_of(table_id: str, below: Optional[int], limit: int) -> List[Dict[str, Any]]:
+def _changes_of(table_id: str, below: Optional[int], limit: int = 0) -> List[Dict[str, Any]]:
     from app.blocks import events
     coll = _base.coll(events.EVENTS)
     if coll is None:
@@ -42,7 +42,8 @@ _TABLE_KEYS = ("name", "fields", "key_field", "pinned", "deleted_at", "expire_at
 
 def restore_plan(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     """The newest changes not yet stepped back from (a table deleted is found by its id too):
-    each «restore» goes one step further, until something new is changed."""
+    each «restore» goes one step further, until something new is changed. A step is a request:
+    everything it changed goes back together. The rows a table was made with are its making."""
     coll = _coll(TABLES)
     doc = coll.find_one({"_id": table_id}) if coll is not None else None
     if doc is None:
@@ -50,7 +51,26 @@ def restore_plan(table_id: str, steps: int = 1) -> List[Dict[str, Any]]:
     mark = doc.get("restored") or {}
     newest = _changes_of(table_id, None, 1)
     below = mark.get("below") if newest and mark.get("upto") and newest[0]["seq"] <= mark["upto"] else None
-    return _changes_of(table_id, below, max(1, int(steps or 1)))
+    picked: List[Dict[str, Any]] = []
+    left, turn, making = max(1, int(steps or 1)), None, _made_in(table_id)
+    for e in _changes_of(table_id, below):
+        if making and e.get("turn") == making:
+            break
+        if not picked or not turn or e.get("turn") != turn:
+            if not left:
+                break
+            left -= 1
+        turn = e.get("turn")
+        picked.append(e)
+    return picked
+
+
+def _made_in(table_id: str) -> Optional[str]:
+    """The request the table was made in, as the log keeps it."""
+    from app.blocks import events
+    coll = _base.coll(events.EVENTS)
+    row = coll.find_one({"coll": TABLES, "row": table_id, "op": "added"}, {"turn": 1}) if coll is not None else None
+    return (row or {}).get("turn")
 
 
 Move = Tuple[str, Optional[bool], int, Optional[str]]

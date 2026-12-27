@@ -6,7 +6,8 @@ from pieces it already has. No code ever reaches the app: a page is data.
                          next_piece, sources, rev, lang, created_at, updated_at, deleted_at,
                          expire_at}
   sandy_board_versions  {_id "<board>:<n>", user_id, board, version, title, icon, spec, reason
-                         new|edit|restore|screen, restored_from?, at, expire_at?}
+                         new|edit|restore|screen, restored_from?, prev? (the version it was
+                         made on), at, expire_at?}
   sandy_board_presses   {_id the app's press id, user_id, board, version, piece, row, state
                          running|done|held|yes|no|let_go|refused, tool, args, ids, summary,
                          outcome, turn, at, expire_at}
@@ -196,10 +197,11 @@ def _title_taken(title: str, but: str = "") -> bool:
 
 
 def _version_row(board_id: str, n: int, spec: Mapping[str, Any], reason: str,
-                 restored_from: Optional[int]) -> Dict[str, Any]:
+                 restored_from: Optional[int], prev: Optional[int] = None) -> Dict[str, Any]:
     return {"_id": f"{board_id}:{n}", "board": board_id, "version": n, "title": spec["title"],
             "icon": spec.get("icon"), "spec": dict(spec), "reason": reason,
-            **({"restored_from": restored_from} if restored_from else {}), "at": _base.now()}
+            **({"restored_from": restored_from} if restored_from else {}),
+            **({"prev": prev} if prev else {}), "at": _base.now()}
 
 
 def _guarded(fn):
@@ -276,7 +278,8 @@ def save(board_id: str, raw: Any, *, reason: str = "edit", restored_from: Option
             raise BoardError("busy")
         n = int(before.get("next_version") or 2)
         coll.update_one({"_id": doc["_id"]}, {"$set": {"current": n}}, session=session)
-        vers.insert_one(_version_row(doc["_id"], n, spec, reason, restored_from), session=session)
+        vers.insert_one(_version_row(doc["_id"], n, spec, reason, restored_from, before.get("current")),
+                        session=session)
         kept = list(vers.find({"board": doc["_id"]}, {"version": 1}, session=session).sort("version", 1))
         extra = [v["_id"] for v in kept if v["version"] != n][:max(0, len(kept) - config.BOARD_VERSIONS_MAX)]
         if extra:
@@ -321,7 +324,7 @@ def versions(board_id: str) -> List[Dict[str, Any]]:
     if vers is None:
         return []
     return [{"version": v["version"], "at": v.get("at"), "reason": v.get("reason"),
-             "restored_from": v.get("restored_from"), "title": v.get("title"),
+             "restored_from": v.get("restored_from"), "prev": v.get("prev"), "title": v.get("title"),
              "pieces": len((v.get("spec") or {}).get("pieces") or [])}
             for v in vers.find({"board": str(board_id)}).sort("version", -1)]
 
@@ -334,8 +337,9 @@ def version(board_id: str, n: int) -> Optional[Dict[str, Any]]:
 
 def restore(board_id: str, steps: int = 1, to_version: Optional[int] = None
             ) -> Tuple[Dict[str, Any], int, List[Dict[str, str]]]:
-    """A new version copied from an older one (``to_version``, else ``steps`` back): «again» goes on
-    back from the version the last step back came from. Checked again: a piece whose binding is
+    """A new version copied from an older one (``to_version``, else ``steps`` back): each step
+    goes to the version the one before it was made on, so what an undo took away is never
+    walked into, and «again» goes on from where the last step back came. Checked again: a piece whose binding is
     gone stays, drawn as gone. (the page after, the version it came from, the pieces broken)."""
     board = get(board_id)
     if board is None:
@@ -347,9 +351,15 @@ def restore(board_id: str, steps: int = 1, to_version: Optional[int] = None
         if target == board["current"]:
             raise BoardError("no_old_version", n=oldest)
     else:
-        now = next((v for v in kept if v["version"] == board["current"]), {})
-        base = now.get("restored_from") if now.get("reason") == "restore" else board["current"]
-        target = int(base or board["current"]) - max(1, int(steps or 1))
+        rows = {v["version"]: v for v in kept}
+
+        def stands_on(n: int) -> int:
+            seen = rows.get(n) or {}
+            return int(seen.get("restored_from") or n) if seen.get("reason") == "restore" else n
+
+        target = stands_on(int(board["current"]))
+        for _ in range(max(1, int(steps or 1))):
+            target = stands_on(int((rows.get(target) or {}).get("prev") or target - 1))
     old = version(board_id, target)
     if old is None:
         raise BoardError("no_old_version", n=oldest)

@@ -244,8 +244,10 @@ def _field(spec: Mapping[str, Any], field_id: str) -> Dict[str, Any]:
     if kind == "number" and str(spec.get("unit") or "").strip():
         out["unit"] = str(spec["unit"]).strip()[:20]
     if kind == "rating":
-        top = spec.get("max") or RATING_MAX
-        out["max"] = int(top) if str(top).isdigit() and 2 <= int(top) <= 10 else RATING_MAX
+        top = str(spec.get("max") or RATING_MAX).strip().translate(LATIN_DIGITS)
+        if top not in map(str, range(2, 11)):
+            raise TableError("bad_rating_max", field=name, got=top[:20])
+        out["max"] = int(top)
     if spec.get("required"):
         out["required"] = True
     return out
@@ -456,7 +458,7 @@ def create(name: Any, fields: Any, key_field: Any = None, *, rows: Any = None,
         _base.write("created", TABLES, doc["_id"], coll, created=doc, text=doc["name"],
                     apply=lambda s: coll.insert_one(doc, session=s))
         if first:
-            add_rows(_public(doc), first)
+            add_rows(_public(doc), first, anyway=True)
 
     try:
         _base.together(coll, both)
@@ -599,6 +601,8 @@ def _text_of(values: Mapping[str, Any], key_field: str) -> str:
 def clean_values(table: Mapping[str, Any], pairs: Any, *, partial: bool = False) -> Dict[str, Any]:
     """[{field, value}] (or {field: value}) as {field id: clean value}. A required field left
     out of a whole row is refused."""
+    if not isinstance(pairs, Mapping) and (bare := [p for p in pairs or [] if isinstance(p, Mapping) and "value" not in p]):
+        raise TableError("no_value", field=str(bare[0].get("field") or "")[:40])
     items = pairs.items() if isinstance(pairs, Mapping) else [
         ((p or {}).get("field"), (p or {}).get("value")) for p in pairs or [] if isinstance(p, Mapping)]
     out: Dict[str, Any] = {}
@@ -695,8 +699,8 @@ def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = 
              anyway: bool = False) -> Dict[str, Any]:
     """Add rows ([{field, value}] each), all or none: {added: [row], existing: [row]}. A row
     named as one already there (its key field), and the same one by `same_one`, is not added
-    twice unless ``anyway`` (he said it is another); an id the app sent again gives back the
-    row it made."""
+    twice unless ``anyway`` (he said it is another), nor is a row equal in everything to one of
+    the same call: both are told in `existing`. An id sent again gives back the row it made."""
     rows = _coll(ROWS)
     if rows is None:
         raise TableError("busy")
@@ -706,19 +710,15 @@ def add_rows(table: Mapping[str, Any], rows_in: Any, ids: Optional[List[str]] = 
     new: List[Dict[str, Any]] = []
     for n, values in enumerate(cleaned):
         given = str(ids[n]) if n < len(ids) and ids[n] else ""
-        again = row(table, given) if given else None
         text = _text_of(values, table["key_field"])
         key = match_key(text)
-        if again is not None:
-            out["existing"].append(again)
+        there = row(table, given) if given else None
+        if there is None and key and not anyway:
+            there = (next((r for r in by_text(table, text) if same_one(table, values, r)), None)
+                     or next((_row_out(d) for d in new if d["values"] == values), None))
+        if there is not None:
+            out["existing"].append(there)
             continue
-        if key and not anyway:
-            there = next((r for r in by_text(table, text) if same_one(table, values, r)), None)
-            if there is not None:
-                out["existing"].append(there)
-                continue
-            if any(d["text_key"] == key and same_one(table, values, d) for d in new):
-                continue
         now = _now()
         new.append({"_id": given or _base.new_id(), "table": table["id"], "values": values,
                     "text": text, "text_key": key, "created_at": now, "updated_at": now})

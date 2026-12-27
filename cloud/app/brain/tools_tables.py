@@ -77,8 +77,9 @@ SCHEMAS: List[Dict[str, Any]] = [
      "description": ("ضيفي صفوف لجدول (لحد ٥٠). صف جديد دايماً بلا سؤال، حتى لو في صف بنفس الاسم؛ "
                      "الأداة بتقول existing بس لصف هو نفسه (بجدول فيه تاريخ: نفس اليوم وتقريباً نفس "
                      "المبلغ)، وساعتها اسأليه «نفسه؟» "
-                     "ولما يقول لأ ناديها كمان مرة مع anyway. ما تعدّلي صف قديم مكان صف جديد (add a new row "
-                     "without asking; only a row the tool calls existing, in a dated table one of the same day and "
+                     "ولما يقول لأ ناديها كمان مرة مع anyway. ما تعدّلي صف قديم مكان صف جديد، إلا كمية زادت أو نقصت من إشي موجود "
+                     "عنده («اجانا كمان ١٠ كيلو موز»): table_rows_update مع add (add a new row "
+                     "without asking; more of a thing he keeps is table_rows_update add; only a row the tool calls existing, in a dated table one of the same day and "
                      "about the same amount, is asked about; never edit an old row instead of adding)."),
      "parameters": {"type": "object", "properties": {
          "table": _TABLE, "rows": {"type": "array", "items": _PAIRS},
@@ -152,6 +153,12 @@ def _once(name: str, fn):
 
 # ── making and changing a table ──────────────────────────────────────────────
 
+def _row_count(n: int) -> str:
+    """«صف واحد»، «صفين»، «٣ صفوف»، «١١ صف»."""
+    form = str(n) if n in (1, 2) else "few" if 3 <= n % 100 <= 10 else "many"
+    return lang.say(f"row_count_{form}", n=lang.number(n))
+
+
 def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     plan = tables.plan_create(args.get("name"), args.get("fields"), args.get("key_field"), args.get("pinned"))
     rows = [r for r in args.get("rows") or [] if isinstance(r, list)]
@@ -161,7 +168,7 @@ def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     made = tables.create(plan["name"], args.get("fields"), args.get("key_field"), rows=rows,
                          language=lang.current(), pinned=args.get("pinned"))
     fields = tables.describe_fields(plan["fields"])
-    said = (lang.say("table_created_rows", name=made["name"], fields=fields, n=len(rows)) if rows
+    said = (lang.say("table_created_rows", name=made["name"], fields=fields, rows=_row_count(len(rows))) if rows
             else lang.say("table_created", name=made["name"], fields=fields))
     return {"ok": True, "table": made["id"], "changed": 1 + len(rows), "reply": lang.with_undo(said)}
 
@@ -260,6 +267,12 @@ def _add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         said.append(lang.say("table_rows_exist", names=_names(done["existing"]), table=t["name"]))
     out = {"ok": bool(done["added"]), "table": t["id"], "changed": len(done["added"]),
            "added": [r["id"] for r in done["added"]], "reply": "\n".join(said)}
+    mine = {r["id"] for r in done["added"]}
+    before = [r for text in {r["text"] for r in done["added"]} for r in tables.by_text(t, text) if r["id"] not in mine]
+    if before:
+        out["same_name"] = [{"id": r["id"], "values": table_query.named(t, r["values"])} for r in before[:5]]
+        out["note"] = ("rows of the same name were there before. If he said more of a thing he keeps came or went, "
+                       "say in your reply that a row of it is there and offer to add to it instead")
     if done["existing"]:
         out["existing"] = [{"id": r["id"], "text": r["text"]} for r in done["existing"]]
         if not done["added"]:

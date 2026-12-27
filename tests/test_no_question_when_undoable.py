@@ -147,7 +147,7 @@ def test_a_list_emptied_or_six_rows_deleted_still_ask_but_six_finished_do_not(on
 @pytest.mark.parametrize("language", ["ar", "en"])
 def test_a_task_is_made_at_once_and_undo_takes_it_back(on, language, monkeypatch):
     from app.brain import task_runner
-    monkeypatch.setattr(task_runner, "start", lambda tid, uid: None)
+    monkeypatch.setattr(task_runner, "start", lambda tid, uid, found=None: None)
     out = _run("task_create", language, title="مشاريع مستقل", instructions="تابعي مشاريع مستقل، وإذا في مشروع حلو ادفعي العربون",
                every_minutes=60, check_tool="web_search", check_args={"query": "مستقل"})
     _done(out, language)

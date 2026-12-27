@@ -16,7 +16,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
-from app.brain import arabizi, lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_small, lang_times
+from app.brain import (
+    arabizi, lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_small,
+    lang_tasks, lang_times,
+)
 from app.brain.lang_account import ACCOUNT
 
 AR, EN = "ar", "en"
@@ -177,8 +180,8 @@ def clock(hour: int, minute: int) -> str:
 
 PHRASES = {
     **ACCOUNT,
-    **lang_receipts.PHRASES, **lang_small.PHRASES,
-    **lang_times.PHRASES,
+    **lang_receipts.PHRASES, **lang_small.PHRASES, **lang_times.PHRASES,
+    **lang_tasks.PHRASES,
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.", "en": "Something went wrong, please try again."},
     "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.", "en": "I already have your answer on that, and I'm on it."},
     "gave_up": {"ar": "ما قدرت أكمّل هالطلب، جرّب تحكيه بطريقة تانية.", "en": "I couldn't finish that. Try saying it another way."},
@@ -466,7 +469,6 @@ PHRASES = {
     "state_list": {"ar": "{open} لسا و{done} تم: {names}", "en": "{open} open and {done} done: {names}"},
     "state_all_done": {"ar": "{done} تم، وما في شي لسا", "en": "{done} done, nothing open"},
     "state_more": {"ar": "{names}، وغيرهم", "en": "{names}, and more"},
-    "state_numbers": {"ar": "{pairs}", "en": "{pairs}"},
     "state_nothing": {"ar": "ما في إشي لسا", "en": "nothing yet"},
     "delivery_instant": {"ar": "فوراً كل ما يتغيّر", "en": "right away whenever it changes"},
     "delivery_daily": {"ar": "ملخص مرة باليوم الساعة {at}", "en": "a summary once a day at {at}"},
@@ -1190,8 +1192,8 @@ PHRASES.update({
     "table_key_field": {"ar": "«{field}» هو اللي بيسمّي الصفوف، فما بشيله إلا إذا اخترت حقل غيره يسمّيهم.",
                         "en": "«{field}» names the rows, so I won't drop it unless another field names them."},
     "table_created": {"ar": "عملت جدول «{name}» فيه: {fields} ✅", "en": "Made the table «{name}» with: {fields} ✅"},
-    "table_created_rows": {"ar": "عملت جدول «{name}» فيه: {fields}، وحطيت فيه {n} صف ✅",
-                           "en": "Made the table «{name}» with: {fields}, and put {n} rows in it ✅"},
+    "table_created_rows": {"ar": "عملت جدول «{name}» فيه: {fields}، وحطيت فيه {rows} ✅",
+                           "en": "Made the table «{name}» with: {fields}, and put {rows} in it ✅"},
     "table_list_none": {"ar": "ما عندك جداول لسا.", "en": "You don't have any tables yet."},
     "table_context": {"ar": "جداوله (للأسئلة عنها table_query، مش recall):\n{tables}",
                       "en": "His tables (ask them with table_query, not recall):\n{tables}"},
@@ -1227,7 +1229,7 @@ PHRASES.update({
     "table_restore_fields": {"ar": "الحقول والاسم رجعوا زي ما كانوا",
                              "en": "its fields and name went back to how they were"},
     "table_restore_undrop": {"ar": "الجدول اللي انحذف رجع", "en": "the deleted table came back"},
-    "table_restore_more": {"ar": "{what}، وكمان {n} تغيير قبله", "en": "{what}, and {n} more changes before it"},
+    "table_restore_more": {"ar": "{what}، وكمان {n} تغيير معه", "en": "{what}, and {n} more changes with it"},
     "table_restored": {"ar": "رجّعت «{name}» للنسخة السابقة: {what} ✅", "en": "Restored «{name}» to its previous version: {what} ✅"},
     "table_export_ready": {"ar": "جهّزت «{name}» كملف 📎", "en": "Here's «{name}» as a file 📎"},
     "table_export_voice": {"ar": "الملف بيطلع من شاشة الجداول بالتطبيق.",

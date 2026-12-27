@@ -117,7 +117,9 @@ GROUPS: Dict[str, Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = {
         "رتب", "اشعار", "إشعار", "الاشعار", "الإشعار", "تركيز", "ازعاج", "إزعاج", "setting",
         "موديل", "الموديل", "model", "ردودك", "اختصر", "أطول", "اطول", "أقصر", "اقصر", "طوّل",
         "طول", "replies", "answers", "shorter", "longer", "brief", "dialect", "budget", "screen", "home screen", "layout", "notification", "focus",
-        "disturb")),
+        "disturb",
+        # A page of the app is one of these or one of his (`pages`): «حطي الطقس على صفحة اليوم».
+        "صفح", "الصفح", "بصفح", "page", "widget", "ودجت")),
 }
 
 # The words before a group's word that still make it the same word: «و» «ب» «ل» «ف» «ك» «ال».

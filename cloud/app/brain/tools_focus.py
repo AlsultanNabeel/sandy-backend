@@ -24,8 +24,8 @@ ACTIONS = ("start", "stop", "status", "history")
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "focus",
      "description": ("جلسة تركيز (بومودورو)، نفسها اللي بصفحة التركيز وعلى الروبوت: start «بدي أركّز ساعة»، "
-                     "«ابدئي تركيز 25 دقيقة»؛ stop «وقّفي التركيز»؛ status «قديش ضايل؟»؛ history «قديش ركّزت هالأسبوع؟» "
-                     "(period). ابدئي فوراً بلا سؤال، 25 دقيقة لو ما حكى. Start, stop, read or total "
+                     "«ابدئي تركيز 25 دقيقة»؛ stop «وقّفي التركيز»؛ status «قديش ضايل؟»؛ history «قديش ركّزت هالأسبوع؟»، "
+                     "«how much did I focus this month» (period؛ مش recall). ابدئي فوراً بلا سؤال، 25 دقيقة لو ما حكى. Start, stop, read or total "
                      "his focus sessions; start at once."),
      "parameters": {"type": "object", "properties": {
          "action": {"type": "string", "enum": list(ACTIONS)},

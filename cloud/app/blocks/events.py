@@ -5,7 +5,7 @@ so both are kept or neither is.
 An event is `{seq, at, coll, op, row, kind, list, from_list, table, label, before, after, source,
 expire_at}` (`label` the row's words now, or as it was when removed, so a tick is told by name;
 `from_list` the list an item moved away from, so a task on that list sees it go; `table` the
-table a table's row is in, `tables`):
+table a table's row is in, `tables`; `turn` the request it was made in, when there is one):
   op       added, removed, done, reopened, edited, hidden (a done item cleared from view)
   before   what the row was (whole for a removal, the changed fields for an edit)
   after    what it is now (whole for an addition, the changed fields for an edit)
@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
 
-from app.blocks import _base
+from app.blocks import _base, changes
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +168,7 @@ def _event(name: str, op: str, row_id: str, before: Optional[Mapping[str, Any]],
             "row": str(row_id), "kind": whole.get("kind"), "list": whole.get("list"),
             **({"from_list": moved_from} if moved_from else {}),
             **({"table": whole["table"]} if whole.get("table") else {}),
+            **({"turn": turn} if (turn := changes.current_turn()) else {}),
             "label": whole.get("text"),
             "before": old or None, "after": new or None, "source": current_source(),
             "expire_at": at + timedelta(days=KEEP_DAYS)}, whole

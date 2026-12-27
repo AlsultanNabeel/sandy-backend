@@ -219,6 +219,18 @@ def test_two_rows_of_one_call_are_one_only_when_they_are_the_same(mine):
     two = tables.add_rows(t, [_spent("قهوة", "10", "today"), _spent("قهوة", "30", "today")])
     one = tables.add_rows(t, [_spent("شاي", "5", "today"), _spent("شاي", "5", "today")])
     assert len(two["added"]) == 2 and len(one["added"]) == 1
+    # The one left out is told, never dropped in silence.
+    assert [r["text"] for r in one["existing"]] == ["شاي"]
+
+
+def test_rows_of_one_name_with_other_values_are_all_kept(mine):
+    stock = [{"name": "الصنف", "type": "text"}, {"name": "الكمية", "type": "number"}]
+    given = [[{"field": "الصنف", "value": n}, {"field": "الكمية", "value": q}]
+             for n, q in (("رز", 5), ("رز", 7), ("سكر", 2))]
+    made = tables.create("المخزن", stock, rows=given)
+    assert made["rows"] == 3
+    empty = tables.create("مخزن تاني", stock)
+    assert len(tables.add_rows(empty, given)["added"]) == 3
 
 
 # 9 Dec 2026, the owner: the grid's fixed column is the row's number unless he pins a field, or the
@@ -434,3 +446,22 @@ def test_a_cell_a_spreadsheet_would_run_is_exported_as_text(mine):
     assert [r[0] for r in rows] == ["'" + s for s in said[:4]] + ["'\t=1"]
     # His negative numbers stay numbers.
     assert [r[1] for r in rows] == [str(-n - 1) for n in range(len(said))]
+
+
+def test_a_rating_out_of_reach_a_pair_with_no_value_and_a_condition_with_no_op_are_refused(mine):
+    def no(code, fn, *a, **kw):
+        with pytest.raises(TableError) as e:
+            fn(*a, **kw)
+        assert e.value.code == code and e.value.message()
+
+    rate = {"name": "التقييم", "type": "rating"}
+    for top in (100, "كتير", 1):
+        no("bad_rating_max", tables.create, "كتب", [{"name": "الاسم"}, {**rate, "max": top}])
+    t = tables.create("كتب", [{"name": "الاسم"}, {**rate, "max": "١٠"}, {"name": "السعر", "type": "number"}])
+    assert t["fields"][1]["max"] == 10
+    row = tables.add_rows(t, [[{"field": "الاسم", "value": "رواية"}, {"field": "السعر", "value": 9}]])["added"][0]
+    no("no_value", tables.update_rows, t, [row["id"]], set_values=[{"field": "السعر"}])
+    assert tables.row(t, row["id"])["values"]["f3"] == 9
+    tables.update_rows(t, [row["id"]], set_values=[{"field": "السعر", "value": ""}])
+    assert tables.row(t, row["id"])["values"]["f3"] is None
+    no("bad_query", table_query.select, t, {"where": [{"field": "السعر", "value": 9}]})
