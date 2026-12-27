@@ -4,6 +4,10 @@ words, as they are said with their number (`counted`)."""
 PHRASES = {
     "no_answer_now": {"ar": "ما قدرت أجاوبك هلّق: الخدمة اللي بفكّر فيها ما عم ترد، والخلل مش من عندك. جرّب كمان شوي.",
                       "en": "I can't answer right now: the service I think with isn't responding. It's not you. Try again in a bit."},
+    "answering_several": {"ar": "عم جاوبك على كذا إشي سوا. استنى يخلص واحد منهم وجرّب كمان مرة.",
+                          "en": "I'm already answering several things for you. Wait for one to finish, then try again."},
+    "server_full": {"ar": "عندي ضغط هلّق، جرّب كمان مرة بعد شوي.",
+                    "en": "I have a lot on my hands right now. Try again in a moment."},
     "read_aloud_failed": {"ar": "ما قدرت أقراها بصوت هلّق. جرّب كمان شوي.",
                           "en": "I couldn't read that aloud just now. Try again in a bit."},
     "quiet_needs_both": {"ar": "ساعات الهدوء بدها بداية ونهاية. من أي ساعة لأي ساعة؟",

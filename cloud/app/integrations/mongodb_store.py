@@ -82,8 +82,9 @@ def _connect_mongo(uri: str) -> Any:
         # socket's own limit bounded each try alone, so a slow spell queued requests for ever.
         "timeoutMS": CALL_MS,
         "retryWrites": True,
-        # Per worker: 16 gunicorn threads + 10 shared executor + the fills' pool + the
-        # robots' ingest + the schedulers + each SSE turn's own thread.
+        # Held for one call at a time, never for a request: the 48 gunicorn threads (half of them
+        # sockets), the turns' own, the pools and the schedulers share them; one that finds none
+        # free waits inside `timeoutMS`.
         "maxPoolSize": 50,
         # Kept open so a call's first reads (several side by side) do not each wait on a new
         # TLS handshake (1.6 s seen with 1). The cost: the pool is per server, so 4 x each
