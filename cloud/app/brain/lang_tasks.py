@@ -1,6 +1,19 @@
 """What she says of a task's hour, its report, and a check that can read nothing (`lang.PHRASES`)."""
 
 PHRASES = {
+    # A count as people say it (`tools_tasks._span`): one, two, three to ten, eleven on.
+    "span_one_minute": {"ar": "دقيقة", "en": "minute"},
+    "span_two_minute": {"ar": "دقيقتين", "en": "2 minutes"},
+    "span_few_minute": {"ar": "{n} دقايق", "en": "{n} minutes"},
+    "span_many_minute": {"ar": "{n} دقيقة", "en": "{n} minutes"},
+    "span_one_hour": {"ar": "ساعة", "en": "hour"},
+    "span_two_hour": {"ar": "ساعتين", "en": "2 hours"},
+    "span_few_hour": {"ar": "{n} ساعات", "en": "{n} hours"},
+    "span_many_hour": {"ar": "{n} ساعة", "en": "{n} hours"},
+    "span_one_day": {"ar": "يوم", "en": "day"},
+    "span_two_day": {"ar": "يومين", "en": "2 days"},
+    "span_few_day": {"ar": "{n} أيام", "en": "{n} days"},
+    "span_many_day": {"ar": "{n} يوم", "en": "{n} days"},
     "every_at": {"ar": "{every} الساعة {at}", "en": "{every} at {at}"},
     "task_changes_report": {"ar": "أبعتلك شو لقيت كل مرة، حتى لو ما تغيّر إشي",
                             "en": "to send you what I find every time, changed or not"},
