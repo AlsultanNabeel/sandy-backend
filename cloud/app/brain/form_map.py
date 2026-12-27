@@ -22,11 +22,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime
 from typing import Any, Dict, List
 
 from bs4 import BeautifulSoup
 
 from app.brain import fill_values
+from app.utils.time import USER_TZ
 
 # Set by the browser on every field and label it does not show (as `web_page.RENDERED_HIDDEN` for words).
 HIDDEN = "data-sandy-hidden"
@@ -250,7 +252,8 @@ def asked_of_model(fields: List[Dict[str, Any]], goal: str, words: List[str]) ->
     """The model's messages: the fields alone (never the page) and his words."""
     shown = [{k: f[k] for k in ("key", "label", "kind", "options", "required") if k in f} for f in fields]
     return [{"role": "system", "content": MAP_PROMPT},
-            {"role": "user", "content": json.dumps({"fields": shown, "goal": goal, "his_words": words},
+            {"role": "user", "content": json.dumps({"fields": shown, "goal": goal, "his_words": words,
+                                                    "today": f"{datetime.now(USER_TZ):%A %Y-%m-%d}"},
                                                    ensure_ascii=False)}]
 
 
