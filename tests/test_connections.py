@@ -460,6 +460,25 @@ def test_the_screen_connects_lists_and_removes(net, app):
     assert app.delete(f"/api/connections/{own[0]['key']}").status_code == 404
 
 
+def test_his_own_service_is_signed_in_again_by_its_row(net, app):
+    Service(net, signed=True)
+    net.with_door()
+    page = app.post("/api/connections/start", json={"service": NOTES}).get_json()["url"]
+    key = app.post("/api/connections/finish", json=net.signs_in(page)).get_json()["service"]["key"]
+    net.db[C.COLLECTION].update_one({"key": key}, {"$set": {"status": C.EXPIRED}})
+    again = app.post("/api/connections/start", json={"service": key})
+    assert again.status_code == 200, again.get_json()
+    done = app.post("/api/connections/finish", json=net.signs_in(again.get_json()["url"])).get_json()["service"]
+    assert (done["key"], done["status"]) == (key, "on")
+    assert app.post("/api/connections/start", json={"service": "x" + "0" * 16}).status_code == 400
+
+
+def test_a_service_is_searched_for_by_its_name_in_either_language(net):
+    shown = {s["key"]: s["words"] for g in C.screen()["groups"] for s in g["services"]}
+    for key, service in connections_list.by_key().items():
+        assert all(n.lower() in shown[key] for n in service["name"].values())
+
+
 @pytest.mark.parametrize("body", [None, [], {"service": 5}, {"service": "http://10.0.0.1"}])
 def test_a_bad_ask_says_why_and_opens_nothing(net, app, body):
     r = app.post("/api/connections/start", json=body)
