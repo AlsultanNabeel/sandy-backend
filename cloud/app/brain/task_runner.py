@@ -231,6 +231,24 @@ def _audit(scope: Dict[str, Any], before: Dict[str, Any], found: Any, task_id: s
     return keep
 
 
+def _page(url: str, spec: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    """One page of a check: a listing by its links, else its words, without what moves by itself."""
+    from app.brain import tools_browser
+    from app.features import web_page
+    if not tools_browser.offered(ctx.user_id):
+        raise RuntimeError("the browser is not on for this account")
+    try:
+        page = web_page.read(url, user_id=ctx.user_id)
+    except web_page.PageError as exc:
+        why = f"the page could not be read: {exc.code}"
+        if exc.code in _NO_PAGE:
+            raise Unreadable(why, lang.say(f"page_{exc.code}", site=exc.site)) from None
+        raise (Passing if exc.code in _PASSING_CODES else RuntimeError)(why) from None
+    # Its model reads on from this page only as a turn does after one (`tools_browser`).
+    tools_browser.task_read(ctx, page, str(spec.get("instructions") or ""))
+    return web_page.for_compare(page)
+
+
 def _probe(spec: Dict[str, Any], ctx: TurnCtx) -> Any:
     probe = spec.get("probe") or {}
     tool, args = probe.get("tool"), dict(probe.get("args") or {})
@@ -240,21 +258,8 @@ def _probe(spec: Dict[str, Any], ctx: TurnCtx) -> Any:
         from app.features.research import web_results
         return {"results": web_results(str(args.get("query") or ""))}
     if tool == "page_read":
-        # A listing by its links, else its words, without what moves by itself.
-        from app.brain import tools_browser
         from app.features import web_page
-        if not tools_browser.offered(ctx.user_id):
-            raise RuntimeError("the browser is not on for this account")
-        try:
-            page = web_page.read(str(args.get("url") or ""), user_id=ctx.user_id)
-        except web_page.PageError as exc:
-            why = f"the page could not be read: {exc.code}"
-            if exc.code in _NO_PAGE:
-                raise Unreadable(why, lang.say(f"page_{exc.code}", site=exc.site)) from None
-            raise (Passing if exc.code in _PASSING_CODES else RuntimeError)(why) from None
-        # Its model reads on from this page only as a turn does after one (`tools_browser`).
-        tools_browser.task_read(ctx, page, str(spec.get("instructions") or ""))
-        return web_page.for_compare(page)
+        return web_page.together([_page(url, spec, ctx) for url in tasks.pages_of(args) or [""]])
     result = tools.execute(tool, args, ctx)
     if result.get("broke"):
         raise RuntimeError(f"the check's tool {tool} broke")
@@ -452,9 +457,14 @@ def start(task_id: str, uid: str, read: Optional[tuple] = None) -> Any:
     return found
 
 
-def _site(found: Any) -> str:
+def _sites(found: Any, orders: bool = False) -> List[str]:
+    """The sites a page check read (`web_page.together`); with ``orders``, those whose page gives orders."""
     from app.features.web_page import site_of
-    return site_of(str(found.get("url") or "")) if isinstance(found, dict) else ""
+    if not isinstance(found, dict):
+        return []
+    one = [found["url"]] if found.get("url") else []
+    urls = (found.get("warned", one if found.get("warning") else []) if orders else found.get("pages", one))
+    return list(dict.fromkeys(site_of(str(u)) for u in urls))
 
 
 def _seen(doc: Dict[str, Any], found: Any, before: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -565,7 +575,7 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
                 listed = task_diff.page_items(diff) if tool == "page_read" and not task_diff.empty(diff) else None
                 from app.brain.tools_tasks import _every
                 message = (NOTHING if task_diff.empty(diff) else
-                           task_diff.page_body(listed, _site(found), _every(tasks.every_minutes(doc) or 1),
+                           task_diff.page_body(listed, lang.say("sep").join(_sites(found)), _every(tasks.every_minutes(doc) or 1),
                                                tasks.changes_of(doc) == tasks.NEW) if listed else task_diff.template(diff))
                 coded = message
                 if listed and (_review(spec, diff, message, uid) or NOTHING).strip() == NOTHING:
@@ -607,13 +617,13 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
         notes: List[str] = []
         if tools_skills.lost(spec, uid):
             notes.append(lang.say("task_skill_gone"))
-        site = _site(found) if tool == "page_read" else ""
-        if site:
+        sites = _sites(found) if tool == "page_read" else []
+        site = lang.say("sep").join(sites)
+        if sites:
             # Where it came from, and a page that tries to give orders: told with the result.
-            if listed or site not in message:
+            if listed or not all(s in message for s in sites):
                 notes.append(lang.say("sources_line", sites=site))
-            if found.get("warning"):
-                notes.append(lang.say("page_warning", site=site))
+            notes += [lang.say("page_warning", site=s) for s in _sites(found, orders=True)]
         delivered = notify.deliver(_id(doc), str(doc.get("text") or ""), "\n\n".join([message, *notes]),
                                    lang.current(), state="" if report else task_diff.describe(found),
                                    items=listed, notes=notes, site=site)

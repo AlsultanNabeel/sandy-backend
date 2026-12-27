@@ -50,7 +50,12 @@ _CHANGES = {"changes": {"type": "string", "enum": list(tasks.CHANGES), "descript
     "first: «if something is added» is new, even for a list; else new for news and feeds, all for "
     "lists, prices and states; report when he wants it sent every time, changed or not)")}}
 _HOUR = {"at": {**_S, "description": ("لمهمة كل يوم أو أكتر: الساعة اللي بتشتغل وبتوصل فيها، HH:MM بتوقيته "
-                                      "(«كل يوم الساعة ٨» = 08:00، «كل يوم الصبح» = 08:00)")}}
+                                      "(«كل يوم الساعة ٨» = 08:00، «كل يوم الصبح» = 08:00)؛ أكتر من ساعة باليوم "
+                                      "بمهمة وحدة وبينهم فاصلة («الساعة ٩ و٥ العصر» = 09:00,17:00): one task, "
+                                      "never one per hour, so it never tells the same thing twice")}}
+_ARGS = {"type": "object", "description": (
+    "مدخلات check_tool، ثابتة. لـ page_read: {url}، أو {urls: […]} لأكتر من صفحة بنفس الطلب: "
+    "one task reads them all, never one task per page")}
 TASK_SCHEMAS: List[Dict[str, Any]] = [
     {"name": "task_create",
      "description": ("اعملي مهمة بتشتغل لحالها كل فترة («كل ساعة شوفي…»، «تابعي… وقلّيلي إذا…»، "
@@ -67,7 +72,7 @@ TASK_SCHEMAS: List[Dict[str, Any]] = [
          **_HOUR,
          "check_tool": {"type": "string", "enum": list(READ_TOOLS),
                         "description": "شو بيفحص الكود كل مرة"},
-         "check_args": {"type": "object", "description": "مدخلات check_tool، ثابتة"},
+         "check_args": _ARGS,
          "notify_when": {**_S, "description": ("شو بيستاهل تبليغ، بكلامه؛ مش امتى بيوصله: «فوراً» "
                                                "مكانها notify_how (what is worth telling, not how "
                                                "soon: «right away» is notify_how=instant)")},
@@ -100,7 +105,7 @@ TASK_SCHEMAS: List[Dict[str, Any]] = [
                                                   "(only when he changes what it does)")},
          "check_tool": {"type": "string", "enum": list(READ_TOOLS),
                         "description": "الفحص الجديد مع instructions الجديدة"},
-         "check_args": {"type": "object", "description": "مدخلات check_tool الجديد، ثابتة"},
+         "check_args": _ARGS,
          "language": {"type": "string", "enum": [lang.AR, lang.EN],
                       "description": "لغة إيميلاتها ونتائجها، بس إذا طلب يغيّرها («خلّي إيميلاتها بالإنجليزي»)"},
          **_HOW, **_CHANGES}, "required": []}},
@@ -140,8 +145,9 @@ def _when(every: int, at: str = "") -> str:
     said = _every(every)
     if not at:
         return said
-    hour, minute = (int(x) for x in at.split(":"))
-    return lang.say("every_at", every=said, at=lang.clock(hour, minute))
+    hours = [lang.clock(*(int(x) for x in one.split(":"))) for one in at.split(",")]
+    first = lang.say("sep").join(hours[:-1])
+    return lang.say("every_at", every=said, at=lang.say("names_last", names=first, last=hours[-1]) if first else hours[0])
 
 
 def _how(delivery: Dict[str, Any]) -> str:
@@ -186,10 +192,15 @@ _INSTANT = re.compile(r"\b(فورا|فورن|اول ما|right away|straight awa
 _SUMMARY = re.compile(r"(ملخص|summary|digest|once a day|مره باليوم|مره كل يوم)")
 _AT = re.compile(r"(?:الساعه|at)\s+" + _N + r"(?:[:.](\d{2}))?\s*(ونص|و نص|وربع|و ربع|الا ربع)?\s*"
                  r"(am|pm|الصبح|الصباح|صباحا|المسا|مسا|مساء|بالليل|الليل|العصر|الضهر|الظهر)?")
+# Another hour said after it («و٥ العصر», «والساعة ٥», "and 5pm"): never «و١٠ دقايق».
+_AND_AT = re.compile(r"\s*(?:[,،]\s*)?(?:و|and\s|(?<=[,،]))\s*(?=(?:الساعه|at)\s|" + _N + r"\S*\s*(?:ونص|وربع|الا ربع)?\s*"
+                     r"(?:am|pm|ال?صب|صبا|ال?مسا|بالليل|الليل|العصر|ال?ضهر|الظهر))(?:(?:الساعه|at)\s+)?")
 _PAST = {"ونص": 30, "وربع": 15, "الاربع": -15}
 # Every day, and close after it the hour or the part of the day.
 _EACH_DAY = re.compile(r"(كل يوم|يوميا|كل صبح|كل ليله|every day|daily|each day|every (?:morning|evening|night))"
-                       r"(.{0,25})")
+                       r"(.*)", re.DOTALL)
+# How far after «كل يوم» its hour is still its own.
+NEAR = 25
 _PART_HOURS = ((re.compile(r"(صبح|صباح|morning)"), "08:00"), (re.compile(r"(ضهر|ظهر|noon)"), "12:00"),
                (re.compile(r"(عصر|afternoon)"), "16:00"), (re.compile(r"(مسا|evening)"), "19:00"),
                (re.compile(r"(ليل|night)"), "21:00"))
@@ -211,7 +222,26 @@ def _bare(words: str) -> str:
 
 def _clock_in(text: str) -> str:
     """The hour bare words name («الساعه ٩ ونص المسا»), HH:MM, or ""."""
+    return _clock_of(_AT.search(text))
+
+
+def _clocks_in(text: str) -> str:
+    """Every hour bare words name together («الساعه ٩ الصبح و٥ العصر»), as `tasks.clean_hours`
+    writes them; "" when none, or the first is not near the start."""
     at = _AT.search(text)
+    if not at or at.start() > NEAR:
+        return ""
+    hours, end = [_clock_of(at)], at.end()
+    while True:
+        more = _AND_AT.match(text, end)
+        at = _AT.match("at " + text[more.end():]) if more else None
+        if not at:
+            return tasks.clean_hours([h for h in hours if h])
+        hours.append(_clock_of(at))
+        end = more.end() + at.end() - len("at ")
+
+
+def _clock_of(at: Optional[re.Match]) -> str:
     if not at:
         return ""
     minutes = W.on_the_clock(_number(at[1]), at[4] or "") * 60 + int(at[2] or 0)
@@ -220,13 +250,13 @@ def _clock_in(text: str) -> str:
 
 
 def said_hour(words: str) -> str:
-    """The hour «every day» comes with in his words, HH:MM: said, or its part of the day; "" with
-    neither."""
+    """The hour «every day» comes with in his words, or its hours (`tasks.clean_hours`): said, or its
+    part of the day; "" with neither."""
     found = _EACH_DAY.search(_bare(words))
     if not found:
         return ""
-    near = "".join(found.groups())
-    return _clock_in(near) or next((at for part, at in _PART_HOURS if part.search(near)), "")
+    near = found[1] + found[2][:NEAR]
+    return _clocks_in(found[2]) or next((at for part, at in _PART_HOURS if part.search(near)), "")
 
 
 def said_delivery(words: str) -> Optional[Dict[str, Any]]:
@@ -432,14 +462,16 @@ def _yes(args: Dict[str, Any], key: str) -> bool:
 
 
 def _hour(args: Dict[str, Any], every: int, delivery: Dict[str, Any]) -> str:
-    """The hour a new task of whole days runs at: the call's, its daily summary's, else the one
-    his words name; "" for none, and for one that runs more often. ValueError when unreadable."""
+    """The hour a new task of whole days runs at, or its hours: the call's, its daily summary's, else
+    what his words name; "" for none, and for one that runs more often. ValueError when unreadable."""
     if every % tasks.DAY:
         return ""
-    at = tasks.clean_hour(args.get("at")) or (delivery["at"] if delivery["mode"] == tasks.DAILY else "")
-    if at or args.get("first_in_minutes"):
+    at = tasks.clean_hours(args.get("at")) or (delivery["at"] if delivery["mode"] == tasks.DAILY else "")
+    said = "" if args.get("first_in_minutes") else said_hour(_said(args, "instructions"))
+    if at and not (tasks.several(said) and set(at.split(",")) <= set(said.split(","))):
         return at
-    return said_hour(_said(args, "instructions"))
+    # None in the call, or one of the several he named: all of his are one task.
+    return said
 
 
 def _named_list(check: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -473,6 +505,10 @@ def _named_list(check: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
+# Each run opens them all, one after another.
+MAX_PAGES = 5
+
+
 def checked(check: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """A check as it is kept, {"args", "found": what it read now (`task_runner.first_read`)}, or {"refused": …} when
     it could read nothing, now or later: no such list, device or room, a bad address."""
@@ -483,6 +519,12 @@ def checked(check: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     why = _named_list(check, kept["args"])
     if why:
         return {"refused": why}
+    if check == "page_read":
+        pages = tasks.pages_of(kept["args"])
+        if len(pages) > MAX_PAGES:
+            return {"refused": refused(f"one task reads at most {MAX_PAGES} pages",
+                                       reply=lang.say("task_pages_at_most", n=lang.number(MAX_PAGES)))}
+        kept["args"] = {"urls": pages} if len(pages) > 1 else {"url": "".join(pages)}
     try:
         return {**kept, "found": task_runner.first_read(check, kept["args"], ctx.user_id)}
     except task_runner.Unreadable as exc:
@@ -520,7 +562,7 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     except ValueError as exc:
         return refused(f"notify_how: {exc}; leave it out if he did not say how")
     if at and delivery["mode"] == tasks.DAILY:
-        delivery = {**delivery, "at": at}
+        delivery = tasks.at_its_hours(at)
     changes = _changes(args)
     skill, stop = _skill(args, ctx.user_id)
     if stop:
@@ -545,7 +587,7 @@ def task_create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         # The day it is to start, at its hour.
         day = first_at.astimezone(USER_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
         first_at = tasks.first_run(tasks.DAY, at, max(day - timedelta(seconds=1), W.now_utc()))
-    tid = tasks.add(title, spec, every_minutes=every, first_at=first_at)
+    tid = tasks.add(title, spec, every_minutes=every, first_at=first_at, at=at)
     if not tid:
         return refused("not saved")
     from app.brain import task_diff, task_runner, tools_skills
@@ -666,14 +708,14 @@ def _edits(row: Dict[str, Any], args: Dict[str, Any], ctx: TurnCtx) -> Dict[str,
     try:
         if args.get("notify_how"):
             out["delivery"] = _delivery(args)
-        at = tasks.clean_hour(args.get("at") or ("" if args.get("notify_how") else args.get("notify_at")))
+        at = tasks.clean_hours(args.get("at") or ("" if args.get("notify_how") else args.get("notify_at")))
     except ValueError as exc:
         return {"refused": refused(f"notify_how, at: {exc}")}
     if at and (every or tasks.every_minutes(row)) % tasks.DAY == 0:
         out["at"] = at
     elif at and "delivery" not in out:
         # One that checks more often than once a day has no hour: his summary does.
-        out["delivery"] = {"mode": tasks.DAILY, "at": at}
+        out["delivery"] = tasks.at_its_hours(at)
     if args.get("language") in (lang.AR, lang.EN):
         out["language"] = args["language"]
     if args.get("changes") in tasks.CHANGES:

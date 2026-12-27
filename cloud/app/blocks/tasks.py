@@ -103,14 +103,33 @@ def how(row: Mapping[str, Any]) -> Dict[str, Any]:
 DAY = 24 * 60
 
 
-def clean_hour(at: Any) -> str:
-    """An hour of the day as «HH:MM», "" with none. ValueError when it cannot be read."""
-    if not at:
-        return ""
-    found = _AT.match(str(at).strip())
-    if not found:
-        raise ValueError("the hour is HH:MM")
-    return f"{int(found[1]):02d}:{found[2]}"
+def at_its_hours(at: str) -> Dict[str, Any]:
+    """The way of a task told when it runs: its daily summary's hour, or at once at each of several."""
+    return {"mode": INSTANT} if several(at) else {"mode": DAILY, "at": at}
+
+
+def clean_hours(at: Any) -> str:
+    """The hours of the day a task runs at, «HH:MM» or several, «09:00,17:00», in their order; ""
+    with none. ValueError when one cannot be read."""
+    said = at if isinstance(at, (list, tuple)) else re.split(r"[,،\s]+", str(at or ""))
+    hours = set()
+    for one in filter(None, (str(h).strip() for h in said)):
+        found = _AT.match(one)
+        if not found:
+            raise ValueError("the hour is HH:MM, several with a comma between them")
+        hours.add(f"{int(found[1]):02d}:{found[2]}")
+    return ",".join(sorted(hours))
+
+
+def several(at: str) -> bool:
+    return "," in at
+
+
+def pages_of(args: Mapping[str, Any]) -> List[str]:
+    """The pages a `page_read` check reads: `url`, or `urls` for several under one task."""
+    many = args.get("urls")
+    said = [args.get("url"), *(many if isinstance(many, (list, tuple)) else [many])]
+    return list(dict.fromkeys(str(u).strip() for u in said if u and str(u).strip()))
 
 
 def _at_hour(day: datetime, at: str) -> datetime:
@@ -125,14 +144,18 @@ def first_run(every_minutes: int, at: str = "", now: Optional[datetime] = None) 
     now = now or datetime.now(timezone.utc)
     if not at or every_minutes % DAY:
         return now + timedelta(minutes=every_minutes)
-    first = _at_hour(now, at) + timedelta(days=every_minutes // DAY - 1)
-    return (first if first > now else first + timedelta(days=1)).astimezone(timezone.utc)
+    return _next_from(now.astimezone(USER_TZ) + timedelta(days=every_minutes // DAY - 1), at, DAY, now)
 
 
 def hour_of(row: Mapping[str, Any]) -> str:
-    """The hour of his day a task of whole days runs at; "" for one that runs more often."""
+    """The hour of his day a task of whole days runs at, or its hours (`clean_hours`); "" for one
+    with no hour."""
     if not row.get("recurrence") or every_minutes(row) % DAY or not row.get("fire_at"):
         return ""
+    rule = _parts(row)
+    if "BYHOUR" in rule:
+        slots = [f"{int(h):02d}:{int(m):02d}" for h in rule["BYHOUR"].split(",") for m in rule["BYMINUTE"].split(",")]
+        return ",".join(slots[int(n) - 1] for n in rule["BYSETPOS"].split(","))
     return as_utc(row["fire_at"]).astimezone(USER_TZ).strftime("%H:%M")
 
 
@@ -148,46 +171,65 @@ def _retimed(row: Mapping[str, Any], every: Optional[int], at: str) -> Dict[str,
     if every != was or every == DAY:
         if every == was and at == hour:
             return {}
-        return {"recurrence": _rule(every), "fire_at": first_run(every, at)}
+        return {"recurrence": _rule(every, at), "fire_at": first_run(every, at)}
     if at == hour:
         return {}
     # Every few days: the day it was to run stays, at the new hour.
-    return {"recurrence": _rule(every),
-            "fire_at": _ahead(_at_hour(as_utc(row["fire_at"]), at), every)}
+    return {"recurrence": _rule(every, at), "fire_at": _next_from(as_utc(row["fire_at"]), at, every)}
 
 
-def _ahead(at: datetime, every: int) -> datetime:
-    """The first time from ``at`` on, every ``every`` minutes (whole days), still to come."""
-    now = datetime.now(timezone.utc)
-    while at <= now:
-        at += timedelta(days=every // DAY)
-    return at.astimezone(timezone.utc)
+def _next_from(day: datetime, at: str, every: int, now: Optional[datetime] = None) -> datetime:
+    """The first of the hours ``at`` still to come, on ``day`` or every ``every`` minutes (whole
+    days) after it."""
+    now, day = now or datetime.now(timezone.utc), day.astimezone(USER_TZ)
+    while True:
+        for hour in at.split(","):
+            when = _at_hour(day, hour)
+            if when > now:
+                return when.astimezone(timezone.utc)
+        day += timedelta(days=every // DAY)
 
 
-def _rule(every_minutes: int) -> str:
+def _rule(every_minutes: int, at: str = "") -> str:
     minutes = int(every_minutes)
     if minutes <= 0:
         raise ValueError("every_minutes must be above zero")
-    if minutes % DAY == 0:
-        # On his clock, so its hour stays his across a clock change or a trip.
-        return f"FREQ=DAILY;INTERVAL={minutes // DAY}"
-    return f"FREQ=MINUTELY;INTERVAL={minutes}"
+    if minutes % DAY:
+        return f"FREQ=MINUTELY;INTERVAL={minutes}"
+    # On his clock, so its hour stays his across a clock change or a trip. One hour is the row's own time.
+    return f"FREQ=DAILY;{_at_hours(at) if several(at) else ''}INTERVAL={minutes // DAY}"
+
+
+def _at_hours(at: str) -> str:
+    """Several hours of a day in the rule: the hours and minutes among them, and which of their
+    pairs are his (09:00 and 17:30 are not 09:30 and 17:00)."""
+    his = at.split(",")
+    hours, minutes = (sorted({h.split(":")[i] for h in his}) for i in (0, 1))
+    pairs = [f"{h}:{m}" for h in hours for m in minutes]
+    which = ",".join(str(pairs.index(h) + 1) for h in his)
+    return (f"BYHOUR={','.join(str(int(h)) for h in hours)};BYMINUTE={','.join(str(int(m)) for m in minutes)};"
+            f"BYSETPOS={which};")
+
+
+def _parts(row: Mapping[str, Any]) -> Dict[str, str]:
+    rule = str(row.get("recurrence") or "").removeprefix("RRULE:")
+    return dict(p.partition("=")[::2] for p in rule.split(";") if p)
 
 
 def every_minutes(row: Mapping[str, Any]) -> int:
     """How many minutes apart it runs (0 for a row with no interval)."""
-    rule = str(row.get("recurrence") or "")
-    n = int(rule.rsplit("INTERVAL=", 1)[-1]) if "INTERVAL=" in rule else 0
-    return n * DAY if "FREQ=DAILY" in rule else n
+    rule = _parts(row)
+    n = int(rule.get("INTERVAL") or 0)
+    return n * DAY if rule.get("FREQ") == "DAILY" else n
 
 
-def add(title: str, spec: Mapping[str, Any], *, every_minutes: int, first_at: datetime) -> str:
-    """The new task's id ("" with no tenant). Bad payload raises KindError. Where his log is as
+def add(title: str, spec: Mapping[str, Any], *, every_minutes: int, first_at: datetime, at: str = "") -> str:
+    """The new task's id ("" with no tenant); ``at`` its hours, when it has several. Bad payload raises KindError. Where his log is as
     it is made is kept (`made_seq`): what was written before it is before it, and what comes
     after is after it, even in the same millisecond."""
     from app.blocks import events
     made_seq = events.last_seq()
-    tid = schedules.add(KIND, title, first_at, dict(spec), recurrence=_rule(every_minutes))
+    tid = schedules.add(KIND, title, first_at, dict(spec), recurrence=_rule(every_minutes, at))
     if tid:
         save_state(tid, {"made_seq": made_seq})
     return tid
@@ -233,8 +275,9 @@ def resume(task_id: str) -> bool:
     row = get(task_id)
     if not row:
         return False
-    late = hour_of(row) and as_utc(row["fire_at"]) <= datetime.now(timezone.utc)
-    moved = _ahead(as_utc(row["fire_at"]).astimezone(USER_TZ), every_minutes(row)) if late else None
+    hours = hour_of(row)
+    late = hours and as_utc(row["fire_at"]) <= datetime.now(timezone.utc)
+    moved = _next_from(as_utc(row["fire_at"]), hours, every_minutes(row)) if late else None
     if not schedules.update(task_id, status="pending", fire_at=moved, keep_series=True):
         return False
     save_state(task_id, {"failures": 0, "last_error": "", "gave_up": False})
@@ -266,7 +309,7 @@ def edit(task_id: str, *, title: Optional[str] = None, instructions: Optional[st
         if whole_days and not at and delivery.get("mode") == DAILY:
             at = delivery["at"]
     if whole_days and at and how({"payload": payload})["mode"] == DAILY:
-        payload["delivery"] = {"mode": DAILY, "at": at}
+        payload["delivery"] = at_its_hours(at)
     if notify_when is None and instructions is not None and \
             instructions != (row.get("payload") or {}).get("instructions"):
         notify_when = ""       # what was worth telling was of what it did before

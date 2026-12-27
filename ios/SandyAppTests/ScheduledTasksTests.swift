@@ -26,10 +26,11 @@ final class ScheduledTasksTests: XCTestCase {
         {"tasks": [{"id": "t1", "title": "الدهب", "instructions": "شوفي سعر الدهب",
           "every_minutes": 60, "status": "paused", "next_at": "2026-10-29T10:00:00+00:00",
           "failures": 1, "last_error": "RuntimeError: down", "last_result": "طلع ٢٪",
-          "unseen": 2}]}
+          "unseen": 2, "hours": ["09:00", "17:30"]}]}
         """)
         let rows = try await api.scheduledTasks()
         XCTAssertEqual(rows.map(\.id), ["t1"])
+        XCTAssertEqual(rows[0].hours, ["09:00", "17:30"])
         XCTAssertEqual(rows[0].title, "الدهب")
         XCTAssertEqual(rows[0].everyMinutes, 60)
         XCTAssertTrue(rows[0].paused)
@@ -101,6 +102,20 @@ final class ScheduledTasksTests: XCTestCase {
         await store.refresh(api: api)
         XCTAssertEqual(store.tasks.count, 1)
         XCTAssertTrue(store.notice.isEmpty, "a quiet refresh never shows a notice")
+    }
+
+    /// One task at several hours names them; one hour is said by its next run.
+    func testTheHoursOfADayAreShown() {
+        let lang = LanguageManager.shared
+        var task = gold()
+        let without = TaskFormat.state(task, lang)
+        task.hours = ["09:00"]
+        XCTAssertEqual(TaskFormat.state(task, lang), without)
+        task.hours = ["09:00", "17:30"]
+        let shown = TaskFormat.state(task, lang)
+        XCTAssertTrue(shown.contains(TaskFormat.clock("09:00")) && shown.contains(TaskFormat.clock("17:30")), shown)
+        XCTAssertNotEqual(TaskFormat.clock("09:00"), TaskFormat.clock("17:30"))
+        XCTAssertEqual(TaskFormat.clock("x"), "x")
     }
 
     private func gold(_ way: TaskDelivery? = nil) -> ScheduledTask {

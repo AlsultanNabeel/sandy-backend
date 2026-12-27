@@ -17,13 +17,15 @@ struct ScheduledTask: Decodable, Identifiable, Hashable {
     var delivery: TaskDelivery?
     /// What its results and emails are in («ar», «en»): the language it was asked in.
     var lang: String?
+    /// The hours of his day it runs at («09:00», «17:00»); nil from a server before it had several.
+    var hours: [String]?
 
     var paused: Bool { status == "paused" }
     var nextDate: Date? { NotificationManager.parseISO(nextAt) }
     var way: TaskDelivery { delivery ?? .hourly }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, instructions, status, failures, unseen, delivery, lang
+        case id, title, instructions, status, failures, unseen, delivery, lang, hours
         case everyMinutes = "every_minutes", nextAt = "next_at"
         case lastError = "last_error"
     }

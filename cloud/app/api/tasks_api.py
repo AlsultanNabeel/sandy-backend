@@ -60,7 +60,7 @@ def _shown(row: Dict[str, Any], unseen: Dict[str, int]) -> Dict[str, Any]:
     saw = tasks.state(row["id"])
     return {"id": row["id"], "title": row.get("text", ""),
             "instructions": (row.get("payload") or {}).get("instructions", ""),
-            "every_minutes": tasks.every_minutes(row),
+            "every_minutes": tasks.every_minutes(row), "hours": [h for h in tasks.hour_of(row).split(",") if h],
             "status": "paused" if row.get("status") == "paused" else "running",
             "next_at": iso(row.get("fire_at")), "failures": int(saw.get("failures") or 0),
             "last_error": lang.say("task_check_broke") if saw.get("last_error") else "",

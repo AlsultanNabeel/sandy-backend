@@ -623,3 +623,18 @@ def for_compare(page: Dict[str, Any]) -> Dict[str, Any]:
     else:
         out["text"] = "\n\n".join(_still(p) for p in _paragraphs(str(page.get("text") or "")))
     return out
+
+
+def together(read: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Several pages of one task as one read to compare (each from `for_compare`): what they list
+    side by side, their words after one another, each page's address under ``pages``, and those that
+    give orders under ``warned``. One page is itself."""
+    if len(read) == 1:
+        return read[0]
+    out: Dict[str, Any] = {"pages": [p["url"] for p in read], "warned": [p["url"] for p in read if p.get("warning")]}
+    for key in ("offers", "links"):
+        rows = [row for p in read for row in p.get(key) or []]
+        if rows:
+            out[key] = rows
+    text = "\n\n".join(p["text"] for p in read if p.get("text"))
+    return {**out, "text": text} if text else out

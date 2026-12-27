@@ -266,3 +266,119 @@ def test_a_task_says_when_it_ran_without_its_skill(world, monkeypatch):
         S.set_status(sid, S.PAUSED)
         task_runner.run(_row(), "userA")
         assert lang.PHRASES["task_skill_gone"]["ar"] in notify.of_task(_row()["id"])[0]["body"]
+
+
+# 27 Dec: «كل يوم الساعة 9 الصبح و 5 العصر … ولا تعيدي خبر» became two tasks, each with its own
+# memory of what it told, and two pages of one request became two tasks and two messages.
+NEWS = {"title": "أخبار", "instructions": "كل يوم الساعة 9 الصبح و 5 العصر احكيلي أهم الأخبار، ولا تعيدي خبر",
+        "every_minutes": 1440, "check_tool": "page_read", "check_args": {"url": "https://news.test/a"}}
+
+
+@pytest.fixture
+def pages(world, monkeypatch):
+    from app.features import web_page
+    world.pages = {"https://news.test/a": ["a1", "a2"], "https://other.test/b": ["b1"]}
+    world.orders = set()
+
+    def read(url, *, user_id):
+        if url not in world.pages:
+            raise web_page.PageError("missing", web_page.site_of(url))
+        items = [{"title": f"خبر {n}", "url": f"{url}/{n}"} for n in world.pages[url]]
+        return {"url": url, "title": "", "text": "", "links": items, "items": items, "offers": [],
+                "warning": url in world.orders}
+    monkeypatch.setattr(web_page, "read", read)
+    monkeypatch.setattr(web_page, "LISTING_LINKS", 1)
+    world.answer[0] = "نعم"
+    return world
+
+
+def _told(body):
+    """What an email tells, before how things are now."""
+    return body.split("📎")[0]
+
+
+def _times(n):
+    """The next ``n`` hours the one task runs at, as the runner moves it on."""
+    out = []
+    for _ in range(n):
+        out.append(_clock(_row()))
+        _fire(as_utc(_row()["fire_at"]))
+    return out
+
+
+@pytest.mark.parametrize("at", ["09:00,17:00", "17:00، 9:00", "09:00", None])
+def test_several_hours_of_a_day_are_one_task_whatever_the_call_said(pages, at):
+    made = _run("task_create", **NEWS, **({"at": at} if at else {}))
+    assert made["ok"] and "الساعة ٩ الصبح و٥ المسا" in made["reply"], made
+    assert tasks.hour_of(_row()) == "09:00,17:00" and tasks.every_minutes(_row()) == 1440
+    # The other half of the same words, sent as a second task, is the one he has.
+    assert not _run("task_create", **{**NEWS, "at": "17:00"})["ok"]
+    seen = _times(4)
+    assert sorted(seen) == ["09:00", "09:00", "17:00", "17:00"] and seen[0] != seen[1]
+
+
+def test_what_one_hour_told_the_other_does_not_tell_again(pages):
+    _run("task_create", **NEWS, notify_how="instant")
+    pages.pages["https://news.test/a"] = ["a3", "a1", "a2"]
+    _fire(as_utc(_row()["fire_at"]))
+    assert len(pages.sent) == 1 and "خبر a3" in pages.sent[0]
+    # It dropped off the page and came back by the other hour, with one that is new.
+    pages.pages["https://news.test/a"] = ["a1"]
+    _fire(as_utc(_row()["fire_at"]))
+    pages.pages["https://news.test/a"] = ["a4", "a3", "a1"]
+    _fire(as_utc(_row()["fire_at"]))
+    assert len(pages.sent) == 2 and "خبر a4" in pages.sent[1] and "خبر a3" not in _told(pages.sent[1])
+
+
+def test_several_pages_are_one_task_and_one_message(pages):
+    urls = ["https://news.test/a", "https://other.test/b"]
+    made = _run("task_create", **{**NEWS, "check_args": {"urls": urls}})
+    assert made["ok"] and _row()["payload"]["probe"]["args"] == {"urls": urls}
+    pages.pages = {"https://news.test/a": ["a1", "a2", "a3"], "https://other.test/b": ["b1", "b2"]}
+    pages.orders = {"https://other.test/b"}
+    _fire(as_utc(_row()["fire_at"]))
+    (body,) = pages.sent
+    assert "خبر a3" in body and "خبر b2" in body and "خبر a1" not in _told(body)
+    assert body.count(lang.say("page_warning", site="other.test")) == 1
+    assert lang.say("page_warning", site="news.test") not in body
+
+
+def test_a_page_that_is_not_there_is_said_and_more_than_five_are_not_taken(pages):
+    gone = _run("task_create", **{**NEWS, "check_args": {"urls": ["https://news.test/a", "https://gone.test/"]}})
+    assert not gone["ok"] and "gone.test" in gone["reply"]
+    many = _run("task_create", **{**NEWS, "check_args": {"urls": [f"https://x{n}.test" for n in range(6)]}})
+    assert not many["ok"] and "٥" in many["reply"]
+
+
+def test_its_hours_change_pause_and_come_back(pages):
+    tid = _run("task_create", **NEWS)["id"]
+    said = _run("task_update", id=tid, at="08:30,13:00,20:15")
+    assert "الساعة ٨ ونص الصبح" in said["reply"] or "٨:٣٠" in said["reply"], said
+    assert tasks.hour_of(_row()) == "08:30,13:00,20:15"
+    assert sorted(set(_times(6))) == ["08:30", "13:00", "20:15"]
+    with active_user_profile_context(A):
+        tasks.pause(tid)
+        _base.coll(_base.SCHEDULES).update_one({"_id": tid}, {"$set": {
+            "fire_at": datetime.now(timezone.utc) - timedelta(days=3)}})
+        tasks.resume(tid)
+    assert as_utc(_row()["fire_at"]) > datetime.now(timezone.utc) and _clock(_row()) in ("08:30", "13:00", "20:15")
+    _run("task_update", id=tid, at="07:00")
+    assert tasks.hour_of(_row()) == "07:00" and "BYHOUR" not in _row()["recurrence"]
+
+
+def test_a_daily_summary_of_several_hours_is_told_at_each(pages):
+    _run("task_create", **NEWS, notify_how="daily", notify_at="09:00")
+    assert tasks.how(_row())["mode"] == tasks.INSTANT and tasks.hour_of(_row()) == "09:00,17:00"
+
+
+@pytest.mark.parametrize("words, hours", [
+    ("كل يوم الساعة 9 الصبح و 5 العصر احكيلي", "09:00,17:00"),
+    ("كل يوم الساعة ٨ والساعة ١٠ المسا", "08:00,22:00"),
+    ("كل يوم الساعة ٩ ونص الصبح، و٢ الضهر، و٨ المسا", "09:30,14:00,20:00"),
+    ("every day at 9am and 5pm tell me", "09:00,17:00"),
+    ("كل يوم الساعة ٩ و١٠ دقايق", "09:00"),
+    ("كل يوم الساعة ٩ الصبح و٥ أخبار", "09:00"),
+    ("كل يوم الصبح", "08:00"), ("كل ساعة", "")])
+def test_the_hours_read_from_his_words(words, hours):
+    assert tools_tasks.said_hour(words) == hours
+

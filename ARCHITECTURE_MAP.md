@@ -524,7 +524,7 @@ always, no question; a row named as one already there comes back `existing` only
 else the day it was written) with every number within `SAME_AMOUNT` 10%; rows with no day are their name.
 Rows of one call are dropped for no name they share, only an exact repeat, told in `existing`; the first rows of
 a new table and a row he types in the app are always added. Then she asks «is it the same one?» and `anyway` adds it when he says it is another; owner's rule, 9 Dec
-2026, after «صرفت ٢٥ جنيه» changed yesterday's 75 pharmacy row; `TABLES_RULE` says the same),
+2026, after «صرفت ٢٥ جنيه» changed yesterday's 75 pharmacy row; `TABLES_RULE` says the same; an expense he told goes to his expenses alone, and into a spending table of his only when his line or a rule of his asks, `tools_tables._an_expense_unasked`),
 `table_rows_update` (`set` puts a value, `add` adds to a number with `$inc`, a blank one set to 0 first in the same write: the model never adds),
 `table_rows_delete`, `table_query` (where/sort/limit/columns/aggregate, every number the code's; an
 aggregate's `times`, a second number field, multiplies each row's two numbers before the op, «the
@@ -601,8 +601,9 @@ placed far off the page or its words pushed out, clipped, scaled to nothing, or 
 background behind it, the page's white by default; `hidden`, `sr-only`), and read as the browser
 drew it in a page opened in a live browser, a signed-in read or a fill (`MARK_HIDDEN_JS`, marking
 `data-sandy-hidden`; a fill whose page hides orders stops before any step, `fill_orders`);
-when the hidden words speak to an assistant, or the visible ones give one orders (`_ORDERS`, both
-languages: only words aimed at the assistant, since 4 Nov 2026, when «weather data for AI assistants», a
+when its words give an assistant orders (`_ORDERS`, both
+languages; what it hides is held to more, an order to one in any shape, `_HIDDEN_ORDER`, but since 27 Dec 2026 its
+name alone, in a hidden menu, tab or «Ask AI» box, is none: only words aimed at the assistant, since 4 Nov 2026, when «weather data for AI assistants», a
 Hacker News title, raised it through a rule for «to/for … assistant»; a title naming one or saying «ignore», «system
 prompt» or «تجاهل» does not, `tests/test_browser_orders.py`; the protection is that nothing on a page is followed), `warning` is set: in the chat the code adds `page_warning` at the end of the reply,
 before a held question (`loop`, `ctx.artifacts["notices"]`), whatever the model wrote; on the call
@@ -616,7 +617,8 @@ handed to the model by `page_read` too) is compared by those, so a watched price
 never one of the products shown beside it (13 Dec 2026, after the film's price job); else a listing (five items
 or more) is compared by its items, else by its words, without the time that moves by itself
 («منذ دقيقتين», «2 hours ago», `web_page.for_compare`), and a result from a page that gives orders
-carries the warning line, and every page read or fill names its source at the end of the reply
+carries the warning line (one task may read up to `tools_tasks.MAX_PAGES` pages, `check_args` `{urls}`,
+read as one, `web_page.together`, with one memory and one message, the warning naming only the page it is of), and every page read or fill names its source at the end of the reply
 (`sources_line`, by the code, unless the reply already names it; a watched page's result too).
 A task may check one of his tables (since 6 Dec 2026, `tasks.READ_TOOLS` and `PRIVATE_READS` have
 `table_query`; only with the `tables` switch on, `tools_tasks._check_allowed`, and a run with it off
@@ -1726,7 +1728,7 @@ Who calls what:
   `consent_needed`), `POST /api/consent` (his yes to what goes to the AI services, below),
   `/api/features`, `/api/subscription`, push register / unregister, the Tasks screen
   (`api/tasks_api.py`, behind the `tasks` switch, 404 without it: `/api/scheduled-tasks` with
-  each one's state, unseen count and `delivery`, `POST /<id>/preview` (the question a change waits on, `edit_summary`, the same as by talk; new words bring their check from one direct model call, `tools_tasks.derive_check`, `task_check`; nothing saved) and `PATCH /<id>` (`every_minutes`, `delivery`, `instructions` with the preview's `check`, `title`; read by `_change`, saved by `tasks.edit`; a change that cannot be read is 400 with its code and his-language message, a check the model could not find 503 `check_failed`), `/<id>/results`, `/seen` (`{results: [id]}`: only those, so opening one on «بانتظارك» leaves the task's others waiting; all of it from an app that names none), `/pause`, `/resume`, `DELETE`, the
+  each one's state, unseen count, `delivery` and `hours` (the hours of his day it runs at, `[]` with none; a task of whole days may have several, one row whose rule carries them, `tasks.clean_hours`, so all of them share what it already told), `POST /<id>/preview` (the question a change waits on, `edit_summary`, the same as by talk; new words bring their check from one direct model call, `tools_tasks.derive_check`, `task_check`; nothing saved) and `PATCH /<id>` (`every_minutes`, `delivery`, `instructions` with the preview's `check`, `title`; read by `_change`, saved by `tasks.edit`; a change that cannot be read is 400 with its code and his-language message, a check the model could not find 503 `check_failed`), `/<id>/results`, `/seen` (`{results: [id]}`: only those, so opening one on «بانتظارك» leaves the task's others waiting; all of it from an app that names none), `/pause`, `/resume`, `DELETE`, the
   results going with it; `/api/notify/email` get / set / forget (`too_many` 429 past `mail.LINKS_A_DAY` links a day), and `/api/notify/email/confirm?t=`,
   the emailed link, the one of them opened signed out: `GET` a small page with a «Confirm» button that
   confirms nothing itself (a mail scanner opens links), its `POST` the one that confirms;
@@ -2362,7 +2364,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `model.py` | the model call (Azure via `chat_fn`, then OpenAI direct), streaming, the stream hooks |
 | `tools.py` | the tool table (JSON schemas from `kinds.KINDS`), `declarations()` for Gemini Live, `execute()` |
 | `surfaces.py` | since 20 Dec 2026, one line for each route the server has: the tools that do it from talk (`TOOL`), read without a tool (`STATE`), or why it stays in the app (`APP_ONLY`: the phone's hardware, a typed secret, no undo, a safety line on his own screen, or not his action). `tests/test_every_app_action_has_a_surface.py` fails on a route with no line, a line with no route, and a named tool that is missing or not offered in the chat, on the app's call and on the robot's; `scripts/feature_surfaces.py` writes the readable table |
-| `tools_blocks.py` | `remember` and `log_update` (each with the `day` it was on, `when.past_day`: an expense is at that day's rate), `undo`, `list_add`, `list_update`, the deletes |
+| `tools_blocks.py` | `remember` and `log_update` (each with the `day` it was on, `when.past_day`, or read from his line for that one thing of it, `when.day_of_thing`: an expense is at that day's rate), `undo`, `list_add`, `list_update`, the deletes |
 | `tools_recall.py` | `recall`, `summarize`, the row shapes the model sees, what a task watches of the log |
 | `tools_schedules.py` | `schedule` (a reminder, a message to his future self, a device on a timer), `schedule_update` |
 | `tools_world.py` | `device_control`, `device_state`, `scene_apply`, `scene_save`, `scene_delete`, `room_restore`, `web_search`, `weather`, `image` |
