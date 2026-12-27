@@ -54,6 +54,16 @@ def test_a_fill_whose_holder_died_is_told_in_his_chat_once(db, language, words):
     assert db[browser_store.COLLECTION].find_one({"_id": "job-1"})["reason"] == "lost"
 
 
+@pytest.mark.parametrize("ago, told", [(timedelta(minutes=5), 1), (timedelta(hours=3), 0)])
+def test_a_fill_closed_without_its_end_written_is_told_soon_or_not_at_all(db, ago, told):
+    _row(db, "en")
+    then = datetime.now(timezone.utc) - ago
+    db[browser_store.COLLECTION].update_one({"_id": "job-1"}, {"$set": {"closed_at": then, "beat_at": then}})
+    browser_sessions.sweep()
+    browser_sessions.sweep()
+    assert len(_said(db)) == told
+
+
 def test_a_fill_that_ended_already_is_not_told_again_by_the_sweep(db):
     _row(db, "en", status=browser_store.DONE)
     browser_sessions.sweep()

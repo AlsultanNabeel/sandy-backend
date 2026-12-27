@@ -8,6 +8,8 @@ sentence, before the answer is paid for or counted.
 """
 from __future__ import annotations
 
+import contextvars
+import logging
 import threading
 from collections import Counter
 from functools import wraps
@@ -16,6 +18,9 @@ from typing import Any, Callable, Dict, Hashable, Optional, Tuple
 from flask import current_app, jsonify
 
 from app.brain import lang
+from app.utils.stopping import in_a_turn
+
+logger = logging.getLogger(__name__)
 
 SERVER_MAX = 14
 ACCOUNT_MAX = 6
@@ -97,6 +102,16 @@ class Places:
 def refused(phrase: str) -> Tuple[Any, int, Dict[str, str]]:
     """No place now, in a sentence of hers; the app keeps the line and its «send again»."""
     return jsonify({"error": "busy", "message": lang.say(phrase)}), 429, {"Retry-After": "10"}
+
+
+def begun(place: Place, work: Callable[[], None]) -> Any:
+    """``work`` in a turn's own thread, with the caller's context; what he is told when the machine
+    has no thread left, the place given back."""
+    try:
+        return place.unless(lambda: in_a_turn(contextvars.copy_context().run, work))
+    except RuntimeError:
+        logger.exception("[answers] no thread for a turn")
+        return refused("server_full")
 
 
 def in_app(app) -> Places:

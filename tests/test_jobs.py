@@ -158,11 +158,11 @@ def test_what_waited_on_a_call_a_restart_cut_goes_to_his_phone(on, monkeypatch, 
     from app.services import schedule_runner
     monkeypatch.setattr(inbox, "SAY_S", 60.0)
     inbox.put("userA", "j1", "خلصت")
-    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs(None)
     assert on["push"] == []                    # still its call's to say
     brain_db.sandy_call_inbox.update_many({}, {"$set": {"at": datetime.now(timezone.utc) - timedelta(minutes=5)}})
-    schedule_runner._sweep_jobs()
-    schedule_runner._sweep_jobs()
+    schedule_runner._sweep_jobs(None)
+    schedule_runner._sweep_jobs(None)
     assert on["push"] == [("userA", "خلصت")]
 
 

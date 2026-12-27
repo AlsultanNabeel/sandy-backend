@@ -2247,9 +2247,10 @@ A recurring row that fails stays armed for its next time with `last_error`.
 His tasks run in a job of their own (`schedule_runner.run_due_tasks`, `TASK_ONLY`), one tick at a
 time: a task may take minutes, and the reminders, focus rings and scenes do not wait for it.
 Within a tick the accounts go side by side (`services/crew.py`: six workers for the reminders, four for
-the minute, two for the tasks), and it goes on after a few seconds while a slow account finishes, so
+the minute, two for the tasks, two for the focus phases), and it goes on after a few seconds while a slow account finishes, so
 one whose push, robot or task is slow keeps no other's waiting. An account has one round of a crew at
-a time. A row's claim counts from the moment it is taken.
+a time. A row's claim counts from the moment it is taken. What no one waits for (held mail, the night's
+scan, the sweeps, her idle moves) is a job of its own (`run_upkeep`).
 
 The daily nudge push itself still runs on its own scheduler
 (`services/nudge_scheduler.py`: every quarter hour, to each user whose own clock is in the

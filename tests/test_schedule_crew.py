@@ -113,3 +113,39 @@ def test_a_long_round_holds_its_last_row_as_long_as_its_first(brain_db, monkeypa
     with active_user_profile_context(as_user("u")):
         R.run_due("u", kinds=R.REMINDER_ONLY)
     assert len(left) == 2 and all(x > R.CLAIM_LEASE - timedelta(seconds=2) for x in left)
+
+
+def test_a_slow_mail_holds_no_scene_and_a_step_that_fails_keeps_no_other(brain_db, monkeypatch):  # noqa: F811
+    _row(brain_db, "u", "reminder")
+    monkeypatch.setattr(R, "_fire", lambda *_a: (True, ""))
+    monkeypatch.setattr(R, "_flush_held", lambda _db: pytest.fail("the minute's rows waited on the mail"))
+    assert R.run_all_due(brain_db) == 1
+    went = []
+
+    def broken(_db):
+        raise KeyError("x")
+    for name in ("_scan_routines", "_finish_listening", "_sweep_jobs", "_idle_life", "_night_updates"):
+        monkeypatch.setattr(R, name, lambda _db, name=name: went.append(name))
+    monkeypatch.setattr(R, "_flush_held", broken)
+    R.run_upkeep(brain_db)
+    assert len(went) == 5
+
+
+def test_a_slow_or_broken_focus_bell_keeps_no_other_waiting(brain_db, monkeypatch):  # noqa: F811
+    from app.features import focus_store
+    gate, rang = threading.Event(), []
+
+    def advance(uid):
+        if uid == "broken":
+            raise TypeError("x")
+        if uid == "slow":
+            gate.wait(10)
+        rang.append(uid)
+    monkeypatch.setattr(focus_store, "users_with_phase_over", lambda _db: ["broken", "slow", "z"])
+    monkeypatch.setattr(focus_store, "advance", advance)
+    monkeypatch.setattr(R, "CREWS", {R.QUICK: Crew("schedules", 2, 0.5), R.FOCUS: Crew("focus", 2, 0.5)})
+    R.run_all_due(brain_db)
+    assert rang == ["z"]
+    gate.set()
+    for crew in R.CREWS.values():
+        crew.stop()

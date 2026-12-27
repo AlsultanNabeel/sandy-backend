@@ -35,7 +35,7 @@ def held(monkeypatch):
     gate, charged = threading.Event(), []
 
     def run_turn(message, **_kw):
-        say = model.stream_hooks()[1]
+        say = (model.stream_hooks() or (None, None))[1]
         if say:
             say("عم فكّر")               # the line has begun: his phone holds it open
         gate.wait(10)
@@ -156,3 +156,25 @@ def test_pictures_of_one_account_wait_their_turn(held, monkeypatch):
     for t in asks:
         t.join(5)
     assert out == [200] * len(asks) and _taken(app) == 0
+
+
+@pytest.mark.parametrize("path", ["/api/agent", "/api/agent/stream"])
+def test_a_turn_no_thread_can_begin_gives_its_place_back_and_says_so(held, monkeypatch, path):
+    from app.utils import stopping
+    app, _charged, gate = held
+    gate.set()
+    cmid, start = uuid.uuid4().hex, threading.Thread.start
+
+    def none_left(self):
+        if self.name == "SandyTurn":
+            raise RuntimeError("can't start new thread")
+        start(self)
+
+    def ask():
+        return app.test_client().post(path, headers=_h("u1"), json={"message": "مرحبا", "client_msg_id": cmid})
+    with monkeypatch.context() as m:
+        m.setattr(threading.Thread, "start", none_left)
+        full = ask()
+    assert full.status_code == 429 and full.get_json()["message"]
+    assert _taken(app) == 0 and stopping.finish_turns() == 0
+    assert ask().status_code == 200          # the same line sent again is answered

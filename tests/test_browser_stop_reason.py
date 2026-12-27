@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from pymongo.errors import AutoReconnect
 from test_browser_fill import _fill, _job, _last_job, _level, world  # noqa: F401
 from brain_fakes import brain_db  # noqa: F401
 
@@ -86,3 +87,19 @@ def test_a_browser_call_past_its_time_is_told_as_that(world, monkeypatch):  # no
     monkeypatch.setattr(browser_job, "AGENT", agent)
     out = _fill("en")
     assert out["ok"] is False and "the page took too long to answer" in out["reply"]
+
+
+@pytest.mark.parametrize("error", [TypeError("odd"), AttributeError("odd"), AutoReconnect("odd")])
+def test_whatever_breaks_a_fill_it_ends_told_and_its_place_is_free(world, monkeypatch, error):  # noqa: F811
+    _level("submit")
+
+    def breaks(*_a):
+        async def run():
+            raise error
+        return run()
+    monkeypatch.setattr(browser_job, "AGENT", breaks)
+    for _ in range(browser_job.config.SANDY_BROWSER_FILLS + 1):       # each gave its place back
+        assert _fill("en")["ok"] is False
+    rows = list(browser_job.get_db()[browser_store.COLLECTION].find())
+    assert len(rows) == browser_job.config.SANDY_BROWSER_FILLS + 1
+    assert all((r["status"], r["reason"]) == ("failed", "broke") and r["closed_at"] for r in rows), rows

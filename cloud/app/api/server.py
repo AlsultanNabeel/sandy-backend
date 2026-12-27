@@ -1,7 +1,6 @@
 """Flask app factory: health, chat/agent (plain + SSE), image routes, and every API module."""
 
 import base64
-import contextvars
 import functools
 import json
 import logging
@@ -19,7 +18,6 @@ from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
 from app.features import picture_rules, threads, trace_store
 from app.utils import turn_timing
-from app.utils.stopping import in_a_turn
 
 logger = logging.getLogger(__name__)
 
@@ -408,6 +406,26 @@ def create_app(*, mongo_db=None):
 
     places = answer_places.in_app(app)
 
+    def _admitted(kind, parts, role, user_id, cmid, cid):
+        """(a place for a turn he has paid for, None), or (None, what he is told). Turns still going
+        (his own past a 504, or the server's) refuse it before it is paid for."""
+        place, full = places.take(user_id, kind, parts)
+        told = answer_places.refused(full) if place is None else None
+        if place is not None:
+            with turn_timing.step("meter"):
+                over = place.unless(lambda: _meter_or_error(role, user_id))
+            told = (jsonify(_limit_response(over)), 429) if over else None
+        if told is not None and cmid:
+            release_turn(mongo_db, user_id, cmid, cid)
+        return place, told
+
+    def _begun(place, worker, user_id, cmid, cid):
+        """The turn begun in a thread of its own; what he is told when the machine has none left."""
+        told = answer_places.begun(place, worker)
+        if told is not None and cmid:
+            release_turn(mongo_db, user_id, cmid, cid)
+        return told
+
     @app.route("/api/agent", methods=["POST"])
     @require_auth
     @_timed("agent")
@@ -436,18 +454,9 @@ def create_app(*, mongo_db=None):
             if turn == "processing":
                 return jsonify(_still_processing()), 409
 
-        # Turns still going (his own past a 504, or the server's): refused before it is paid for.
-        place, full = places.take(user_id, "plain")
-        if place is None:
-            if cmid:
-                release_turn(mongo_db, user_id, cmid, cid)
-            return answer_places.refused(full)
-        with turn_timing.step("meter"):
-            _over = place.unless(lambda: _meter_or_error(role, user_id))
-        if _over:
-            if cmid:
-                release_turn(mongo_db, user_id, cmid, cid)
-            return jsonify(_limit_response(_over)), 429
+        place, told = _admitted("plain", ("turn",), role, user_id, cmid, cid)
+        if told is not None:
+            return told
 
         outcome: dict = {}
         finished = threading.Event()
@@ -473,7 +482,9 @@ def create_app(*, mongo_db=None):
         # A turn with tools can outlast Heroku's 30 s (H12, the turn going on unseen): past
         # `_ROUTE_BUDGET_S` the caller is told it is still answering, and the turn it paid for
         # finishes in its thread, its reply in the ledger for a retry and in the conversation.
-        in_a_turn(contextvars.copy_context().run, _worker)
+        told = _begun(place, _worker, user_id, cmid, cid)
+        if told is not None:
+            return told
         if not finished.wait(_ROUTE_BUDGET_S):
             return jsonify(_still_processing()), 504
         if "result" not in outcome:
@@ -553,18 +564,9 @@ def create_app(*, mongo_db=None):
 
         # Held until both the turn and the line that carries it are over: a phone that left is
         # found at the next word or beat, and its turn goes on to its end.
-        place, full = places.take(user_id, "stream", ("turn", "line"))
-        if place is None:
-            if cmid:
-                release_turn(mongo_db, user_id, cmid, cid)
-            return answer_places.refused(full)
-
-        with turn_timing.step("meter"):
-            _over = place.unless(lambda: _meter_or_error(role, user_id))
-        if _over:
-            if cmid:
-                release_turn(mongo_db, user_id, cmid, cid)
-            return jsonify(_limit_response(_over)), 429
+        place, told = _admitted("stream", ("turn", "line"), role, user_id, cmid, cid)
+        if told is not None:
+            return told
 
         chunk_queue: "queue.Queue" = queue.Queue()
         outcome: dict = {}
@@ -628,7 +630,9 @@ def create_app(*, mongo_db=None):
         # Not fire-and-forget (C3b): the request waits on this thread, and a
         # shared-pool worker per stream would starve background work. In a copy of the
         # request's context, as /api/agent's: the account row it read stays read.
-        in_a_turn(contextvars.copy_context().run, _worker)
+        told = _begun(place, _worker, user_id, cmid, cid)
+        if told is not None:
+            return told
 
         def _generate():
             try:

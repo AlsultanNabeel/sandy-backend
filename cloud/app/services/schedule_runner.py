@@ -74,9 +74,11 @@ REMINDER_TICK_S = 5
 REMINDER_ONLY = ("reminder",)
 TASK_ONLY = ("task",)
 QUICK = tuple(k for k in RUNNABLE if k not in TASK_ONLY)
+FOCUS = ("focus",)          # not rows: the phases that are over (`_move_focus`)
 # Who does each tick's work, accounts side by side (`crew`): no account waits on another's slow
 # push, robot or task. The reminders' tick goes on soonest, being the one he hears the clock by.
-CREWS = {REMINDER_ONLY: Crew("reminders", 6, 3), QUICK: Crew("schedules", 4, 20), TASK_ONLY: Crew("tasks", 2, 20)}
+CREWS = {REMINDER_ONLY: Crew("reminders", 6, 3), QUICK: Crew("schedules", 4, 20), TASK_ONLY: Crew("tasks", 2, 20),
+         FOCUS: Crew("focus", 2, 20)}
 # How long a reminder stays on her face. A `text:` line has no expiry on the board, so the
 # server takes it down; only if it is still the last thing put on that screen.
 FACE_HOLD_S = 30
@@ -505,18 +507,23 @@ def run_due_tasks(mongo_db) -> int:
 
 def run_all_due(mongo_db) -> int:
     """One tick over every tenant with something due but its tasks (`run_due_tasks`); returns how
-    many fired. Then what the channels hold for a task's results goes, for each account it may
-    (`notify.flush`)."""
+    many fired. Then the focus phases that are over: he is waiting for their bell."""
     total = _fire_tenants(mongo_db, None, QUICK)
-    _move_focus(mongo_db)       # first: he is waiting for its bell
-    _flush_held(mongo_db)
-    _scan_routines(mongo_db)
-    _finish_listening(mongo_db)
-    _sweep_jobs()
-    _idle_life(mongo_db)
-    _night_updates(mongo_db)
+    _move_focus(mongo_db)
     _ticked["schedules"] = time.monotonic()
     return total
+
+
+def run_upkeep(mongo_db) -> None:
+    """The minute's work no one waits for, a job of its own, so a slow mail service or model holds
+    no scene or bell: what the channels hold for a task's results goes, for each account it may
+    (`notify.flush`), the night's scan, what a restart cut off, her idle moves, the night's updates.
+    A step that fails keeps none of the others."""
+    for step in (_flush_held, _scan_routines, _finish_listening, _sweep_jobs, _idle_life, _night_updates):
+        try:
+            step(mongo_db)
+        except Exception:  # noqa: BLE001 — logged; the steps after it go on
+            logger.exception("[schedules] a step of the minute's upkeep failed")
 
 
 def _fire_tenants(mongo_db, now: Optional[datetime], kinds: Tuple[str, ...]) -> int:
@@ -558,11 +565,7 @@ def _move_focus(mongo_db) -> None:
     except PyMongoError as exc:  # the scan never stops the tick
         logger.warning("[schedules] focus scan failed: %s", exc)
         return
-    for uid in owners:
-        try:
-            focus_store.advance(uid)
-        except PyMongoError as exc:  # one account never stops the tick
-            logger.warning("[schedules] focus for %s failed: %s", uid, exc)
+    CREWS[FOCUS].round(owners, lambda uid: focus_store.advance(uid) or 0)
 
 
 def _idle_life(mongo_db) -> None:
@@ -577,7 +580,7 @@ def _night_updates(mongo_db) -> None:
     ota_night.tick(mongo_db)
 
 
-def _sweep_jobs() -> None:
+def _sweep_jobs(_mongo_db) -> None:
     """Background jobs a restart cut off, ended and told (`features/jobs.sweep`), what waited to
     be said on a call it cut (`inbox.sweep`), and a radio its robot dropped (`radio_store.sweep`)."""
     from app.api.voice_ws import inbox
@@ -631,6 +634,10 @@ def start_schedule_runner(mongo_db) -> bool:
         _scheduler.add_job(
             run_all_due, "interval", minutes=1, args=[mongo_db],
             id="block_schedules", replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=120,
+        )
+        _scheduler.add_job(
+            run_upkeep, "interval", minutes=1, args=[mongo_db], id="upkeep", replace_existing=True,
             max_instances=1, coalesce=True, misfire_grace_time=120,
         )
         _scheduler.add_job(

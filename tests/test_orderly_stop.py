@@ -146,7 +146,7 @@ def test_no_scheduled_job_starts_once_the_worker_is_ending(monkeypatch, name):
     from app.features import browser_sessions, monitor
     runner = importlib.import_module(f"app.services.{name}")
     ran = []
-    for job in ("run_all_due", "run_due_tasks", "run_due_reminders", "run_daily_send"):
+    for job in ("run_all_due", "run_upkeep", "run_due_tasks", "run_due_reminders", "run_daily_send"):
         monkeypatch.setattr(runner, job, lambda *_a: ran.append(1), raising=False)
     monkeypatch.setattr(browser_sessions, "sweep", lambda: None)
     monkeypatch.setattr(monitor, "tick", lambda: None)
