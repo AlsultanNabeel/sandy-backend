@@ -78,8 +78,8 @@ def create_app(*, mongo_db=None):
 
     @app.before_request
     def _source_is_the_app():
-        g.event_source = events.using_source("app")
-        g.event_source.__enter__()
+        request.environ["sandy.source"] = held = events.using_source("app")
+        held.__enter__()
         # When it arrived, for the chat's timing line (`utils/turn_timing`): its ``auth`` is
         # from here to the route, the token check and the account read included.
         g.arrived = time.perf_counter()
@@ -89,7 +89,7 @@ def create_app(*, mongo_db=None):
 
     @app.teardown_request
     def _source_done(_exc):
-        held = g.pop("event_source", None)
+        held = request.environ.pop("sandy.source", None)
         if held is not None:
             held.__exit__(None, None, None)
 

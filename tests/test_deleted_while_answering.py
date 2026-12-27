@@ -10,6 +10,7 @@ import mongomock
 import pytest
 
 from app import db as appdb
+from app.blocks import events
 from app.brain import stm, stops
 from app.features import account_delete, threads
 
@@ -70,6 +71,7 @@ def test_a_reply_that_ends_after_its_conversation_was_deleted_writes_nothing(env
     c, db, _ = env
     cid = uuid.uuid4().hex
     _ask(env, cid, during=lambda: c.delete(f"/api/conversations/{cid}", headers=_h()))
+    assert events.current_source() == "system"       # the inner request leaves nothing on the thread
     assert not any(db[n].count_documents({}) for n in ("conversations", "conversation_messages", "sandy_stm"))
 
 

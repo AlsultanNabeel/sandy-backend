@@ -194,7 +194,8 @@ def test_a_long_command_arrives_whole(mine, board):
     b = board()
     assert _until(lambda: _row(mine).get("firmware_version"), 10)
     links = robot_link.get_robot_link()
-    assert _until(lambda: links.send_service(f"{ROBOT}/screen_img", "0:1:" + "A" * 11000))
+    with _as("u1"):
+        assert _until(lambda: links.send_service(f"{ROBOT}/screen_img", "0:1:" + "A" * 11000))
     assert _until(lambda: "CMD screen_img 11004 0" in b.lines)
 
 

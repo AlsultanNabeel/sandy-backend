@@ -66,8 +66,8 @@ def test_a_conversations_page_reads_its_lines_beside_its_row(on, monkeypatch):
         out = []
         waited = in_a_row(trips, lambda: out.append(client.get(f"/api/conversations/{'c' * 32}", headers=headers)))
     assert [m["content"] for m in out[0].get_json()["messages"]] == ["مرحبا"]
-    # His account's two reads at sign-in, his lines beside the row, and the lines' own second read.
-    assert waited <= 4 and len(trips.calls) == 5, (waited, trips.calls)
+    # His account at sign-in, his lines beside the row, and the lines' own second read.
+    assert waited <= 3 and len(trips.calls) == 4, (waited, trips.calls)
     assert client.get(f"/api/conversations/{'d' * 32}", headers=headers).status_code == 404
 
 
