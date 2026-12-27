@@ -42,6 +42,7 @@ from app.brain.categorize import categorize_later
 from app.brain import when as W
 from app.brain.repeats import recurrence_rule
 from app.features import money, trace_store, users_store
+from app.utils.thread_pool import at_once
 from app.utils.user_profiles import current_user_id
 
 MAX_TEXT_CHARS = 2000
@@ -327,11 +328,11 @@ def register_blocks_api(app):
         """My Life's numbers over the whole log (not the newest page the app holds): this
         month's spending in all and per category, his limit and currency, and habit progress."""
         mine = users_store.get_currency(current_user_id())
-        out = entries.stats(currency=mine)
+        out, kept = (f.result() for f in at_once(lambda: entries.stats(currency=mine), habits.progress))
         money.settle_later(current_user_id())
         out["budget"] = users_store.get_budget(current_user_id())
         out["currency"] = mine
-        out["habit_progress"] = habits.progress()
+        out["habit_progress"] = kept
         return jsonify(out), 200
 
     @app.route("/api/undo", methods=["POST"])

@@ -15,6 +15,7 @@ yes or no): the same way as his answer in the chat (`loop.run_turn(answer=…)`)
 """
 from __future__ import annotations
 
+import functools
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List
@@ -22,6 +23,7 @@ from typing import Any, Dict, List
 from pymongo.errors import PyMongoError
 
 from app.utils import flags
+from app.utils.thread_pool import at_once
 
 logger = logging.getLogger(__name__)
 
@@ -54,73 +56,96 @@ def _item(kind: str, item_id: str, title: str, line: str, at: Any, actions: List
             **{k: v for k, v in more.items() if v}}
 
 
-def _results(user_id: str) -> List[Dict[str, Any]]:
+def _robot_news(user_id: str) -> List[Dict[str, Any]]:
+    from app.brain import lang
+    from app.features import robot_news
+    news = robot_news.current()
+    return [_item("robot_news", news["version"], lang.say("hub_robot_news", version=news["version"]),
+                  news["text"], news["at"], ["open", "seen"])] if news else []
+
+
+def _found(user_id: str) -> List[Dict[str, Any]]:
     from app import notify
     from app.blocks import tasks
     from app.brain import lang
-    from app.features import jobs, robot_news
+    if not flags.on(tasks.SWITCH, user_id):
+        return []
+    return [_item("result", r["id"], lang.say("hub_result", title=r.get("title") or ""),
+                  r.get("body") or "", r.get("at"), ["open", "seen"], task=r.get("task_id"))
+            for r in notify.unseen(limit=SECTION_MAX)]
+
+
+def _jobs(user_id: str) -> List[Dict[str, Any]]:
+    from app.brain import lang
+    from app.features import jobs
     out: List[Dict[str, Any]] = []
-    news = robot_news.current()
-    if news:
-        out.append(_item("robot_news", news["version"], lang.say("hub_robot_news", version=news["version"]),
-                         news["text"], news["at"], ["open", "seen"]))
-    if flags.on(tasks.SWITCH, user_id):
-        out += [_item("result", r["id"], lang.say("hub_result", title=r.get("title") or ""),
-                      r.get("body") or "", r.get("at"), ["open", "seen"], task=r.get("task_id"))
-                for r in notify.unseen(limit=SECTION_MAX)]
-    if jobs.offered(user_id):
-        for j in jobs.unseen(limit=SECTION_MAX):
-            done = j.get("status") == jobs.DONE
-            out.append(_item("job", j["id"], lang.say("hub_job_done" if done else "hub_job_failed",
-                                                      title=j.get("title") or ""),
-                             j.get("result") or "" if done else jobs.told_text(j), j.get("ended_at"),
-                             ["open", "seen"], thread=j.get("thread_id"),
-                             # Its comparison and links, as the chat shows them (`chat_parts`).
-                             parts=jobs.parts_of(user_id, j)))
-    return sorted(out, key=lambda i: i["at"], reverse=True)[:SECTION_MAX]
+    for j in jobs.unseen(limit=SECTION_MAX) if jobs.offered(user_id) else []:
+        done = j.get("status") == jobs.DONE
+        out.append(_item("job", j["id"], lang.say("hub_job_done" if done else "hub_job_failed",
+                                                  title=j.get("title") or ""),
+                         j.get("result") or "" if done else jobs.told_text(j), j.get("ended_at"),
+                         ["open", "seen"], thread=j.get("thread_id"),
+                         # Its comparison and links, as the chat shows them (`chat_parts`).
+                         parts=jobs.parts_of(user_id, j)))
+    return out
 
 
-def _drafts(user_id: str) -> List[Dict[str, Any]]:
-    from app.brain import lang, tools_browser, tools_skills
-    from app.features import browser_store, skill_store
-    out: List[Dict[str, Any]] = []
-    if tools_skills.offered(user_id):
-        for row in skill_store.all_skills():
-            if row.get("status") != skill_store.DRAFT:
-                continue
-            skill = skill_store.get(row["_id"]) or {}
-            out.append(_item("skill", row["_id"], lang.say("hub_skill_draft", name=skill.get("name") or ""),
-                             skill.get("description") or "", row.get("created_at"), ["activate", "delete"]))
-    if tools_browser.offered(user_id):
-        for row in browser_store.waiting():
-            key = {browser_store.HELD: "hub_fill_held", browser_store.HANDED: "hub_fill_handed"}.get(
-                row.get("status"), "hub_fill_needs")
-            out.append(_item("fill", row["id"], lang.say(key, site=row.get("site") or ""), "",
-                             row.get("updated_at"), ["open"], thread=row.get("thread_id")))
-    return out[:SECTION_MAX]
+def _skills(user_id: str) -> List[Dict[str, Any]]:
+    from app.brain import lang, tools_skills
+    from app.features import skill_store
+    if not tools_skills.offered(user_id):
+        return []
+    return [_item("skill", row["_id"], lang.say("hub_skill_draft", name=row.get("name") or ""),
+                  row.get("description") or "", row.get("created_at"), ["activate", "delete"])
+            for row in skill_store.all_skills() if row.get("status") == skill_store.DRAFT]
 
 
-def _waiting(user_id: str) -> List[Dict[str, Any]]:
+def _fills(user_id: str) -> List[Dict[str, Any]]:
+    from app.brain import lang, tools_browser
+    from app.features import browser_store
+    if not tools_browser.offered(user_id):
+        return []
+    says = {browser_store.HELD: "hub_fill_held", browser_store.HANDED: "hub_fill_handed"}
+    return [_item("fill", row["id"], lang.say(says.get(row.get("status"), "hub_fill_needs"),
+                                              site=row.get("site") or ""), "",
+                  row.get("updated_at"), ["open"], thread=row.get("thread_id"))
+            for row in browser_store.waiting()]
+
+
+def _questions(user_id: str) -> List[Dict[str, Any]]:
     from app.brain import confirm, lang, pending
     from app.db import get_db
-    from app.features import connections, connections_list, suggestions_store
-    out: List[Dict[str, Any]] = []
-    for thread, held in pending.waiting(user_id, get_db()):
-        choose = held.get("action") == confirm.CHOOSE
-        out.append(_item("question", thread, lang.say("hub_question"), confirm.ask(held),
-                         held.get("created_at"), ["open"] if choose else ["yes", "no"],
-                         thread=thread, nonce=held.get("nonce"), expires_at=held.get("expires_at"),
-                         destructive=_destructive(held)))
-    if suggestions_store.offered_to(user_id):
-        for row in suggestions_store.listed():
-            if row.get("status") in (suggestions_store.NEW, suggestions_store.OFFERED):
-                out.append(_item("suggestion", row["id"], lang.say("hub_suggestion"),
-                                 suggestions_store.text(row), row.get("created_at"), ["accept", "refuse"]))
-    if connections.offered(user_id):
-        out += [_item("connect", row["key"], lang.say("hub_connect", service=connections_list.name(row["key"])),
-                      connections_list.line(row["key"]), row.get("offered_at"), ["open", "refuse"])
-                for row in connections.left()]
-    return out[:SECTION_MAX]
+    return [_item("question", thread, lang.say("hub_question"), confirm.ask(held), held.get("created_at"),
+                  ["open"] if held.get("action") == confirm.CHOOSE else ["yes", "no"],
+                  thread=thread, nonce=held.get("nonce"), expires_at=held.get("expires_at"),
+                  destructive=_destructive(held))
+            for thread, held in pending.waiting(user_id, get_db())]
+
+
+def _suggestions(user_id: str) -> List[Dict[str, Any]]:
+    from app.brain import lang
+    from app.features import suggestions_store
+    if not suggestions_store.offered_to(user_id):
+        return []
+    return [_item("suggestion", row["id"], lang.say("hub_suggestion"), suggestions_store.text(row),
+                  row.get("created_at"), ["accept", "refuse"])
+            for row in suggestions_store.listed()
+            if row.get("status") in (suggestions_store.NEW, suggestions_store.OFFERED)]
+
+
+def _services(user_id: str) -> List[Dict[str, Any]]:
+    from app.brain import lang
+    from app.features import connections, connections_list
+    if not connections.offered(user_id):
+        return []
+    return [_item("connect", row["key"], lang.say("hub_connect", service=connections_list.name(row["key"])),
+                  connections_list.line(row["key"]), row.get("offered_at"), ["open", "refuse"])
+            for row in connections.left()]
+
+
+# Each section's readers, in the order they are shown.
+_SECTIONS = {"results": (_robot_news, _found, _jobs), "drafts": (_skills, _fills),
+             "waiting": (_questions, _suggestions, _services)}
 
 
 def _destructive(held: Dict[str, Any]) -> bool:
@@ -130,13 +155,19 @@ def _destructive(held: Dict[str, Any]) -> bool:
 
 
 def read(user_id: str) -> Dict[str, Any]:
-    """The hub as the app shows it, in the caller's tenant and language."""
-    sections = {"results": [], "drafts": [], "waiting": []}
-    for name, reader in (("results", _results), ("drafts", _drafts), ("waiting", _waiting)):
+    """The hub as the app shows it, in the caller's tenant and language: every read at once, a
+    section one of whose reads fails left empty."""
+    reads = {name: at_once(*(functools.partial(reader, user_id) for reader in readers))
+             for name, readers in _SECTIONS.items()}
+    sections: Dict[str, List[Dict[str, Any]]] = {}
+    for name, waited in reads.items():
         try:
-            sections[name] = reader(user_id)
+            sections[name] = [item for part in waited for item in part.result()]
         except PyMongoError:
             logger.warning("[hub] the %s could not be read", name, exc_info=True)
+            sections[name] = []
+    sections["results"].sort(key=lambda i: i["at"], reverse=True)
+    sections = {name: items[:SECTION_MAX] for name, items in sections.items()}
     return {**sections, "count": sum(len(v) for v in sections.values())}
 
 

@@ -28,6 +28,7 @@ from flask import jsonify, request
 from app.api._common import flagged, iso
 from app.brain import lang
 from app.features import rules_store as R, suggestions_store as S, weekly_summary as W
+from app.utils.thread_pool import at_once
 
 _RULE_ERRORS = {"empty": 400, "too_long": 400, "full": 409, "same_words": 409, "not_saved": 503}
 
@@ -95,9 +96,10 @@ def register_learning_api(app):
     @app.route("/api/suggestions", methods=["GET"])
     @flagged(S.SWITCH)
     def api_suggestions(claims):
-        return jsonify({"suggestions": [_suggestion(r) for r in S.listed()],
-                        "today": {"offered": S.offered_today(), "max": S.SUGGESTIONS_A_DAY},
-                        "weekly": W.setting()}), 200
+        rows, offered, weekly = (f.result() for f in at_once(S.listed, S.offered_today, W.setting))
+        return jsonify({"suggestions": [_suggestion(r) for r in rows],
+                        "today": {"offered": offered, "max": S.SUGGESTIONS_A_DAY},
+                        "weekly": weekly}), 200
 
     @app.route("/api/suggestions/weekly", methods=["PUT"])
     @flagged(S.SWITCH)
