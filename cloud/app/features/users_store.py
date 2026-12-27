@@ -126,6 +126,22 @@ def get_user(user_id: str) -> Optional[Dict[str, Any]]:
     return request_cache.read((_COLL, user_id), lambda: coll.find_one({"_id": user_id}, {HISTORY_FIELD: 0}))
 
 
+class AccountUnreadable(Exception):
+    """The account's row could not be read (no database, or the read failed), so nothing is known
+    of it: a request answers 503 (`api/intake`), a socket `server_error`."""
+
+
+def account_row(user_id: str) -> Optional[Dict[str, Any]]:
+    """`get_user` for who may come in: None only when there is no such account; raises
+    `AccountUnreadable` when that cannot be known."""
+    if _coll() is None:
+        raise AccountUnreadable("no database")
+    try:
+        return get_user(user_id)
+    except PyMongoError as exc:
+        raise AccountUnreadable(type(exc).__name__) from exc
+
+
 # The account's token generation: a token carries the one it was issued on, and only a
 # token on the current one is renewed. Moving it on revokes every token issued before.
 TOKEN_GEN_FIELD = "token_gen"
@@ -143,23 +159,11 @@ def move_token_generation(user_id: str) -> bool:
         return False
 
 
-class GenerationUnreadable(Exception):
-    """The account's generation could not be read (no database, or the read failed)."""
-
-
 def token_generation(user_id: str) -> Optional[int]:
     """The account's token generation (0 until it ever moves), None when there is no
-    account; raises `GenerationUnreadable` when it cannot be read."""
-    coll = _coll()
-    if coll is None:
-        raise GenerationUnreadable("no database")
-    if not user_id:
-        return None
-    try:
-        doc = coll.find_one({"_id": user_id}, {TOKEN_GEN_FIELD: 1})
-    except Exception as exc:  # noqa: BLE001 — external call edge (Mongo)
-        raise GenerationUnreadable(str(exc)) from exc
-    return int(doc.get(TOKEN_GEN_FIELD) or 0) if doc else None
+    account; raises `AccountUnreadable` when it cannot be read."""
+    row = account_row(user_id)
+    return int(row.get(TOKEN_GEN_FIELD) or 0) if row else None
 
 
 # ── writes ───────────────────────────────────────────────────────────────

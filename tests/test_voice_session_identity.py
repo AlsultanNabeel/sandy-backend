@@ -59,6 +59,19 @@ def test_an_unpaired_board_does_not_inherit_the_last_caller(db):
     assert get_voice_identity() == "", "an unpaired robot spoke as the previous customer"
 
 
+def test_a_paired_board_is_not_taken_for_nobody_s_when_its_row_cannot_be_read(db, monkeypatch):
+    from pymongo.errors import AutoReconnect
+    from app.features import node_store
+
+    class _Down:
+        def __getitem__(self, name):
+            raise AutoReconnect("down")
+    monkeypatch.setattr(node_store, "get_db", _Down)
+    ws = _WS(_hello("8421"))
+    assert not handshake._authenticate(ws, "t")
+    assert ws.sent == [{"type": "error", "msg": "server_error"}]
+
+
 def test_a_refused_handshake_leaves_no_identity_behind(db):
     assert handshake._authenticate(_WS(_hello("8421")), "t")
     bad = _hello("9999")

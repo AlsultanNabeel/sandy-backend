@@ -8,6 +8,7 @@ from pymongo.errors import ConnectionFailure
 
 from app.brain import lang
 from app.errors import SandyError
+from app.features.users_store import AccountUnreadable
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,8 @@ def install_failures(app) -> None:
         return jsonify({"error": err.code}), err.http_status
 
     @app.errorhandler(ConnectionFailure)
-    def _no_database(err: ConnectionFailure):
+    @app.errorhandler(AccountUnreadable)
+    def _no_database(err: Exception):
         # Type only: a driver's words name the host. The language is the phone's: his account,
         # which keeps it, is in the database that did not answer.
         logger.error("[api] the database did not answer: %s", type(err).__name__)

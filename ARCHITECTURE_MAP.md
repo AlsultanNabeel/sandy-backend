@@ -1972,9 +1972,10 @@ calls beside the other's; the older ones go when that version leaves the window.
 token carries its account's generation (`gen`, `sandy_users.token_gen`, 0 until it moves;
 moving it is how tokens are revoked). A signed-in token is honoured, by `require_auth` and the
 `/voice` JWT hello alike (`auth_handlers.account_allows`), only while its account exists on that
-generation: the answer is kept a minute per account (`GENERATION_TTL_S`), forgotten at once when the
-account is deleted (`forget_generation`); a read that fails
-serves the last answer kept, and with none the request goes through rather than signing everyone out.
+generation, read with the account's own row on every request (`users_store.account_row`, one read
+for the whole request), so an account deleted or signed out is refused at once on every worker. An
+account that cannot be read, its consent too, is neither let in nor signed out: 503
+`database_unreachable` (`api/intake`), `server_error` on a call or a robot's link.
 Deleting an account moves it first (`account_delete.revoke_sessions`, before the robots are
 released or a row goes; a store that cannot move it answers 503 `unavailable` and nothing is
 touched), so a delete that stops halfway leaves no live token: the user signs in again to finish it.

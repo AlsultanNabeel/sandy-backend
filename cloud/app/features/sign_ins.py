@@ -88,15 +88,12 @@ def set_password(user_id: str, password_hash: str, keep_push: str = "",
                  instead_of: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The new password, and every token issued before it dead, in one write; the account as it is
     now. ``instead_of``: only while this is still the password kept. None when nothing changed."""
-    from app.api.auth_handlers import forget_generation
-
     coll = users_store.collection()
     if coll is None or not user_id or not password_hash:
         return None
     match = {"_id": user_id} if instead_of is None else {"_id": user_id, "password_hash": instead_of}
     changed = coll.update_one(match, {"$set": {"password_hash": password_hash},
                                       "$inc": {TOKEN_GEN_FIELD: 1}}).matched_count
-    forget_generation(user_id)
     if not changed:
         return None
     drop_push(user_id, keep_push)

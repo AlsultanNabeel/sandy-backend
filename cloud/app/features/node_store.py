@@ -633,13 +633,16 @@ def _merge_telemetry(current: Dict[str, Any], incoming: Dict[str, Any]) -> Dict[
     return {**{k: v for k, v in existing.items() if k in _TELEMETRY_KEYS}, **fresh}
 
 
-def get_node_any_tenant(node_id: str) -> Optional[Dict[str, Any]]:
-    """One node by id across tenants — ingest path only, never a request handler."""
+def get_node_any_tenant(node_id: str, strict: bool = False) -> Optional[Dict[str, Any]]:
+    """One node by id across tenants — ingest path only, never a request handler. ``strict``
+    raises when it cannot be read, for who must not take that for a board nobody paired."""
     if get_db() is None:
         return None
     try:
         return get_db()[_COLL].find_one({"node_id": (node_id or "").strip()})
     except Exception:  # noqa: BLE001
+        if strict:
+            raise
         return None
 
 

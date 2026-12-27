@@ -113,44 +113,56 @@ def test_a_token_from_a_revoked_generation_is_refused(api):
     assert _kinds(c, _token(gen=2)).status_code == 200
 
 
-def test_the_account_is_read_again_after_a_minute(api, monkeypatch):
-    from app.api import auth_handlers
+def test_an_account_gone_by_another_worker_is_refused_at_once(api):
     c, db = api
-    now = [1000.0]
-    monkeypatch.setattr(auth_handlers, "_clock", lambda: now[0])
     token = _token()
     assert _kinds(c, token).status_code == 200
-    db.sandy_users.delete_one({"_id": "u1"})          # gone by another worker's hand
-    now[0] += auth_handlers.GENERATION_TTL_S + 1
-    assert _kinds(c, token).status_code == 401, "the account was taken as there for over a minute"
+    db.sandy_users.delete_one({"_id": "u1"})
+    assert _kinds(c, token).status_code == 401
 
 
-def test_a_failed_read_uses_the_last_answer_kept(api, monkeypatch):
-    from app.api import auth_handlers
-    from app.features import users_store
-    c, db = api
-    now = [1000.0]
-    monkeypatch.setattr(auth_handlers, "_clock", lambda: now[0])
-    db.sandy_users.update_one({"_id": "u1"}, {"$set": {"token_gen": 2}})
-    assert _kinds(c, _token(gen=2)).status_code == 200
-
-    def broken(_uid):
-        raise users_store.GenerationUnreadable("down")
-    monkeypatch.setattr(users_store, "token_generation", broken)
-    now[0] += auth_handlers.GENERATION_TTL_S + 1
-    assert _kinds(c, _token(gen=2)).status_code == 200
-    assert _kinds(c, _token(gen=1)).status_code == 401, \
-        "a database hiccup let a revoked token through though its answer was kept"
-
-
-def test_a_failed_read_with_nothing_kept_lets_the_request_through(api, monkeypatch):
+def _down(monkeypatch):
+    from pymongo.errors import AutoReconnect
     from app.features import users_store
 
     def broken(_uid):
-        raise users_store.GenerationUnreadable("down")
-    monkeypatch.setattr(users_store, "token_generation", broken)
+        raise AutoReconnect("down")
+    monkeypatch.setattr(users_store, "get_user", broken)
+
+
+@pytest.mark.parametrize("path", ["/api/kinds", "/api/features"])
+def test_an_account_that_cannot_be_read_is_asked_again_later(api, monkeypatch, path):
+    """Neither let in on trust nor signed out (401): 503 with her sentence, and in again after."""
     c, _ = api
-    assert _kinds(c, _token()).status_code == 200, "a database hiccup signed everyone out"
+    token = _token()
+    assert _kinds(c, token).status_code == 200      # seen a moment ago is not known now
+    with monkeypatch.context() as m:
+        _down(m)
+        for lang, word in (("ar", "بياناتك"), ("en", "your data")):
+            r = c.get(path, headers={"Authorization": f"Bearer {token}", "X-Lang": lang})
+            assert r.status_code == 503 and r.get_json()["error"] == "database_unreachable"
+            assert word in r.get_json()["message"]
+    assert _kinds(c, token).status_code == 200
+
+
+def test_a_forged_token_is_401_with_the_database_down_too(api, monkeypatch):
+    c, _ = api
+    _down(monkeypatch)
+    assert _kinds(c, _token() + "x").status_code == 401
+
+
+def test_a_call_waits_for_an_account_that_can_be_read(api, monkeypatch):
+    import json
+
+    from app.api.voice_ws import handshake
+
+    sent = []
+    ws = type("WS", (), {"receive": lambda self, timeout=None: json.dumps(
+        {"type": "hello", "token": _token()}), "send": lambda self, data: sent.append(json.loads(data))})()
+    _down(monkeypatch)
+    assert not handshake._authenticate(ws, "t")
+    # `auth_fail` would end the app's session.
+    assert sent == [{"type": "error", "msg": "server_error"}]
 
 
 def test_the_live_call_refuses_a_deleted_account_s_token(api):
