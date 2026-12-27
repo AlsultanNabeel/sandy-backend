@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import base64
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from app.brain import lang
 from app.features import attachments as files
@@ -38,6 +38,14 @@ def earlier(message: str, history: List[Dict[str, Any]]) -> List[Dict[str, Any]]
     return []
 
 
+def _without_orders(text: str) -> Tuple[str, bool]:
+    """A document's words without the sentences that give an assistant orders, and whether there were
+    any: it is read for him, and what somebody hid in it for a machine is not."""
+    said = re.split(r"(?<=[.!?؟\n])", text)
+    kept = [s for s in said if not web_page.warned({"text": s})]
+    return "".join(kept), len(kept) < len(said)
+
+
 def user_content(message: str, attachments: List[Dict[str, Any]], again: bool = False, notices: Any = None) -> Any:
     """The user's turn for the model: plain text, or text with the photos to look at and the
     documents' words to read. ``again``: he sent them before, not now. Words in a document that
@@ -47,7 +55,7 @@ def user_content(message: str, attachments: List[Dict[str, Any]], again: bool = 
     text = message or "شوفي المرفق."
     for a in attachments:
         if a.get("kind") == "file":
-            words, orders = web_page.without_orders(str(a.get("text") or ""))
+            words, orders = _without_orders(str(a.get("text") or ""))
             text += f"\n\n[مرفق «{a.get('name', '')}»]:\n{words}"
             if orders and notices is not None:
                 notices.append(lang.say("file_warning", name=str(a.get("name") or "")))

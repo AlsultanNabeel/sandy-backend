@@ -290,12 +290,9 @@ def running_turns(mongo_db, uid: str) -> list:
 
 
 def turn_running(mongo_db, uid: str) -> bool:
-    """Whether a turn of this user was claimed in the last `_REWIND_WAIT_S` and is not over:
-    a stopped turn keeps running to its next step and saves last, so a rewind now would
-    take back the turn before it."""
-    if mongo_db is None or not uid:
-        return False
-    return bool(running_turns(mongo_db, uid))
+    """Whether one of his turns is not over: a stopped one keeps running to its next step and saves
+    last, so a rewind now would take back the turn before it."""
+    return mongo_db is not None and bool(uid) and bool(running_turns(mongo_db, uid))
 
 
 def saving_turn(mongo_db, uid: str, cmid: str, cid: str = "") -> bool:

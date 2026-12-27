@@ -734,14 +734,6 @@ def warned(page: Dict[str, Any]) -> bool:
                 or _TO_AN_ASSISTANT.search(hidden))
 
 
-def without_orders(text: str) -> Tuple[str, bool]:
-    """``text`` without the sentences that give an assistant orders, and whether there were any: a
-    document he sent is read for him, and what somebody hid in it for a machine is not."""
-    said = re.split(r"(?<=[.!?؟\n])", str(text or ""))
-    kept = [s for s in said if not _ORDERS.search(s)]
-    return ("".join(kept), True) if len(kept) < len(said) else (str(text or ""), False)
-
-
 def _thin(page: Optional[Dict[str, Any]]) -> bool:
     return page is None or len(str(page.get("text") or "")) < THIN
 
