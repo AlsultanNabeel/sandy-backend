@@ -42,7 +42,7 @@ from app.features import chat_lines, threads
 from app.utils.tenant_db import ScopedCollection, scoped_for
 from app.utils.thread_pool import at_once, at_once_inner
 from app.utils.user_profiles import active_user_profile_context
-from app.utils.text_query import contains
+from app.utils.text_query import EXCERPT, contains, excerpt
 from app.brain import lang, parts
 
 logger = logging.getLogger(__name__)
@@ -751,7 +751,7 @@ def register_conversations_api(app, mongo_db=None):
         # moved yet (`chat_lines`).
         in_title = contains("title", q)
         in_message = contains("text", q)
-        title_hit = re.compile(in_title["title"]["$regex"], re.IGNORECASE)
+        hit = re.compile(in_title["title"]["$regex"], re.IGNORECASE)
         in_lines = chat_lines.first_matches(mongo_db, uid, q)
         items = []
         for d in coll.find(
@@ -761,12 +761,13 @@ def register_conversations_api(app, mongo_db=None):
         ).sort("updated_at", -1).limit(_MAX_SEARCH_RESULTS):
             title = d.get("title", "") or ""
             snippet = title
-            if not title_hit.search(title):
-                snippet = d["messages"][0].get("text") or "" if d.get("messages") else in_lines.get(d["_id"], title)
+            if not hit.search(title):
+                line = d["messages"][0].get("text") or "" if d.get("messages") else in_lines.get(d["_id"], title)
+                snippet = excerpt(line, hit)
             items.append({
                 "id": str(d["_id"]),
                 "title": title or lang.say("chat_untitled"),
-                "snippet": snippet[:120],
+                "snippet": snippet[:EXCERPT],
                 "updated_at": d.get("updated_at", ""),
             })
         seen = {i["id"] for i in items}
@@ -792,7 +793,7 @@ def register_conversations_api(app, mongo_db=None):
             items.append({
                 "id": cid,
                 "title": c.get("title", "") or lang.say("chat_untitled"),
-                "snippet": (summary or "")[:120],
+                "snippet": (summary or "")[:EXCERPT],
                 "updated_at": c.get("updated_at", ""),
             })
             seen.add(cid)

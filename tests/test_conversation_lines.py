@@ -134,6 +134,18 @@ def test_search_finds_a_line_and_a_title(env):
     assert found == {by_line: "the hotel in Cairo", by_title: "Cairo trip"}
 
 
+@pytest.mark.parametrize("line, q, shown", [
+    ("كلام كتير قبل الموضوع " * 12 + "حجزت أوتيل البتراء بعمّان", "اوتيل البترا", "أوتيل البتراء بعمّان"),
+    ("a long talk about other things " * 9 + "and the hotel in Cairo", "cairo", "hotel in Cairo"),
+])
+def test_a_found_line_is_shown_from_the_words_searched_for(env, line, q, shown):
+    c, _ = env
+    _say(c, uuid.uuid4().hex, line)
+    [item] = c.get("/api/conversations/search", query_string={"q": q}, headers=_h("u1")).get_json()["items"]
+    assert item["snippet"].startswith("…") and shown in item["snippet"]
+    assert len(item["snippet"]) <= 60, "the words are near its start: the app shows one line"
+
+
 def test_a_fills_progress_line_is_rewritten_then_taken_out(env):
     from app.api.conversations_api import drop_progress, say_in
 
