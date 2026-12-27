@@ -92,6 +92,29 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(sent, ["version": "0.14.0"])
     }
 
+    /// Two results of one repeating task: opening the newer one left nothing of the older.
+    func testOpeningOneResultOfATaskLeavesItsOther() async throws {
+        StubNetwork.install(json: """
+        {"results": [{"kind": "result", "id": "r2", "title": "الدهب", "line": "ارتفع السعر", "task": "t1",
+                      "at": "2026-12-26T09:00:00+00:00", "actions": ["open", "seen"]},
+                     {"kind": "result", "id": "r1", "title": "الدهب", "line": "نزل السعر", "task": "t1",
+                      "at": "2026-12-26T08:00:00+00:00", "actions": ["open", "seen"]}],
+         "drafts": [], "waiting": [], "count": 2}
+        """)
+        let api = TestClient.make()
+        let store = HubStore()
+        await store.load(api: api)
+        let newer = store.page.results[0]
+        StubNetwork.install(json: #"{"ok": true}"#)
+        await store.seen(newer, api: api)
+        XCTAssertEqual(paths(), ["POST /api/scheduled-tasks/t1/seen"])
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: StubNetwork.body(of: StubNetwork.requests[0])) as? [String: [String]])
+        XCTAssertEqual(sent, ["results": ["r2"]])
+        store.drop(newer)
+        XCTAssertEqual(store.page.results.map(\.id), ["r1"])
+    }
+
     /// I2-23: a read that left before his «yes» landed after it and showed the question again.
     func testAReadFromBeforeTheAnswerDoesNotBringItBack() async throws {
         StubNetwork.install(json: page)

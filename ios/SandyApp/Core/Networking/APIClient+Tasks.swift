@@ -94,6 +94,7 @@ private struct ScheduledTasksResponse: Decodable { let tasks: [ScheduledTask] }
 private struct ScheduledTaskResponse: Decodable { let task: ScheduledTask }
 private struct ScheduledTaskResultsResponse: Decodable { let results: [ScheduledTaskResult] }
 private struct NotifyEmailAsked: Decodable { let state: String }
+private struct SeenResultsBody: Encodable { let results: [String] }
 private struct NotifyEmailBody: Encodable { let address: String }
 
 extension APIClient {
@@ -108,8 +109,10 @@ extension APIClient {
         return r.results
     }
 
-    func markScheduledTaskSeen(id: String) async throws {
-        try await send("/api/scheduled-tasks/\(URLEscape.segment(id))/seen", method: "POST")
+    /// Only the results he was shown: another of the same task may still wait for him.
+    func markScheduledTaskSeen(id: String, results: [String]) async throws {
+        try await send("/api/scheduled-tasks/\(URLEscape.segment(id))/seen", method: "POST",
+                       body: SeenResultsBody(results: results))
     }
 
     func pauseScheduledTask(id: String) async throws {

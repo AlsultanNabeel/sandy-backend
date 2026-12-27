@@ -5,7 +5,8 @@
                                                last_error, last_result, unseen, delivery,
                                                lang: what its results and emails are in}]}
   GET    /api/scheduled-tasks/<id>/results    {results: [{id, title, body, at, seen}]}, newest first
-  POST   /api/scheduled-tasks/<id>/seen       all of it seen («صباح الخير» no longer tells it)
+  POST   /api/scheduled-tasks/<id>/seen       {results?: [id]}: those seen («صباح الخير» no longer
+                                               tells them); all of it without `results`
   POST   /api/scheduled-tasks/<id>/preview    {every_minutes?, delivery?, instructions?, title?}:
                                                {summary, check?}: the question a change waits on,
                                                the same as by talk; new words bring their check
@@ -168,7 +169,11 @@ def register_tasks_api(app):
     def api_task_seen(claims, task_id):
         if not tasks.get(task_id):
             return _missing()
-        notify.seen_all(task_id)
+        # Only what he was shown: another result of the same task may be waiting, never opened.
+        ids = (request.get_json(silent=True) or {}).get("results")
+        if ids is not None and not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+            return jsonify({"error": "bad_results"}), 400
+        notify.seen_of(task_id, ids)
         return jsonify({"ok": True}), 200
 
     @app.route("/api/scheduled-tasks/<task_id>/preview", methods=["POST"])

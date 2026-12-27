@@ -48,8 +48,11 @@ final class ScheduledTasksTests: XCTestCase {
         XCTAssertEqual(rows.map(\.body), ["down 1%"])
         XCTAssertNotNil(rows[0].date)
         StubNetwork.install(json: #"{"ok": true}"#)
-        try await api.markScheduledTaskSeen(id: "t1")
+        try await api.markScheduledTaskSeen(id: "t1", results: ["r2"])
         XCTAssertEqual(paths(), ["POST /api/scheduled-tasks/t1/seen"])
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: StubNetwork.body(of: StubNetwork.requests[0])) as? [String: [String]])
+        XCTAssertEqual(sent, ["results": ["r2"]])
     }
 
     func testPauseResumeAndRemoveGoToTheirRoutes() async throws {

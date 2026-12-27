@@ -140,10 +140,12 @@ def unseen_by_task() -> Dict[str, int]:
     return counts
 
 
-def seen_all(task_id: str) -> None:
+def seen_of(task_id: str, ids: Optional[List[str]] = None) -> None:
+    """One task's results seen: those shown to him (``ids``), or all of it with none named."""
     coll = _base.coll(RESULTS)
     if coll is not None:
-        coll.update_many({"task_id": str(task_id), "seen": False}, {"$set": {"seen": True}})
+        only = {} if ids is None else {"_id": {"$in": ids}}
+        coll.update_many({"task_id": str(task_id), "seen": False, **only}, {"$set": {"seen": True}})
 
 
 def forget_task(task_id: str) -> None:
