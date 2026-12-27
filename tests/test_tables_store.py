@@ -448,7 +448,12 @@ def test_a_cell_a_spreadsheet_would_run_is_exported_as_text(mine):
     assert [r[1] for r in rows] == [str(-n - 1) for n in range(len(said))]
 
 
-def test_a_rating_out_of_reach_a_pair_with_no_value_and_a_condition_with_no_op_areno(mine):
+def test_a_rating_out_of_reach_a_pair_with_no_value_and_a_condition_with_no_op_are_refused(mine):
+    def no(code, fn, *a, **kw):
+        with pytest.raises(TableError) as e:
+            fn(*a, **kw)
+        assert e.value.code == code and e.value.message()
+
     rate = {"name": "التقييم", "type": "rating"}
     for top in (100, "كتير", 1):
         no("bad_rating_max", tables.create, "كتب", [{"name": "الاسم"}, {**rate, "max": top}])
