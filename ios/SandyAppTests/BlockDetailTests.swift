@@ -138,6 +138,22 @@ final class BlockDetailTests: XCTestCase {
         }
     }
 
+    func testAWeeklyReminderIsKeptOnTheDaysPicked() throws {
+        XCTAssertEqual(EditTimes.weekdays("FREQ=WEEKLY;BYDAY=MO,WE;INTERVAL=1"), [2, 4])
+        XCTAssertEqual(EditTimes.weekdays("FREQ=WEEKLY"), [])
+        XCTAssertEqual(EditTimes.weekdays("FREQ=DAILY;BYDAY=MO"), [])
+        var draft = BlockDraft(text: "نادي")
+        let monday = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28,
+                                                                              hour: 18)))
+        draft.time = monday
+        draft.repeatRule = "weekly"
+        XCTAssertEqual(draft.reminderEdit.recurrence, "weekly")
+        XCTAssertEqual(draft.reminderEdit.at, monday)
+        draft.days = [3, 5]
+        XCTAssertEqual(draft.reminderEdit.recurrence, "FREQ=WEEKLY;BYDAY=TU,TH")
+        XCTAssertEqual(draft.reminderEdit.at, Calendar.current.date(byAdding: .day, value: 1, to: monday))
+    }
+
     func testAReminderKeepsItsRepeatAndAlarm() {
         let r = ScheduleItem(id: "3", kind: "reminder", text: "Pills", fireAt: "2030-05-01T09:00:00Z",
                              recurrence: "FREQ=DAILY", status: "pending",

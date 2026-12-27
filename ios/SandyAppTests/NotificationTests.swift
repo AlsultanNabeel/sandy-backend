@@ -267,7 +267,7 @@ final class NotificationTests: XCTestCase {
             _ = await store.update(api: api, row,
                                    SchedulesStore.Edit(text: text, at: at, recurrence: rule, alarm: ReminderAlarm(row)))
         }
-        await save("الدوا الجديد", EditTimes.repeatName(row.recurrence))
+        await save("الدوا الجديد", BlockDraft(.reminder(row, allowRepeat: true)).reminderEdit.recurrence)
         await waitFor { sent("/api/schedules/s1").count == 1 }
         XCTAssertEqual(sent("/api/schedules/s1").first?["text"] as? String, "الدوا الجديد")
         XCTAssertNil(sent("/api/schedules/s1").first?["recurrence"])

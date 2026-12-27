@@ -66,6 +66,7 @@ struct BlockDraft: Equatable {
             text = item.text
             time = NotificationManager.parseISO(item.fireAt)
             repeatRule = EditTimes.repeatName(item.recurrence)
+            days = EditTimes.weekdays(item.recurrence)
             alarm = ReminderAlarm(item)
         case .entry(let entry):
             kind = entry.kind
@@ -90,9 +91,14 @@ struct BlockDraft: Equatable {
                          notes: hasNotes ? notes : nil)
     }
 
-    /// What a reminder store's update takes; no time chosen is now.
+    /// What a reminder store's add and update take; no time chosen is now. A weekly one on days he
+    /// picked starts on the first of them.
     var reminderEdit: SchedulesStore.Edit {
-        SchedulesStore.Edit(text: trimmed, at: time ?? Date(),
+        if repeatRule == "weekly", !days.isEmpty {
+            return SchedulesStore.Edit(text: trimmed, at: EditTimes.first(on: days, from: time ?? Date()),
+                                       recurrence: EditTimes.weeklyRule(on: days), alarm: alarm)
+        }
+        return SchedulesStore.Edit(text: trimmed, at: time ?? Date(),
                             recurrence: repeatRule.isEmpty ? nil : repeatRule, alarm: alarm)
     }
 }
