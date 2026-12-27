@@ -190,6 +190,11 @@ PHRASES = {
                          "en": "Are you sure you want to {summary}? (yes/no)"},
     # Two held actions in one question («… وتحذف …», «… and delete …»).
     "confirm_and": {"ar": " و", "en": " and "},
+    "help_line": {"ar": "وفي ناس بتسمعك ببلاش وبسرية، بتلاقي رقمهم ببلدك هون: {link}\nوإذا حاسس إنك مش بأمان، اتصل برقم الطوارئ "
+                        "أو احكي مع حدا قريب يضل معك.",
+                  "en": "There are people who will listen for free and in private; find the line for your country here: {link}\n"
+                        "If you don't feel safe, call your local emergency number or someone close who can stay with you."},
+    "safe_now": {"ar": "إنت بأمان هلّق؟", "en": "Are you safe right now?"},
     "dropped": {"ar": "اعتبرتك ما بدك {summary}، فما عملت إشي.",
                 "en": "I took it you don't want to {summary}, so I didn't do it."},
     "choice_question": {"ar": "لقيت أكتر من وحدة:\n{rows}\nأي وحدة؟ (رقمها، أو «كلهم»)",
@@ -293,6 +298,8 @@ PHRASES = {
                        "en": "I couldn't get the weather for {city} right now."},
     "image_one_at_a_time": {"ar": "برسم صورة وحدة بكل مرة. هي الأولى جاهزة، اطلب التانية بعدها.",
                             "en": "I draw one picture at a time. The first is ready, ask for the next after it."},
+    "image_refused": {"ar": "هاي الصورة ما بعملها: ما برسم عري ولا إيحاء جنسي لحدا ممكن يكون قاصر، ولا من صورة حدا.",
+                      "en": "I won't make that picture: nothing nude or sexual of anyone who may be a minor, or from someone's photo."},
     "image_failed": {"ar": "ما قدرت أولد الصورة حاليًا. جرّب تغيّر الوصف شوي أو أعد المحاولة.",
                      "en": "I couldn't make the picture right now. Try changing the description a little, or again."},
     "image_done": {"ar": "جهزت الصورة.", "en": "Your picture is ready."},

@@ -321,12 +321,14 @@ def _source_photo(args: Dict[str, Any], ctx: TurnCtx) -> Tuple[Optional[bytes], 
 def image(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """One image a turn: each is a paid call, and the reply carries only one. With his photo
     (`attachment_id`, `photo_id`) it is edited, as the app's editor does (since 20 Dec 2026)."""
-    from app.features import vision
+    from app.features import picture_rules, vision
     from app.integrations.azure_flux import FluxTimedOut
 
     if ctx.artifacts.get("image_bytes"):
         return _no(lang.say("image_one_at_a_time"))
     prompt = str(args.get("prompt") or ctx.message or "").strip()
+    if picture_rules.refused(prompt, ctx.message, photo=bool(args.get("attachment_id") or args.get("photo_id"))):
+        return _no(lang.say("image_refused"))
     source, named = _source_photo(args, ctx)
     if named and source is None:
         return _no(lang.say("image_no_photo"))

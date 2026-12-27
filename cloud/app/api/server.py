@@ -15,7 +15,7 @@ from flask_cors import CORS
 
 from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
-from app.features import trace_store
+from app.features import picture_rules, trace_store
 from app.utils import turn_timing
 from app.utils.stopping import in_a_turn
 
@@ -682,6 +682,8 @@ def create_app(*, mongo_db=None):
             return jsonify({"error": "no prompt"}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
             return jsonify({"error": "prompt_too_long"}), 413
+        if picture_rules.refused(prompt):
+            return jsonify({"error": "image_refused", "message": lang.say("image_refused")}), 400
 
         gate = _reserve_media(claims)
         if gate is not None:
@@ -717,6 +719,8 @@ def create_app(*, mongo_db=None):
             return jsonify({"error": "no_prompt_or_image", "message": lang.say("image_needs_both")}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
             return jsonify({"error": "prompt_too_long"}), 413
+        if picture_rules.refused(prompt, photo=True):
+            return jsonify({"error": "image_refused", "message": lang.say("image_refused")}), 400
 
         # Decoded before the quota: a broken upload costs nothing.
         source = _decode_image(image_b64)
