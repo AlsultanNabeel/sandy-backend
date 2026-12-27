@@ -695,7 +695,7 @@ def register_conversations_api(app, mongo_db=None):
                 return jsonify({"ok": True, "dropped": 0, "undone": 0}), 200
             after = len(msgs) - 1 - max(i for i, role in enumerate(tail) if role == "user")
             drop = after + (0 if keep_user else 1)
-        chat_lines.drop_last(mongo_db, uid, cid, msgs[len(msgs) - drop:])
+        chat_lines.drop(mongo_db, uid, msgs[len(msgs) - drop:])
         undone, kept = 0, ""
         if drop and line is not None:
             from app.blocks import _base as blocks_base
@@ -747,22 +747,17 @@ def register_conversations_api(app, mongo_db=None):
         if not uid or coll is None or not q:
             return jsonify({"items": []}), 200
         # 1) Text match over titles and lines, in the database. A title that matches is what is
-        # shown, else the conversation's first line that does. `messages` is a conversation not
-        # moved yet (`chat_lines`).
+        # shown, else the conversation's first line that does.
         in_title = contains("title", q)
-        in_message = contains("text", q)
         title_hit = re.compile(in_title["title"]["$regex"], re.IGNORECASE)
         in_lines = chat_lines.first_matches(mongo_db, uid, q)
         items = []
         for d in coll.find(
-            {"user_id": uid, "$or": [in_title, {"messages": {"$elemMatch": in_message}},
-                                     {"_id": {"$in": list(in_lines)}}]},
-            {"title": 1, "updated_at": 1, "messages": {"$elemMatch": in_message}},
+            {"user_id": uid, "$or": [in_title, {"_id": {"$in": list(in_lines)}}]},
+            {"title": 1, "updated_at": 1},
         ).sort("updated_at", -1).limit(_MAX_SEARCH_RESULTS):
             title = d.get("title", "") or ""
-            snippet = title
-            if not title_hit.search(title):
-                snippet = d["messages"][0].get("text") or "" if d.get("messages") else in_lines.get(d["_id"], title)
+            snippet = title if title_hit.search(title) else in_lines.get(d["_id"], title)
             items.append({
                 "id": str(d["_id"]),
                 "title": title or lang.say("chat_untitled"),

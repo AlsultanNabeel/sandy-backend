@@ -4355,9 +4355,7 @@ Written today, and what reads it:
   list gives 200 at a time, `?before=<updated_at>` the older ones), `conversation_messages` (one row
   a line, `{conversation_id, seq, role, text, ts, ...}`, all through `features/chat_lines.py`; unique
   on `(user_id, conversation_id, seq)`, on a user line's `client_msg_id` and on her reply's
-  `reply_to` within the conversation, so a line sent twice is kept once. The lines were an array,
-  `messages`, in the thread's own document, up to Mongo's 16 MB; a thread still kept so is read from
-  it, numbered -n .. -1, until `scripts/migrate_conversation_lines.py` moves it), `agent_turns` (the send ledger,
+  `reply_to` within the conversation, so a line sent twice is kept once), `agent_turns` (the send ledger,
   keyed by the send's `client_msg_id` within its conversation, TTL a day), `turn_stops` (a stopped reply, `_id` `<user>:<thread>`, TTL a day) and
   `sandy_traces` (one row per turn, thirty days, §2.3).
 - **Hardware**: `sandy_devices`, `sandy_nodes`, `sandy_device_keys`, `sandy_factory_keys`,

@@ -3,14 +3,7 @@
 Collection `conversation_messages`: {user_id, conversation_id, seq, role, text, ts, ...}, `seq`
 from the conversation's `msg_seq` (1, 2, 3…), so a thread keeps the order it was written in. A
 user line is unique by its `client_msg_id` in the conversation, her reply by its `reply_to`.
-
-Before this the lines were an array, `messages`, in the conversation's own document, and a long
-thread reached Mongo's 16 MB cap. `scripts/migrate_conversation_lines.py` moves such a thread:
-its n old lines take the numbers -n .. -1. Until it is moved it is read from the array under
-those same numbers, so nothing looks lost, and what changes in it changes there. While a
-conversation has the array, the array is the truth for every number below zero: a move that
-stopped half way shows nothing twice. Reading never moves anything. Once the script says that
-no conversation is in the old form, the array's half of this file can go.
+Numbers below zero are lines from before each had a document of its own.
 """
 from __future__ import annotations
 
@@ -27,8 +20,6 @@ from app.utils.text_query import contains
 logger = logging.getLogger(__name__)
 
 LINES = "conversation_messages"
-# The line's own id, by who said it: each is in its conversation once.
-NAMES = ("client_msg_id", "reply_to")
 
 _index_lock = threading.Lock()
 # id(db) -> db; holding the handle stops its id being recycled (tests build many).
@@ -69,23 +60,12 @@ def _threads(mongo_db, uid: str) -> ScopedCollection:
 
 def newest(mongo_db, uid: str, cid: str, limit: int, before: Optional[int] = None) -> List[dict]:
     """The conversation's last `limit` lines, older than the number `before` when it is given,
-    oldest first. A line still in the array has no `_id`."""
+    oldest first."""
     query: dict = {"conversation_id": cid}
     if before is not None:
         query["seq"] = {"$lt": before}
-    rows = list(_lines(mongo_db, uid).find(query, {"user_id": 0, "conversation_id": 0})
+    return list(_lines(mongo_db, uid).find(query, {"user_id": 0, "conversation_id": 0})
                 .sort("seq", -1).limit(limit))[::-1]
-    if len(rows) == limit and rows[0]["seq"] > 0:
-        return rows
-    skip = max(0, -before) if before is not None and before < 0 else 0
-    d = _threads(mongo_db, uid).find_one({"_id": cid, "messages.0": {"$exists": True}},
-                                         {"messages": {"$slice": -(limit + skip)}})
-    if d is None:
-        return rows
-    old = d["messages"]
-    old = [{**line, "seq": i - len(old)} for i, line in enumerate(old)]
-    return ([r for r in old if before is None or r["seq"] < before]
-            + [r for r in rows if r["seq"] > 0])[-limit:]
 
 
 def add(mongo_db, uid: str, cid: str, line: dict, **fields: Any) -> Optional[dict]:
@@ -101,50 +81,36 @@ def add(mongo_db, uid: str, cid: str, line: dict, **fields: Any) -> Optional[dic
 
 
 def has(mongo_db, uid: str, cid: str, name: str, value: str) -> bool:
-    """Whether the line whose `name` (one of `NAMES`) is `value` is in the conversation."""
-    return (_threads(mongo_db, uid).find_one({"_id": cid, f"messages.{name}": value}, {"_id": 1})
-            or _lines(mongo_db, uid).find_one({"conversation_id": cid, name: value}, {"_id": 1})) is not None
+    """Whether the line whose `name` (`client_msg_id` or `reply_to`) is `value` is in the conversation."""
+    return _lines(mongo_db, uid).find_one({"conversation_id": cid, name: value}, {"_id": 1}) is not None
 
 
 def change(mongo_db, uid: str, cid: str, name: str, value: str, fields: dict, drop: tuple = ()) -> bool:
     """Set `fields` on the line whose `name` is `value` and take `drop` off it; False when there
     is no such line."""
-    def ops(prefix: str) -> dict:
-        out = {"$set": {prefix + k: v for k, v in fields.items()}}
-        if drop:
-            out["$unset"] = {prefix + k: "" for k in drop}
-        return out
-    in_array = ops("messages.$.")
-    in_array["$set"]["updated_at"] = _now()     # a move under way sees that the array changed
-    if _threads(mongo_db, uid).update_one({"_id": cid, f"messages.{name}": value}, in_array).matched_count:
-        return True
-    return bool(_lines(mongo_db, uid).update_one({"conversation_id": cid, name: value}, ops("")).matched_count)
+    ops: dict = {"$set": fields}
+    if drop:
+        ops["$unset"] = dict.fromkeys(drop, "")
+    return bool(_lines(mongo_db, uid).update_one({"conversation_id": cid, name: value}, ops).matched_count)
 
 
 def take_out(mongo_db, uid: str, cid: str, name: str, value: str) -> None:
     """The lines whose `name` is `value`, gone."""
-    _threads(mongo_db, uid).update_one({"_id": cid, f"messages.{name}": value},
-                                       {"$pull": {"messages": {name: value}}, "$set": {"updated_at": _now()}})
     _lines(mongo_db, uid).delete_many({"conversation_id": cid, name: value})
 
 
-def drop_last(mongo_db, uid: str, cid: str, rows: List[dict]) -> None:
-    """`rows`, the conversation's last lines as `newest` gave them, gone."""
-    kept_apart = [r["_id"] for r in rows if "_id" in r]
-    if kept_apart:
-        _lines(mongo_db, uid).delete_many({"_id": {"$in": kept_apart}})
-    for _ in range(len(rows) - len(kept_apart)):
-        _threads(mongo_db, uid).update_one({"_id": cid, "messages.0": {"$exists": True}},
-                                           {"$pop": {"messages": 1}, "$set": {"updated_at": _now()}})
+def drop(mongo_db, uid: str, rows: List[dict]) -> None:
+    """`rows`, lines as `newest` gave them, gone."""
+    _lines(mongo_db, uid).delete_many({"_id": {"$in": [r["_id"] for r in rows]}})
 
 
 def delete_all(mongo_db, uid: str, cid: str) -> None:
-    """A deleted conversation's lines (those in the array went with it)."""
+    """A deleted conversation's lines."""
     _lines(mongo_db, uid).delete_many({"conversation_id": cid})
 
 
 def first_matches(mongo_db, uid: str, q: str) -> dict:
-    """{conversation id: its first line with `q` in it}, of the lines kept apart."""
+    """{conversation id: its first line with `q` in it}."""
     return {r["_id"]: r["text"] or "" for r in _lines(mongo_db, uid).aggregate([
         {"$match": contains("text", q)},
         {"$sort": {"conversation_id": 1, "seq": 1}},
