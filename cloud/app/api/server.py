@@ -392,7 +392,7 @@ def create_app(*, mongo_db=None):
             with active_user_profile_context(_profile), turn_timing.step("image_save"):
                 try:
                     result["image"] = attachments.save(img_bytes, "sandy.png", "image/png",
-                                                       source="generated")
+                                                       source=attachments.DRAWN)
                 except attachments.AttachmentError:
                     logger.warning("[web_agent] generated image not saved")
 

@@ -9,7 +9,7 @@ import hashlib
 import io
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from bson import ObjectId
@@ -20,6 +20,8 @@ from app.brain import lang
 from app.brain.when import local_text
 from app.db import configure, get_db
 from app.features import storage_cap
+from app.utils.one_at_a_time import in_turn
+from app.utils.text_query import each_word
 
 logger = logging.getLogger(__name__)
 
@@ -225,14 +227,10 @@ def tag_in_background(photo_id: Any, image_bytes: bytes) -> None:
     submit_background(_bg, _label="photo-tags")
 
 
-def _text_filter(query: str) -> Dict[str, Any]:
-    """Every word of the query in the name, a caption or a tag, matched in the database
-    (so the whole album is searched, not a window of recent photos)."""
-    import re
-
-    fields = ("name", "user_caption", "ai_caption", "tags")
-    return {"$and": [{"$or": [{f: {"$regex": re.escape(tok), "$options": "i"}} for f in fields]}
-                     for tok in query.lower().split()]}
+# What a photo is searched by, and the words that only say it is a photo.
+_PHOTO_TEXT = ("name", "user_caption", "ai_caption", "tags")
+_PHOTO_WORDS = ("صورة", "صور", "صورتي", "ألبوم", "اللي", "فيها", "عن", "من", "في", "على", "هاي", "هديك", "تبعت", "تاع",
+                "photo", "photos", "picture", "pictures", "image", "album", "the", "of", "my", "with", "in")
 
 
 def find_photos(
@@ -242,10 +240,12 @@ def find_photos(
     limit: int = 20,
     before: Optional[Tuple[str, str]] = None,
     group: Optional[str] = None,
+    any_word: bool = False,
 ) -> List[Dict[str, Any]]:
     """يرجّع ميتاداتا الصور المطابقة (الأحدث أولاً). بدون query/tag → كل الصور.
 
-    A page: ``before`` is the last photo of the page before, as ``(created_at, id)``."""
+    Every word of ``query`` is in the photo's words, however it is spelled; with ``any_word`` one
+    is enough. A page: ``before`` is the last photo of the page before, as ``(created_at, id)``."""
     if not is_available():
         return []
     clauses: List[Dict[str, Any]] = [{"chat_id": str(chat_id)}]
@@ -254,7 +254,8 @@ def find_photos(
     if group:
         clauses.append({"groups": str(group)})
     if query and query.strip():
-        clauses.append(_text_filter(query))
+        words = each_word(_PHOTO_TEXT, query, unsaid=_PHOTO_WORDS)
+        clauses += [{"$or": words}] if any_word and words else words
     if before is not None:
         # `save_photo` keeps `created_at` as ISO text in UTC (text order is time order), an
         # older photo may have a datetime: the cursor's time is tried as both. The id is an
@@ -456,6 +457,21 @@ def get_group(chat_id: Any, group_id: Any) -> Optional[Dict[str, Any]]:
     return get_db()[_GROUPS].find_one({"_id": oid, "chat_id": str(chat_id)})
 
 
+def is_picture(data: bytes) -> bool:
+    """Whether these bytes open as a picture."""
+    from PIL import Image  # noqa: PLC0415 (heavy, only needed here)
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            return min(opened.size) > 0
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return False
+
+
+# The same new group sent again this soon is the one just made.
+_SAME_GROUP_S = 30
+
+
+@in_turn(_GROUPS)
 def save_group(chat_id: Any, fields: Dict[str, Any],
                group_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Make a group (no ``group_id``) or change one of his; the group as saved, or None when
@@ -475,6 +491,10 @@ def save_group(chat_id: Any, fields: Dict[str, Any],
         return get_group(cid, group_id)
     if not values.get("title"):
         return None
+    just_made = get_db()[_GROUPS].find_one({"chat_id": cid, "title": values["title"], "story": values.get("story", ""),
+                                            "created_at": {"$gte": now - timedelta(seconds=_SAME_GROUP_S)}})
+    if just_made:
+        return just_made
     doc = {"chat_id": cid, "title": "", "kind": "", "story": "", "people": [], "place": "",
            "date": "", **values, "created_at": now, "updated_at": now}
     doc["_id"] = get_db()[_GROUPS].insert_one(doc).inserted_id
@@ -512,15 +532,11 @@ def delete_group(chat_id: Any, group_id: str) -> bool:
 def find_groups(chat_id: Any, query: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
     """His groups, newest changed first; with ``query``, those whose every word is in the
     title, kind, story, place, date or a person's name."""
-    import re
-
     if get_db() is None:
         return []
     clauses: List[Dict[str, Any]] = [{"chat_id": str(chat_id)}]
     if query and query.strip():
-        fields = (*GROUP_TEXT, "people")
-        clauses += [{"$or": [{f: {"$regex": re.escape(tok), "$options": "i"}} for f in fields]}
-                    for tok in query.lower().split()]
+        clauses += each_word((*GROUP_TEXT, "people"), query, unsaid=_PHOTO_WORDS)
     from pymongo.errors import PyMongoError
 
     try:

@@ -23,6 +23,7 @@ from pymongo.errors import PyMongoError
 from app.blocks._base import new_id, noted, out
 from app.brain.matching import match_key
 from app.db import get_db
+from app.utils.one_at_a_time import in_turn
 from app.utils.tenant_db import scoped
 from app.utils.user_profiles import current_user_id
 
@@ -123,6 +124,7 @@ def room_for(replaces: Optional[str] = None) -> bool:
     return bool(replaces and get(replaces)) or len(active()) < MAX_RULES
 
 
+@in_turn(COLLECTION)
 def add(text: str, *, language: str, source: str = "chat",
         replaces: Optional[str] = None) -> Dict[str, Any]:
     """{"rule", "exists"}: the rule saved, or his rule with the same words already. The rule

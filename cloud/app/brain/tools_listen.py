@@ -25,7 +25,7 @@ from app.brain import lang
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.when import local_text
 from app.features import listen_store as LS
-from app.utils.one_at_a_time import one_at_a_time
+from app.utils.one_at_a_time import in_turn
 
 logger = logging.getLogger(__name__)
 
@@ -300,16 +300,10 @@ def _due(said: str, heard_at: Any):
     return datetime.combine(day, time(9), USER_TZ) if day else None
 
 
+@in_turn("listen_tasks")
 def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("listening is not on for this account")
-    if not ctx.confirmed:
-        return _tasks_add(args, ctx)
-    with one_at_a_time(ctx.user_id, "listen_tasks"):     # two yeses at once: the second finds them there
-        return _tasks_add(args, ctx)
-
-
-def _tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     # On his yes: the session and the tasks he was shown, whatever ended or was added since.
     shown = [i.rpartition(":") for i in ctx.held_ids or []] if ctx.confirmed else []
     row = _session({"listen_id": shown[0][0]} if shown else args, (LS.ENDED, LS.SAVED))

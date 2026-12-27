@@ -14,4 +14,5 @@ PHRASES = {
     "person_note_which": {"ar": "أي ملاحظة عن {name}؟ عندي: {notes}",
                           "en": "Which note about {name}? I have: {notes}"},
     "person_no_notes": {"ar": "ما عندي ملاحظات عن {name}.", "en": "I have no notes about {name}."},
+    "photo_not_a_picture": {"ar": "هاد الملف مش صورة بقدر أفتحها.", "en": "That file isn't a picture I can open."},
 }

@@ -22,9 +22,8 @@ from app.blocks._base import new_id, noted
 from app.brain.matching import match_key
 from app.db import get_db
 from app.utils import flags
-from app.utils.one_at_a_time import one_at_a_time
+from app.utils.one_at_a_time import in_turn
 from app.utils.tenant_db import scoped
-from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -150,13 +149,8 @@ def _another(found: List[Dict[str, Any]], relation: str) -> bool:
                                        and bare(p["relation"]) not in new for p in found)
 
 
-def note(name: str, **what: Any) -> Dict[str, Any]:
-    """`_note`, a name at a time: the same new one sent twice at once is one person."""
-    with one_at_a_time(current_user_id() or "", COLLECTION, match_key(name)):
-        return _note(name, **what)
-
-
-def _note(name: str, *, relation: str = "", work: str = "", note_text: str = "", about: str = "",
+@in_turn(COLLECTION)
+def note(name: str, *, relation: str = "", work: str = "", note_text: str = "", about: str = "",
          via: str = "chat", person_id: str = "") -> Dict[str, Any]:
     """Who ``name`` is, saved or brought up to date: the row, opened. ``person_id`` is the one
     he chose of two with this name, or ``ANOTHER`` for one more by it. Raises Refused: empty,
