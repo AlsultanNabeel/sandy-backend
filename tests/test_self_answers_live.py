@@ -105,7 +105,7 @@ def test_no_model_leaves_an_error_not_a_half_done_turn(brain_db):  # noqa: F811
     with active_user_profile_context(A):
         out = loop.run_turn(PARTS, user_id="userA", chat_id="userA", complete=lambda *a, **k: None)
     with lang.using("ar"):
-        assert out["final_response"] == lang.say("error")
+        assert out["final_response"] == lang.say("no_answer_now")
 
 
 @pytest.mark.parametrize("message", [PARTS, CAN, LAST, "زبط؟", "are you working?"])

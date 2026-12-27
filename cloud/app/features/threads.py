@@ -34,11 +34,15 @@ def there(mongo_db, uid: str, cid: str) -> bool:
 
 def forget(mongo_db, uid: str, cid: str) -> None:
     """The conversation ``cid`` was deleted: what she remembers of it goes too."""
+    from app.blocks import entries
     from app.brain import stm, stops
+    from app.utils.user_profiles import active_user_profile_context, as_user
     if cid in _answering(mongo_db, uid):
         stops.request(uid, cid, "")
     stm.forget(cid, uid)
-    scoped_for(mongo_db, uid, "sandy_entries").delete_many({"kind": "summary", "data.thread_id": cid})
+    with active_user_profile_context(as_user(uid)):
+        for row in entries.of_thread(cid):
+            entries.delete(row)
     mongo_db["sandy_pending_state"].delete_one({"_id": f"{uid}:{cid}", "chat_id": uid})
 
 
