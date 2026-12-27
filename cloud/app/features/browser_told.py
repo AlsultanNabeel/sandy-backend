@@ -215,6 +215,8 @@ def told(row: Dict[str, Any]) -> str:
         return lang.say("fill_expired", site=site, minutes=lang.number(max(1, round(waited / 60))))
     if status == STOPPED:
         return lang.say("fill_stopped", site=site)
+    if status == HANDED and row.get("reason") == browser_guard.PAYMENT:
+        return lang.say("fill_to_pay", site=site)
     if status == HANDED and row.get("summary"):
         # A fill-only site's page, filled and handed to him.
         return lang.say("fill_only", site=site, fields=row["summary"])

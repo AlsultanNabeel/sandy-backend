@@ -27,7 +27,7 @@ from typing import Any, Dict, List
 
 from bs4 import BeautifulSoup
 
-from app.brain import fill_values
+from app.brain import fill_spoken, fill_values
 from app.utils.time import USER_TZ
 
 # Set by the browser on every field and label it does not show (as `web_page.RENDERED_HIDDEN` for words).
@@ -68,6 +68,7 @@ PRINT_JS = """(() => {
 _SKIPPED = {"hidden", "password", "submit", "button", "reset", "image"}
 _TEXTS = {"text", "email", "tel", "number", "url", "search", "date", "time", "datetime-local", "month",
           "week", "textarea", ""}
+_NUMERAL = re.compile(r"-?\d+(?:\.\d+)?")
 CHOICES = {"radio", "checkbox", "select"}
 # A step of a form in steps: the next one, not a send (both languages).
 _STEP = re.compile(r"\b(next|continue|step\s*\d|back|previous)\b|التالي|التالى|متابعة|الخطوة|السابق|رجوع", re.I)
@@ -282,6 +283,12 @@ def checked(fields: List[Dict[str, Any]], rows: List[Dict[str, str]],
         value = row["value"].strip()
         if field is None or not value:
             continue
+        if field["kind"] in ("number", "range"):
+            # The box holds a number alone: «لأربعة» is 4, «كتير» would leave it empty.
+            value = fill_spoken.in_figures(fill_values._norm(value)).strip()
+            if not _NUMERAL.fullmatch(value):
+                refused.append({"field": field["label"] or field["key"], "why": fill_values.WRONG_FIELD})
+                continue
         label = field["label"] or field["key"]
         if field["kind"] in CHOICES:
             at = next((i for i, o in enumerate(field["options"]) if fill_values._same(o, value)), None)

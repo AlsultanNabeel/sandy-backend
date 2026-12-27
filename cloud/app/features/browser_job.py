@@ -62,9 +62,9 @@ from app import config
 from app.db import get_db
 from app.features import allowance
 from app.features.browser_agent import NUDGES, STEP_S, _agent
-from app.features.browser_ask import _breach, _first, _hold
+from app.features.browser_ask import _asked_again, _breach, _first, _hold
 from app.features.browser_fast import _fast
-from app.features.browser_page import LOAD_S
+from app.features.browser_page import LOAD_S, _filled_now
 from app.features.browser_sessions import (
     CLOSE_S, HOLDER, STOP_S, _HELD, _HELD_LOCK, _beating, _release, _session_left, _shut, _spent,
 )
@@ -438,7 +438,11 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                 outcome = _breach(gate)
             outcome = _ending(row["_id"], outcome or {"status": STOPPED})
             if outcome.get("status") == HANDED:
+                before = await _filled_now(client, tab) if asked else []
                 outcome = await _handing(row, gate, stopped, user_id)
+                if outcome.get("status") == HELD and asked:
+                    # What he typed himself while the question waited is what it asks about now.
+                    await _asked_again(row, gate, asked, before, await _filled_now(client, tab))
             if outcome.get("status") in (HELD, APPROVED) and asked:
                 # He gave the page back while his yes was awaited: the same question still waits.
                 waiting = True
@@ -446,6 +450,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             if outcome.get("more"):
                 # His yes opened the next page of the order: she goes on there, at most `MORE_PAGES`.
                 more += 1
+                row["steps_used"] = 0
                 if more > MORE_PAGES:
                     return {"status": FAILED, "reason": "more"}
                 gate.next_page()

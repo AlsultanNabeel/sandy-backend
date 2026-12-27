@@ -26,13 +26,17 @@ _NAME_JS = """(e) => {
   }"""
 # Every field of the page as it is filled, read back from it: its name, its value (the options
 # ticked of a group, the one picked of a list) and whether it is required; never a password or a
-# hidden field.
+# hidden field, and a file only when the form requires one and has none (``file``).
 _FILLED_JS = """(() => {
   const name = %(name)s;
   const out = [], groups = {};
   for (const el of document.querySelectorAll("input, select, textarea")) {
     const type = (el.type || "").toLowerCase();
-    if (["password", "hidden", "submit", "button", "reset", "image", "file"].includes(type)) continue;
+    if (["password", "hidden", "submit", "button", "reset", "image"].includes(type)) continue;
+    if (type === "file") {
+      if (el.required && !el.files.length) out.push({field: name(el), value: "", required: true, file: true});
+      continue;
+    }
     if (type === "radio" || type === "checkbox") {
       const set = el.closest("fieldset"), legend = set && set.querySelector("legend");
       const title = (legend ? legend.innerText.trim() : "") || el.name || name(el);

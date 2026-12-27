@@ -53,4 +53,11 @@ PHRASES = {
     "robot_update_weak_signal": {"ar": "واي فاي الروبوت ضعيف، فما رح ينزّل التحديث هلّق. قرّبه من الراوتر، أو قلّي حدّثيه هلّق وبنزّله على الضعيف.",
                                  "en": "Your robot's Wi-Fi is weak, so it won't download the update now. Move it closer to the router, or tell me to update it anyway."},
     "voice_done_untold": {"ar": "(المكالمة سكّرت قبل ما أقلّك) {what}", "en": "(the call ended before I could tell you) {what}"},
+    "fill_to_pay": {"ar": "انفتحت صفحة الدفع على {site}. ما اندفع شي ولا انشرى شي لسا: الدفع بإيدك إنت، أنا ما بكتب "
+                          "بطاقات. كمّل من «متصفح ساندي».",
+                    "en": "The payment page on {site} is open. Nothing is paid or bought yet: paying is yours to do, I "
+                          "never type a card. Carry on from «Sandy's browser»."},
+    "fill_file": {"ar": "النموذج على {site} لازمه ملف بـ{fields}، وأنا ما بقدر أرفق ملفات. ما بعتت شي، عبّيه إنت من صفحة الموقع.",
+                  "en": "The form on {site} needs a file in {fields}, and I can't attach files. I sent nothing; fill "
+                        "it yourself on the site."},
 }
