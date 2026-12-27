@@ -4300,6 +4300,8 @@ so folders are organisation only.
   when the server has the purchase, asked a few times while the webhook lands; a failed refresh keeps
   the known status; the store's error shows on the paywall).
 - `Localization/`: one `L10n+<Area>.swift` per feature. Arabic/English, RTL/LTR.
+  `App/WindowDirection.swift` puts the app language's direction on the window: sheets, bars and menus
+  take theirs from it, not from the environment, so they are right with the phone in another language.
   `Localization/Digits.swift` is the one reading of a typed number (Arabic-Indic and Persian
   digits; a comma or ٬ groups thousands; a point or ٫ starts the fraction); every numeric field
   goes through it instead of `Int(…)` / `Double(…)`, which return nil for «٥٠».
