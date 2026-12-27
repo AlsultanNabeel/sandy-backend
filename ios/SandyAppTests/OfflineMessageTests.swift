@@ -57,6 +57,7 @@ final class OfflineMessageTests: XCTestCase {
         let line = try XCTUnwrap(store.messages.first { $0.role == "user" })
         XCTAssertTrue(line.failed)
         XCTAssertNotNil(line.offlineSince, "a line that found no internet waits for it")
+        XCTAssertEqual(store.errorMessage, "", "it sends itself: he is not told to send it again")
         return line
     }
 

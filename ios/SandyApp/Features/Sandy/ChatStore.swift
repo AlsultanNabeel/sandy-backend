@@ -296,9 +296,11 @@ final class ChatStore: ObservableObject {
             messages[idx].failedSend = clientMsgID
             keepOrForget(api, error, at: idx, cid: cid, clientMsgID: clientMsgID)
         }
-        errorMessage = errorLine(error)
+        // One that goes by itself says so on the line: no «send it again» under it.
+        let waits = messages.first { $0.id == userLineID }.map { $0.offlineSince != nil && !asksFirst($0) } ?? false
+        errorMessage = waits ? "" : errorLine(error)
         ReviewPrompter.shared.noteError()
-        Announce.say(errorMessage)
+        Announce.say(waits ? LanguageManager.shared.s("chat.offline.waiting") : errorMessage)
         Haptics.play(.failure)
     }
 
