@@ -137,6 +137,17 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual((body["ids"] as? [String])?.sorted(), ["a", "b"])
     }
 
+    func testOnlyARepeatThatNeverEndsIsLeftToThePhone() {
+        XCTAssertEqual(NotificationRepeat(rrule: "FREQ=DAILY"), .daily)
+        XCTAssertEqual(NotificationRepeat(rrule: "RRULE:FREQ=WEEKLY;BYDAY=MO"), .weekly)
+        XCTAssertEqual(NotificationRepeat(rrule: "FREQ=MONTHLY;BYMONTHDAY=5"), .monthly)
+        for rule in ["FREQ=DAILY;COUNT=5", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270101T000000Z",
+                     "FREQ=MONTHLY;BYMONTHDAY=-1", "FREQ=MONTHLY;BYMONTHDAY=1,15",
+                     "FREQ=DAILY;BYHOUR=8,20", "FREQ=DAILY;INTERVAL=2"] {
+            XCTAssertEqual(NotificationRepeat(rrule: rule), .none, rule)
+        }
+    }
+
     /// S8: a reminder pushed by the server opened Today, not the reminders.
     func testAReminderPushOpensTheReminders() {
         XCTAssertEqual(NotificationManager.route(kind: "reminder", identifier: "x"), .reminders)
