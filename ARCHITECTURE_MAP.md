@@ -1750,7 +1750,9 @@ Who calls what:
   (soft, seven days), `/<id>/rows` a page at a time (`where`/`sort` as JSON, `limit`, an offset
   `cursor`, `next`) and add (its id again gives back the row), `/<id>/rows/<rid>` `PATCH`
   `{set, add}` / `DELETE`, `/<id>/query` (`table_query` itself), `/<id>/export?format=csv`,
-  `/<id>/versions`, `/<id>/restore` `{steps}`; a refused value is 400 `{error: its code, message:
+  `/<id>/versions`, `/<id>/restore` `{steps}`, `/deleted` (those that can still come back, with the
+  day each goes for good) and `/<id>/undelete` (its drop stepped back from, once: a second tap
+  changes nothing; 409 `name_taken`); his pages have the same two; a refused value is 400 `{error: its code, message:
   its `table_<code>` sentence}`, missing 404, busy 503, a name taken 409; a check sent from the
   Tasks screen goes through `tools_tasks.kept_check`, so a table's is kept by its ids and
   another user's table is `bad_check`; `tests/test_tables_api.py`, `tests/test_tables_isolation.py`),

@@ -4,6 +4,8 @@ rows page by page, the query, the file, the versions and a step back; and the ac
 delete and reset take them."""
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
@@ -50,7 +52,8 @@ ROUTES = [("GET", "/api/tables"), ("POST", "/api/tables"), ("GET", f"/api/tables
           ("GET", f"/api/tables/{TID}/rows"), ("POST", f"/api/tables/{TID}/rows"),
           ("PATCH", f"/api/tables/{TID}/rows/{RID}"), ("DELETE", f"/api/tables/{TID}/rows/{RID}"),
           ("POST", f"/api/tables/{TID}/query"), ("GET", f"/api/tables/{TID}/export"),
-          ("GET", f"/api/tables/{TID}/versions"), ("POST", f"/api/tables/{TID}/restore")]
+          ("GET", f"/api/tables/{TID}/versions"), ("POST", f"/api/tables/{TID}/restore"),
+          ("GET", "/api/tables/deleted"), ("POST", f"/api/tables/{TID}/undelete")]
 
 
 @pytest.mark.parametrize("method,path", ROUTES)
@@ -237,3 +240,55 @@ def test_the_same_row_or_change_sent_twice_at_once_is_saved_and_says_so(c, monke
     # A change that was not made is still refused.
     monkeypatch.setattr(tables, "change", lambda *a, **k: (_ for _ in ()).throw(table_fields.TableError("busy")))
     assert c.patch(f"/api/tables/{TID}", json={"rename": "غيره"}, headers=_h()).status_code == 503
+
+
+# ── the deleted ones ─────────────────────────────────────────────────────────
+
+def test_a_deleted_table_is_listed_and_comes_back_with_its_rows(c):
+    _made(c)
+    for name in ("رز", "سكر"):
+        _row(c, name, 3)
+    c.delete(f"/api/tables/{TID}", headers=_h())
+    [gone] = c.get("/api/tables/deleted", headers=_h()).get_json()["tables"]
+    assert gone["id"] == TID and gone["name"] == "المخزون" and gone["rows"] == 2 and gone["until"] > gone["deleted_at"]
+    assert c.get("/api/tables/deleted", headers=_h("userB")).get_json() == {"tables": []}
+    assert c.post(f"/api/tables/{TID}/undelete", headers=_h("userB")).status_code == 404
+    r = c.post(f"/api/tables/{TID}/undelete", headers=_h())
+    assert r.status_code == 200 and r.get_json()["table"]["rows"] == 2
+    assert c.get("/api/tables/deleted", headers=_h()).get_json() == {"tables": []}
+    assert c.get(f"/api/tables/{TID}/rows", headers=_h()).get_json()["count"] == 2
+
+
+def test_bringing_a_table_back_twice_steps_back_once(c):
+    """The step back itself goes one further each time: a second tap undid a change of his."""
+    _made(c)
+    _row(c, "رز", 3)
+    c.delete(f"/api/tables/{TID}", headers=_h())
+    for _ in range(2):
+        assert c.post(f"/api/tables/{TID}/undelete", headers=_h()).get_json()["table"]["rows"] == 1
+
+
+def test_a_table_whose_name_was_taken_stays_deleted_and_says_so(c):
+    _made(c)
+    c.delete(f"/api/tables/{TID}", headers=_h())
+    c.post("/api/tables", json={"name": "المخزون", "fields": FIELDS}, headers=_h())
+    r = c.post(f"/api/tables/{TID}/undelete", headers=_h())
+    assert r.status_code == 409 and r.get_json()["error"] == "name_taken" and "المخزون" in r.get_json()["message"]
+    assert len(c.get("/api/tables/deleted", headers=_h()).get_json()["tables"]) == 1
+
+
+def test_two_deleted_tables_of_one_name_are_both_listed(c):
+    for _ in range(2):
+        made = c.post("/api/tables", json={"name": "المخزون", "fields": FIELDS}, headers=_h()).get_json()["table"]
+        c.delete(f"/api/tables/{made['id']}", headers=_h())
+    assert len(c.get("/api/tables/deleted", headers=_h()).get_json()["tables"]) == 2
+
+
+def test_a_table_past_its_days_is_neither_listed_nor_brought_back(c, brain_db):  # noqa: F811
+    """The database takes a row a while after its time: until then it is gone all the same."""
+    _made(c)
+    c.delete(f"/api/tables/{TID}", headers=_h())
+    brain_db["sandy_tables"].update_one({"_id": TID}, {"$set": {"expire_at": datetime(2026, 1, 1)}})
+    assert c.get("/api/tables/deleted", headers=_h()).get_json() == {"tables": []}
+    r = c.post(f"/api/tables/{TID}/undelete", headers=_h())
+    assert r.status_code == 404 and r.get_json()["error"] == "gone_for_good"

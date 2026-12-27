@@ -180,7 +180,8 @@ stock table with item, quantity and price". Then add rows, change them, ask ques
   and about the same amount as one already there.
 - Export to CSV.
 - Renaming a field breaks nothing: a task or a page that reads it follows the rename.
-- A dropped table waits seven days; «رجّعي الجدول اللي انحذف» brings it back.
+- A dropped table waits seven days; «رجّعي الجدول اللي انحذف» brings it back. So does its button
+  under «المحذوفة», below his tables and pages in the app, where the deleted pages are too.
 
 In the app a table is a grid you can scroll and sort.
 

@@ -76,6 +76,10 @@ private struct TableVersionsResponse: Decodable { let fields: [TableVersion] }
 private struct NewTable: Encodable { let id: String; let name: String; let fields: [NewTableField] }
 private struct NewRow: Encodable { let id: String; let values: [String: JSONValue] }
 private struct RowChange: Encodable { let set: [String: JSONValue] }
+private struct DeletedTablesResponse: Decodable {
+    struct Row: Decodable { let id: String; let name: String; let rows: Int; let until: String }
+    let tables: [Row]
+}
 private struct RestoreBody: Encodable { let steps: Int }
 
 extension APIClient {
@@ -132,6 +136,17 @@ extension APIClient {
     func tableVersions(id: String) async throws -> [TableVersion] {
         let r: TableVersionsResponse = try await fetch(tablePath(id) + "/versions")
         return r.fields
+    }
+
+    /// The dropped ones that can still come back, newest first.
+    func deletedTables() async throws -> [DeletedPage] {
+        let r: DeletedTablesResponse = try await fetch("/api/tables/deleted")
+        return r.tables.map { DeletedPage(id: $0.id, isTable: true, name: $0.name, count: $0.rows, until: $0.until) }
+    }
+
+    /// Back with its rows; sent twice, the second changes nothing.
+    func undeleteTable(id: String) async throws {
+        try await send(tablePath(id) + "/undelete", method: "POST")
     }
 
     func restoreTable(id: String, steps: Int = 1) async throws {

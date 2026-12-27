@@ -248,4 +248,49 @@ final class TablesTests: XCTestCase {
         XCTAssertEqual(store.rows.count, 2, "the older answer wiped the row just added")
         XCTAssertTrue(store.hasMore)
     }
+
+    // MARK: - The deleted ones
+
+    private func deletedStore(_ api: APIClient) async -> DeletedPagesStore {
+        StubNetwork.install { request in
+            let body = request.url?.path == "/api/tables/deleted"
+                ? #"{"tables": [{"id": "t1", "name": "المخزون", "rows": 12, "#
+                    + #""deleted_at": "2026-12-26T10:00:00+00:00", "until": "2027-01-02T10:00:00+00:00"}]}"#
+                : #"{"boards": [{"id": "b1", "title": "المحل", "icon": "cart", "pieces": 3, "version": 1, "#
+                    + #""deleted_at": "2026-12-27T10:00:00+00:00", "until": "2027-01-03T10:00:00+00:00"}]}"#
+            return (200, Data(body.utf8))
+        }
+        let store = DeletedPagesStore()
+        await store.load(tables: true, boards: true, api: api)
+        return store
+    }
+
+    func testTheDeletedTablesAndPagesAreTogetherNewestFirst() async throws {
+        let store = await deletedStore(TestClient.make())
+        XCTAssertEqual(store.pages.map(\.name), ["المحل", "المخزون"])
+        let table = try XCTUnwrap(store.pages.last)
+        let end = try XCTUnwrap(NotificationManager.parseISO(table.until))
+        XCTAssertEqual(table.daysLeft(now: end.addingTimeInterval(-86_400 * 2 - 60)), 3)
+        XCTAssertEqual(table.daysLeft(now: end.addingTimeInterval(-60)), 1)
+    }
+
+    func testBringingOneBackTakesItOffTheList() async throws {
+        let api = TestClient.make()
+        let store = await deletedStore(api)
+        StubNetwork.install(json: #"{"table": {}}"#)
+        let back = await store.bringBack(try XCTUnwrap(store.pages.last), api: api)
+        XCTAssertTrue(back)
+        XCTAssertEqual(paths(), ["POST /api/tables/t1/undelete"])
+        XCTAssertEqual(store.pages.map(\.id), ["b1"])
+    }
+
+    func testOneWhoseNameWasTakenStaysAndSaysWhy() async throws {
+        let api = TestClient.make()
+        let store = await deletedStore(api)
+        StubNetwork.install(status: 409, json: #"{"error": "name_taken", "message": "عندك صفحة تانية بهالاسم"}"#)
+        let back = await store.bringBack(try XCTUnwrap(store.pages.first), api: api)
+        XCTAssertFalse(back)
+        XCTAssertEqual(store.pages.count, 2)
+        XCTAssertEqual(store.notice, "عندك صفحة تانية بهالاسم")
+    }
 }

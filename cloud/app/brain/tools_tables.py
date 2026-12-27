@@ -61,8 +61,8 @@ SCHEMAS: List[Dict[str, Any]] = [
          "pinned": _PINNED,
          "rows": {"type": "array", "items": _PAIRS, "description": "صفوف أولى إذا حكاها"}},
          "required": ["name", "fields"]}},
-    {"name": "table_list", "description": "جداوله وعدد صفوفها؛ مع table: حقوله وأنواعها.",
-     "parameters": {"type": "object", "properties": {"table": _TABLE}, "required": []}},
+    {"name": "table_list", "description": "جداوله وعدد صفوفها؛ مع table: حقوله وأنواعها؛ deleted: المحذوفة اللي لسا بترجع.",
+     "parameters": {"type": "object", "properties": {"table": _TABLE, "deleted": {"type": "boolean"}}, "required": []}},
     {"name": "table_change",
      "description": "غيّري اسم جدول أو حقوله، أو احذفي الجدول كله (drop_table، بيستنى موافقته).",
      "parameters": {"type": "object", "properties": {
@@ -174,6 +174,11 @@ def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def _list(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
+    if args.get("deleted") is True:
+        gone = [{"id": t["id"], "name": t["name"], "rows": t["rows"], "gone_for_good_at": t["expire_at"].isoformat()}
+                for t in tables.dropped()]
+        return {"ok": True, "read": True, "tables": gone,
+                **({} if gone else {"reply": lang.say("table_deleted_none")})}
     if args.get("table"):
         t = tables.find(args["table"])
         return {"ok": True, "read": True, "table": t["id"], "name": t["name"],
@@ -431,7 +436,7 @@ def _step(t: Dict[str, Any], e: Dict[str, Any]) -> str:
 
 
 def _restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    t = tables.find(args.get("table"), dropped=True)
+    t = tables.find(args.get("table"), gone_too=True)
     steps = max(1, min(int(args.get("steps") or 1), 20))
     plan = table_versions.restore_plan(t["id"], steps)
     if not plan:
