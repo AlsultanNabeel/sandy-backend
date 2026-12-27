@@ -295,7 +295,8 @@ def _system_instruction_body(chat_id: str, gate_on: bool) -> str:
                     (_t.perf_counter() - _t0) * 1000)
 
     from app.brain import reply_length
-    from app.brain.context import TOOL_WORDS_RULE, facts_block, profile_block
+    from app.brain.prompt_rules import TOOL_WORDS_RULE
+    from app.brain.context import facts_block, profile_block
     from app.brain.persona import build_effective_persona, dialect_line
 
     # First: the live model picks its reply's language from what it heard (`speech_lang`).

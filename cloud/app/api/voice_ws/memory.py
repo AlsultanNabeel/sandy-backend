@@ -119,9 +119,10 @@ def session_context(history: Optional[List[Dict[str, Any]]] = None,
     marks seen what it held and nothing that came after (`brief_told`)."""
     from app.brain import (tools_boards, tools_browser, tools_connections, tools_jobs, tools_learning, tools_people,
                            tools_radio, tools_skills, tools_tables, tools_tasks)
-    from app.brain.context import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
-                                   RADIO_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE, devices_line,
-                                   skills_block)
+    from app.brain.context import skills_block
+    from app.brain.context_state import devices_line
+    from app.brain.prompt_rules import (BOARDS_RULE, BROWSER_RULE, JOBS_RULE, LEARNING_RULE, PEOPLE_RULE,
+                                        RADIO_RULE, SKILLS_RULE, TABLES_RULE, TASKS_RULE)
     from app.features import day_brief
     from app.features.rules_store import rules_block
     from app.utils.time_awareness import time_awareness_block

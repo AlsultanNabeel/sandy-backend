@@ -717,7 +717,7 @@ def not_coming() -> None:
 
 
 def coming_line(now: Optional[datetime] = None) -> str:
-    """The state block's line while he is on his way home (`brain/context.state_block`), or ""."""
+    """The state block's line while he is on his way home (`brain/context_state.state_block`), or ""."""
     from app.brain import lang
     from app.utils.time import zone_for
     from app.utils.user_profiles import current_user_id

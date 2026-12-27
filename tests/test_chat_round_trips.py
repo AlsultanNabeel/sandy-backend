@@ -14,7 +14,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 from round_trips import in_a_row, slow_db
 
 from app.blocks import items
-from app.brain import context
+from app.brain import context, context_memory
 from app.features import people_store, users_store
 from app.utils import request_cache
 from app.utils.user_profiles import active_user_profile_context
@@ -36,7 +36,7 @@ def test_the_prompt_waits_on_four_trips_at_most(brain_db, every_switch, monkeypa
         people_store.note("أحمد", relation="صاحبي")
         # As a chat request: his account row was read at sign-in and is kept for the request.
         with request_cache.scope(), slow_db(monkeypatch) as trips, \
-                context.lookup_ahead(message, "userA"):
+                context_memory.lookup_ahead(message, "userA"):
             users_store.get_user("userA")
             # Every read of the prompt: the results, the steady blocks, what is open now
             # (the habits' progress among it), his memory and the person he named.

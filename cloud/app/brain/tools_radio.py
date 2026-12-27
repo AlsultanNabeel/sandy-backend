@@ -1,7 +1,7 @@
 """The radio as two brain tools (phase six, `features/radio_store`): `radio_play` finds a station
 and plays it on the phone or the robot, `radio_control` does the rest (stop, next, louder,
 quieter, a volume, what plays, the sleep timer, his favourite). With the ``radio`` switch on, in
-the chat and on the call (`tools._switched`); `context.RADIO_RULE` says when.
+the chat and on the call (`tools._switched`); `prompt_rules.RADIO_RULE` says when.
 
 No question first: nothing is paid, sent or deleted, and the reply says what plays. One station
 per account: a new one replaces any other, phone or robot. A mood plays from the curated file

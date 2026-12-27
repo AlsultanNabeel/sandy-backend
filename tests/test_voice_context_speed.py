@@ -21,12 +21,12 @@ def _slow(text, together=None):
 
 
 def test_the_context_reads_run_together_and_are_timed(monkeypatch, caplog):
-    from app.brain import context
+    from app.brain import context, context_state
     from app.features import day_brief, rules_store
     together = threading.Barrier(_TOGETHER, timeout=5)
 
     monkeypatch.setattr(memory, "get_voice_identity", lambda: "userA")
-    monkeypatch.setattr(context, "devices_line", _slow("DEVICES", together))
+    monkeypatch.setattr(context_state, "devices_line", _slow("DEVICES", together))
     monkeypatch.setattr(context, "skills_block", _slow("SKILLS", together))
     monkeypatch.setattr(rules_store, "rules_block", _slow("RULES", together))
     monkeypatch.setattr(day_brief, "call_brief", _slow({"x": 1}, together))
@@ -43,11 +43,11 @@ def test_the_context_reads_run_together_and_are_timed(monkeypatch, caplog):
 
 
 def test_the_context_keeps_its_order(monkeypatch):
-    from app.brain import context
+    from app.brain import context, context_state
     from app.features import day_brief, rules_store
 
     monkeypatch.setattr(memory, "get_voice_identity", lambda: "userA")
-    monkeypatch.setattr(context, "devices_line", lambda: "DEVICES")
+    monkeypatch.setattr(context_state, "devices_line", lambda: "DEVICES")
     monkeypatch.setattr(context, "skills_block", lambda who: "SKILLS")
     monkeypatch.setattr(rules_store, "rules_block", lambda who: "RULES")
     monkeypatch.setattr(day_brief, "call_brief", lambda who: {"x": 1})

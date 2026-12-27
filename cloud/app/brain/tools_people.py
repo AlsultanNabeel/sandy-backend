@@ -1,7 +1,7 @@
 """The people he talks about, as brain tools (phase nine, `features/people_store`): who someone is
 to him kept at once (`person_note`), read back (`person_recall`), forgotten at once with
 «تراجعي» (`person_forget`). Two of the same name ask which one. In the chat and on the call,
-with the ``people`` switch on (`tools._switched`); `context.PEOPLE_RULE` says when.
+with the ``people`` switch on (`tools._switched`); `prompt_rules.PEOPLE_RULE` says when.
 """
 from __future__ import annotations
 

@@ -73,13 +73,13 @@ def test_a_habit_counts_only_from_the_day_it_was_added(tenant):
 
 
 def test_the_app_and_sandy_read_the_same_numbers(tenant, monkeypatch):
-    from app.brain import context
+    from app.brain import context_state
     read = _habit("قراءة")
     _keep(read, 1)
     _keep(read, 2)
     monkeypatch.setattr(habits, "progress", lambda now=None: {"committed_days": 2, "streak": 2,
                                                               "base_committed": 2, "base_streak": 2})
-    assert "2 يوم التزم" in context.state_block() and "السلسلة هلأ 2" in context.state_block()
+    assert "2 يوم التزم" in context_state.state_block() and "السلسلة هلأ 2" in context_state.state_block()
 
 
 def test_an_archived_habit_is_not_waited_for(tenant):

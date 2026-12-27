@@ -9,7 +9,7 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app.blocks import entries, items, schedules
-from app.brain import context, tools
+from app.brain import context_state, tools
 from app.brain.ctx import TurnCtx
 from app.utils import time as T
 from app.utils.user_profiles import active_user_profile_context
@@ -86,7 +86,7 @@ def test_a_long_list_still_shows_the_newest_and_the_soonest(tenant):
     soon = items.add("tasks", "موعد قريب", due=datetime.now(timezone.utc) + timedelta(hours=2),
                      created_at=old - timedelta(days=1))
     newest = items.add("tasks", "أحدث مهمة")
-    block = context.state_block()
+    block = context_state.state_block()
     assert f"#{soon}" in block and f"#{newest}" in block
 
 
@@ -141,7 +141,7 @@ def test_an_alarm_reminder_is_marked_and_can_be_unmarked(tenant):
     assert schedules.get(out["id"])["payload"] == {"important": True}      # keeps to a Focus
     loud = _run("schedule", kind="reminder", text="الطيارة", in_minutes=90, important=True, break_focus=True)
     assert schedules.get(loud["id"])["payload"] == {"important": True, "break_focus": True}
-    assert "منبه" in context.state_block()
+    assert "منبه" in context_state.state_block()
     _run("schedule_update", id=out["id"], important=False, confirmed=True)
     assert schedules.get(out["id"])["payload"]["important"] is False
 

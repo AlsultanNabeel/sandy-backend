@@ -14,7 +14,7 @@ from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_repl
 from app import notify
 from app.blocks import schedules, tasks
 from app.brain import background, lang, loop, task_runner, tools, tools_browser, voice
-from app.brain.context import BROWSER_RULE
+from app.brain.prompt_rules import BROWSER_RULE
 from app.brain.ctx import TurnCtx
 from app.features import web_page
 from app.utils.user_profiles import active_user_profile_context

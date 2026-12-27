@@ -8,11 +8,9 @@ to store for the next turn, and any image a tool made.
 from __future__ import annotations
 
 import contextvars
-import json
 import logging
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
@@ -23,10 +21,12 @@ from app.blocks import _base as blocks_base
 from app.blocks import changes, events
 from app.utils.ltm_crypto import decrypt_field
 from app.brain import (confirm, context, future, hard_talk, honesty, lang, language_guard, model, parts, past_turns, quick_answer,
-                       refusals, router, said_with, self_answer, sources, step_lines, stm, stops, tool_groups, tools, tools_browser,
+                       router, said_with, self_answer, sources, stm, stops, tools, tools_browser,
                        tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
+from app.brain.loop_held import asked_first, done_part, resolve_pending
+from app.brain.loop_steps import run_loop
 from app.features import day_brief, jobs, rules_store, trace_store, users_store
 from app.utils.tenant_version import turn_scope
 from app.utils import turn_timing
@@ -34,322 +34,10 @@ from app.utils.thread_pool import at_once
 
 logger = logging.getLogger(__name__)
 
-MAX_STEPS = 6
-# What runs first in a step whatever order the model wrote it in: a table made, then a table's
-# fields changed, then the rest (a page that shows them).
-_FIRST = {"table_create": 0, "table_change": 1}
-# Slow tools that touch nothing another call reads: several in one step run side by side.
-# Not `image`: a turn draws one, and two at once could both find none drawn yet.
-SIDE_BY_SIDE = frozenset({"web_search", "weather", "recall", "summarize", "device_state", "table_query"})
-# Tools that only look something up and take a while. When the first step calls only these and
-# the model wrote a line with them (`context.LOOKUP_LINE_RULE`), that line has already streamed:
-# it stays on top of the answer instead of being wiped when the second call starts, so his
-# first words come before the tool and the second call, not after. Never before a change: a
-# line said ahead of an add or a delete would be a promise the tool may not keep.
-LOOKUP_TOOLS = SIDE_BY_SIDE | {"page_read", "person_recall", "service_read", "self_state"}
-
-
-def _for_model(result: Dict[str, Any]) -> str:
-    return json.dumps(result, ensure_ascii=False, default=str)
-
-
-def _assistant_msg(reply: model.Reply) -> Dict[str, Any]:
-    msg = {"role": "assistant", "content": reply.text or None, "tool_calls": [
-        {"id": c.id, "type": "function",
-         "function": {"name": c.name, "arguments": json.dumps(c.args, ensure_ascii=False)}}
-        for c in reply.tool_calls]}
-    if reply.items:
-        # The Responses API's own answer, sealed reasoning included (`brain/responses.py`).
-        msg["_items"] = reply.items
-    return msg
-
-
-# What the model reads for a held call: the system asks, the model goes on with the rest.
-HELD_NOTE = ("مستنّي تأكيده؛ النظام بيسأله بآخر الرد. ما تسأليه انتِ، وما تحكي إنه انعمل، "
-             "وما تعيدي هالأداة، وكمّلي باقي طلبه إذا في.")
-
-# What the model reads when its whole answer was a promise («خليني أشوف») with no tool called.
-PROMISE_NOTE = ("[حكيتي إنك رح تشوفي أو تعملي وما ناديتي أداة، والدور بيخلص هون. نادي الأداة هلأ، أو "
-                "جاوبي جواب كامل بلا وعد. You promised and called no tool: call it now, or answer "
-                "in full. Reply in his language.]")
-
 
 # A turn's model steps share this long. With a slow tool after the last of them it stays under the
 # send ledger's own limit (`conversations_api._TURN_STALE_S`), past which a resend runs it again.
 TURN_S = 90
-
-
-def _run_loop(messages: List[Dict[str, Any]], ctx: TurnCtx,
-              complete: Callable, stopped: Callable[[], bool] = lambda: False,
-              single: bool = False) -> Dict[str, Any]:
-    """{"text", "pending", "tools"} after at most MAX_STEPS model calls. Once the app
-    stops the reply (`stopped`), no further tool or model call runs.
-
-    A bulk change that waits for a yes does not end the turn: the rest of the request still
-    runs, every held action joins one question, and the reply is the model's answer (or,
-    with none, what the tools did) plus that question, which is ours, never the model's."""
-    hooks = model.stream_hooks()
-    on_text = None
-    if hooks:
-        hooks[0]()
-        on_text = hooks[1]
-    # The line the first step streamed ahead of its lookups, kept above the answer (`LOOKUP_TOOLS`).
-    said = ""
-    nudged = False
-    used: List[str] = []
-    replies: List[str] = []
-    held: Optional[Dict[str, Any]] = None
-    with turn_timing.step("tools_spec"):
-        # The core, what his message points at, and `more_tools` for the rest (`tool_groups`).
-        turn = tool_groups.Turn(tools.openai_tools(ctx.user_id), ctx.message,
-                                thread_id=ctx.thread_id, with_image=ctx.with_image)
-    # The groups this turn used stay sent in the conversation's next turns, however it ends.
-    try:
-        on_step = model.step_hook()
-        lines = step_lines.offered(ctx.user_id)
-        for step in range(MAX_STEPS):
-            if step and stopped():
-                return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
-            # Once something is held the reply is ours, so nothing of the model's is streamed.
-            shown = None if held or on_text is None else _after(said, on_text)
-            with turn_timing.step("model"):
-                reply = refusals.step(complete, messages, turn.specs, shown, first=not step)
-            if reply is None:
-                if held is not None:
-                    return _settled(replies, held, used)
-                if replies or any(name not in LOOKUP_TOOLS for name in ctx.worked):
-                    # Part of it is done: he hears what, never a bare error he would answer by
-                    # asking for all of it again. Not an error either, or a resend would run it twice.
-                    return {"text": "\n".join([*replies, lang.say("after_writes")]), "pending": None,
-                            "tools": used}
-                return {"text": lang.say("no_answer_now"), "pending": None, "tools": used, "error": True}
-            if not reply.tool_calls:
-                if held is None and not nudged and honesty.promises(reply.text, ctx.worked):
-                    nudged = True
-                    messages += [{"role": "assistant", "content": reply.text},
-                                 {"role": "system", "content": PROMISE_NOTE}]
-                    continue
-                if held is not None:
-                    # The model's answer to the rest of the line stays (it has the tools'
-                    # results), then the question; its own words replace the tools' replies. What
-                    # it says of the held step itself («…ناطرة موافقتك») goes: the question says it
-                    # once.
-                    said = confirm.unasked(reply.text or "")
-                    return _settled([said] if said else replies, held, used)
-                # On a yes that carries his request on (`_carry_note`), nothing left is no reply.
-                quiet = ctx.artifacts.get("carried")
-                text = reply.text or ("" if quiet else lang.say("gave_up"))
-                if reply.cut and reply.text:
-                    text = f"{text}\n\n{lang.say('reply_cut')}"
-                return {"text": _joined_line(said, text), "pending": None, "tools": used, "alone": bool(reply.refused)}
-            if not step and on_text is not None and reply.text and \
-                    all(c.name in LOOKUP_TOOLS for c in reply.tool_calls):
-                said = reply.text
-            messages.append(_assistant_msg(reply))
-            slow = [c for c in reply.tool_calls if c.name in SIDE_BY_SIDE]
-            if on_step and lines and len(slow) >= 2:
-                # Run side by side, said in one line before they run.
-                on_step(slow[0].name, step_lines.joined([(c.name, c.args) for c in slow]))
-            with turn_timing.step("tools"):
-                early = _run_side_by_side(reply.tool_calls, ctx)
-            # A table made in this step comes before what checks it (its alert) or shows it (a page),
-            # and a table's new field before the page that shows it, whatever the order the model
-            # wrote them in.
-            answered = True
-            for call in sorted(reply.tool_calls, key=lambda c: _FIRST.get(c.name, len(_FIRST))):
-                if stopped():
-                    return {"text": "\n".join(replies), "pending": None, "tools": used, "stopped": True}
-                used.append(call.name)
-                if on_step and not lines:
-                    on_step(call.name)
-                elif on_step and call.id not in early:
-                    on_step(call.name, step_lines.line(call.name, call.args))
-                result = early.get(call.id)
-                if call.name == tool_groups.MORE:
-                    result = turn.load(call.args.get("group"))
-                elif not result:
-                    with turn_timing.step("tools"):
-                        result = tools.execute(call.name, call.args, ctx)
-                answered &= quick_answer.stands(call.name, call.args, result, single)
-                held, waiting = _hold(held, call.name, call.args, result)
-                if waiting:
-                    result = {"ok": False, "held": True, "note": HELD_NOTE}
-                elif result.get("reply"):
-                    replies.append(result["reply"])
-                messages.append({"role": "tool", "tool_call_id": call.id,
-                                 "content": _for_model(result)})
-            if held is None and answered and set(used) <= quick_answer.NAMES:
-                return {"text": "\n".join(replies), "pending": None, "tools": used, "quick": True}
-            if on_step and lines:
-                on_step(step_lines.THINK, step_lines.line(step_lines.THINK))
-        logger.warning("[brain] step cap (%d) reached; tools=%s", MAX_STEPS, used)
-        return _settled(replies, held, used)
-    finally:
-        turn.used(used)
-
-
-def _after(said: str, on_text: Callable[[str], None]) -> Callable[[str], None]:
-    """``on_text`` with the line already shown kept on top: the stream is cumulative, and a
-    second call's first piece would otherwise replace it on the screen."""
-    if not said:
-        return on_text
-    return lambda text: on_text(_joined_line(said, text))
-
-
-def _joined_line(said: str, text: str) -> str:
-    return f"{said}\n\n{text}" if said and text else (text or said)
-
-
-def _run_side_by_side(calls, ctx: TurnCtx) -> Dict[str, Dict[str, Any]]:
-    """{call id: result} for this step's slow independent calls, run at once when there
-    are two or more; every other call runs in order as usual. Each thread gets the turn's
-    context (tenant, undo journal)."""
-    slow = [c for c in calls if c.name in SIDE_BY_SIDE]
-    if len(slow) < 2:
-        return {}
-    with ThreadPoolExecutor(max_workers=len(slow)) as pool:
-        futures = {c.id: pool.submit(contextvars.copy_context().run,
-                                     tools.execute, c.name, c.args, ctx) for c in slow}
-    return {cid: f.result() for cid, f in futures.items()}
-
-
-def _hold(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
-          result: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], bool]:
-    """(the turn's pending, whether this call joined it). Every action waiting for a yes
-    joins one question; a «which one?» waits behind what is already asked."""
-    if result.get("needs_confirmation") or result.get("needs_choice"):
-        return confirm.add(held, name, args, result), True
-    return held, False
-
-
-def _done(outcome: Dict[str, Any]) -> str:
-    """The outcome's text without its question."""
-    return outcome["done"] if outcome.get("pending") is not None else outcome["text"]
-
-
-def _asked_first(waiting: Optional[Dict[str, Any]], first: str,
-                 outcome: Dict[str, Any]) -> Dict[str, Any]:
-    """``outcome`` after ``first`` (what the answer already did), with ``waiting`` (what
-    the earlier question still waits for) asked first: the reply's own hold, if any, waits
-    behind it and is asked once it is answered."""
-    if waiting is None:
-        return {**outcome, "text": "\n".join(t for t in (first, outcome["text"]) if t)}
-    text = "\n".join(t for t in (first, _done(outcome), confirm.ask(waiting)) if t)
-    return {**outcome, "text": text, "pending": confirm.then(waiting, outcome["pending"])}
-
-
-def _settled(replies: List[str], held: Optional[Dict[str, Any]],
-             used: List[str]) -> Dict[str, Any]:
-    """What was done, then the question when something waits for the user. `done` is
-    the first part alone."""
-    done = "\n".join(replies)
-    if held is None:
-        return {"text": done or lang.say("gave_up"), "pending": None, "tools": used, "done": done}
-    return {"text": "\n".join([*replies, confirm.ask(held)]), "pending": held, "tools": used,
-            "done": done}
-
-
-def _rest_note(settled: str) -> str:
-    return (f"[جوابه على السؤال انحسب: {settled}. نفّذي بس الباقي من رسالته، وما تعيدي "
-            "هالإشي ولا تحكي عنه.]")
-
-
-def _taken(pending: Dict[str, Any], ctx: TurnCtx) -> bool:
-    """Whether this turn may run what ``pending`` holds: one answer runs it, whoever sends two."""
-    return ctx.claim is None or ctx.claim(str(pending.get("nonce") or ""))
-
-
-def _resolve_choice(pending: Dict[str, Any], message: str,
-                    ctx: TurnCtx) -> Optional[Dict[str, Any]]:
-    """The turn's outcome when the message picks from «which one?», else None. The pick is
-    read from the opening only; a request after it («التانية وضيفي خبز») goes to the model."""
-    said, rest = confirm.read(message)
-    if said == "no":
-        outcome = {"text": lang.say("cancelled"), "pending": None, "tools": []}
-        if rest:
-            outcome["rest"] = _rest_note("قال لأ على «أي وحدة؟»، فما انعمل")
-        return outcome
-    ids, rest = confirm.pick(message, pending.get("candidates") or [])
-    if ids is None:
-        return None
-    if not _taken(pending, ctx):
-        return {"text": lang.say("already_answered"), "pending": None, "tools": []}
-    name, args = confirm.picked_call(pending, ids)
-    # The chosen rows are one call: more than five of them is a bulk change and asks.
-    result = tools.execute(name, args, ctx)
-    held, waiting = _hold(None, name, args, result)
-    outcome = _settled([] if waiting or not result.get("reply") else [result["reply"]], held, [name])
-    if rest:
-        outcome["rest"] = _rest_note(f"اختار، والنتيجة: {outcome['text']}")
-    return outcome
-
-
-def _resolve_pending(pending: Dict[str, Any], message: str,
-                     ctx: TurnCtx, answer: str = "") -> Optional[Dict[str, Any]]:
-    """The turn's outcome when the message answers a held action, else None. When a new
-    request follows the answer («اه وضيفي خبز»), `rest` tells the model what the answer
-    already settled, and the model does the rest."""
-    if pending.get("action") == confirm.CHOOSE and not answer:
-        return _resolve_choice(pending, message, ctx)
-    said, rest = (answer, False) if answer in ("yes", "no") else confirm.read(message, pending)
-    if said == "other":
-        return None
-    summary = pending.get("summary", "")
-    used = [s.get("tool", "") for s in pending.get("steps") or []]
-    if said == "no":
-        confirm.refused(pending, message)
-    if said in ("no", "drop"):
-        confirm.let_go(pending)
-    if said == "no":
-        outcome = {"text": lang.say("cancelled"), "pending": None, "tools": []}
-        settled = f"قال لأ على «{summary}»، فما انعمل"
-    elif said == "drop":
-        # A new request instead of an answer: the hold goes, and the user is told so.
-        outcome = {"text": confirm.dropped(summary), "pending": None, "tools": [],
-                   "dropped": True}
-        settled = f"ما جاوب على «{summary}» وطلب إشي تاني، فانلغى وما انعمل"
-    elif not _taken(pending, ctx):
-        # His yes sent twice, or pressed on the hub too: the first one runs it.
-        outcome = {"text": lang.say("already_answered"), "pending": None, "tools": []}
-        settled = f"جوابه على «{summary}» وصل قبل، وعم يتنفّذ"
-    else:
-        result = confirm.run_held(pending, ctx)
-        opened = result.get("opened")
-        text = result.get("reply") or ("" if opened or result.get("again") else lang.say("done") if result.get("ok")
-                                       else lang.say("gave_up"))
-        outcome = {"text": text, "pending": result.get("again"), "tools": used, "done": text}
-        settled = f"قال اه على «{summary}»" + (f"، والنتيجة: {text}" if text else "")
-        if opened:
-            # A skill opened on his yes: its steps go back to the model, and the turn goes on.
-            outcome["rest"] = _opened_note(opened) + ("\n\n" + _rest_note(settled) if rest else "")
-            return outcome
-        request = str(pending.get("request") or "")
-        if quick_answer.more_asked(request) and not (rest or result.get("again")) and not any(t in _ENDS_ON_YES for t in used):
-            # The request it was asked in goes on: what waited on this step is done now.
-            ctx.artifacts["carried"] = True
-            outcome["rest"] = _carry_note(settled, request)
-            return outcome
-    if rest:
-        outcome["rest"] = _rest_note(settled)
-    return outcome
-
-
-# Held steps whose yes ends what was asked: a form sent (its own job goes on) and an offer.
-_ENDS_ON_YES = ("page_fill", "suggestion_accept")
-
-
-def _carry_note(settled: str, request: str) -> str:
-    """His yes to a step his request waited on: the model goes on with the rest of that request
-    (8 Dec 2026: «add the option, and add today's row» lost the row after «اه»)."""
-    return (f"[{settled}. طلبه لما انسأل كان: «{request}». إذا ضل منه إشي ما انعمل لأنه كان ناطر "
-            "هالخطوة، اعمليه هلّق. ما تعيدي هالخطوة ولا اللي انعمل قبل، وما تحكي عنها. إذا ما ضل "
-            "إشي، ردّك فاضي.]")
-
-
-def _opened_note(opened: List[Dict[str, Any]]) -> str:
-    return ("[قال اه، فانفتحت المهارة بلا الخطوات الممنوعة. هي مفتوحة هون، ما تفتحيها كمان مرة: "
-            "كمّلي هلّق طلبه اللي قبل السؤال فيها، وما تعملي أي خطوة معلّمة skipped.]\n"
-            + "\n".join(json.dumps(o, ensure_ascii=False, default=str) for o in opened))
 
 
 def _fast(message: str, ctx: TurnCtx) -> Optional[Dict[str, Any]]:
@@ -637,10 +325,10 @@ def _settle(held, message, ctx, user_id, thread_id, history, complete,
         if held:
             confirm.let_go(held)
         outcome = _answer(None, message, ctx, user_id, thread_id, history, complete, attachments, began, note=hard_talk.NOTE)
-        return outcome if outcome.get("stopped") else {**outcome, "text": "" if outcome.get("error") else _done(outcome),
+        return outcome if outcome.get("stopped") else {**outcome, "text": "" if outcome.get("error") else done_part(outcome),
                                                        "pending": None, "error": False, "alone": True, "hard": True}
     with turn_timing.step("pending"):
-        resolved = _resolve_pending(held, message, ctx, answer) if held else None
+        resolved = resolve_pending(held, message, ctx, answer) if held else None
     settled = resolved if resolved is not None and resolved.get("rest") else None
     outcome = _answer(None if settled else resolved, message, ctx, user_id,
                       thread_id, history, complete, attachments, began,
@@ -649,22 +337,22 @@ def _settle(held, message, ctx, user_id, thread_id, history, complete,
         # A «no» says nothing of its own here: the model's reply is the answer. A pick
         # that still waits for a yes asks it last, after the rest was answered; what
         # waited behind the answered question comes next, and the rest's own hold after.
-        first = _done(settled) if settled["tools"] or settled.get("dropped") else ""
+        first = done_part(settled) if settled["tools"] or settled.get("dropped") else ""
         waiting = confirm.then(settled["pending"], confirm.following(held))
-        outcome = {**_asked_first(waiting, first, outcome),
+        outcome = {**asked_first(waiting, first, outcome),
                    "tools": settled["tools"] + outcome["tools"]}
     elif resolved is not None:
         # Answered: what it still waits for, then what waited behind it.
         waiting = confirm.then(resolved["pending"], confirm.following(held))
-        outcome = _asked_first(waiting, "", {**resolved, "text": _done(resolved),
+        outcome = asked_first(waiting, "", {**resolved, "text": done_part(resolved),
                                              "pending": None})
     elif held and confirm.asked_once(held) and not outcome.get("pending"):
         # A fill's question was said once and still waits: not asked again, not let go.
         outcome = {**outcome, "pending": held, "quiet": True}
     elif held and confirm.instead(held, outcome.get("pending")):
         confirm.let_go(held)
-        outcome = _asked_first(confirm.then(outcome["pending"], confirm.following(held)),
-                               confirm.gone_line(held, outcome["pending"]), {**outcome, "text": _done(outcome), "pending": None})
+        outcome = asked_first(confirm.then(outcome["pending"], confirm.following(held)),
+                              confirm.gone_line(held, outcome["pending"]), {**outcome, "text": done_part(outcome), "pending": None})
     elif held and not outcome.get("error") and not outcome.get("stopped"):
         # Neither yes nor no: the message was answered, and the question is asked once
         # more; a second unclear answer lets it go, and what waited behind it is asked.
@@ -672,7 +360,7 @@ def _settle(held, message, ctx, user_id, thread_id, history, complete,
         if again is None:
             confirm.let_go(held)
         waiting = again or confirm.following(held)
-        outcome = _asked_first(waiting, "", outcome)
+        outcome = asked_first(waiting, "", outcome)
     return outcome
 
 
@@ -807,7 +495,7 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
             watch = stops.Watch(user_id, thread_id, began)
             try:
                 with model.turn_budget(TURN_S):
-                    outcome = _run_loop(messages, ctx, complete, lambda: _stop_asked(watch), single=not (
+                    outcome = run_loop(messages, ctx, complete, lambda: _stop_asked(watch), single=not (
                         attachments or note or told or brief) and quick_answer.one_request(message))
             finally:
                 watch.close()

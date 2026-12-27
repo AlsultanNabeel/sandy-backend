@@ -251,13 +251,14 @@ _PROMPTS = {
     "brain/essentials.py": {"NOTE"},
     "brain/self_answer.py": {"_NOTE"},
     "api/voice_ws/tools.py": {"_PAST_RECORD_NOTE", "_DEVICE_RULES", "_SCENE_RULES"},
-    "brain/context.py": {"_RULES", "CHAT_CHANNEL", "SPOKEN_CHANNEL", "LOOKUP_LINE_RULE", "TOOL_WORDS_RULE",
-                         "TASKS_RULE", "BROWSER_RULE", "SKILLS_RULE", "_RESULTS", "LEARNING_RULE",
-                         "TABLES_RULE", "LISTEN_RULE", "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE",
-                         "RADIO_RULE", "SCENES_RULE", "COMPARE_RULE"},
+    "brain/context.py": {"_RESULTS"},
+    "brain/prompt_rules.py": {"RULES", "CHAT_CHANNEL", "LOOKUP_LINE_RULE", "TOOL_WORDS_RULE", "TASKS_RULE",
+                              "BROWSER_RULE", "SKILLS_RULE", "LEARNING_RULE", "TABLES_RULE", "LISTEN_RULE",
+                              "BOARDS_RULE", "JOBS_RULE", "PEOPLE_RULE", "RADIO_RULE", "SCENES_RULE",
+                              "COMPARE_RULE"},
     "brain/hard_talk.py": {"NOTE", "_WANT", "_NOT_WANT", "_SOMEWHERE", "_FIGURE"},
     "brain/job_runner.py": {"_RESULT_COMPARE"},
-    "brain/loop.py": {"PROMISE_NOTE", "HELD_NOTE"},
+    "brain/loop_steps.py": {"PROMISE_NOTE", "HELD_NOTE"},
     "brain/past_turns.py": {"_BEFORE_THE_DIALECT"},
     "brain/persona.py": {"_ANTI_INJECTION", "LANGUAGE_RULE", "NO_PROMISES_RULE"},
     "brain/reply_length.py": {"TITLE", "_COMMAND", "_CHOICE", "_HERSELF", "_HERSELF_SHORT", "_NOW"},
@@ -290,10 +291,10 @@ _PROMPT_FUNCTIONS = {
                                "session_context", "_people_names"},
     "api/voice_ws/speaker.py": {"_learn_voice", "_speaker_directive"},
     "api/voice_ws/tools.py": {"_system_instruction_body"},
-    "brain/context.py": {"devices_line", "facts_block", "profile_block", "reply_language", "skills_block",
-                         "_skill_line", "state_block", "people_block", "_person_line",
-                         "_focus_line"},
-    "brain/loop.py": {"_resolve_pending", "_rest_note", "_carry_note", "_opened_note"},
+    "brain/context.py": {"facts_block", "profile_block", "reply_language", "skills_block", "_skill_line",
+                         "people_block", "_person_line"},
+    "brain/context_state.py": {"devices_line", "state_block", "_focus_line"},
+    "brain/loop_held.py": {"resolve_pending", "_rest_note", "_carry_note", "_opened_note"},
     "brain/said_with.py": {"user_content", "remembered_line"},
     "brain/persona.py": {"dialect_line"},
     "brain/tools.py": {"_list_enum"},
@@ -362,12 +363,12 @@ def test_a_spoken_repeat_is_a_rule(said, rule):
 
 def test_the_rules_name_the_english_way_of_saying_each_thing():
     """The model is shown how each thing is said in English too, not in Arabic only."""
-    from app.brain import context
+    from app.brain import prompt_rules
     for phrase in ("undo", "bring it back", "delete", "remove", "remind me", "I need to",
                    "yes", "every Monday"):
-        assert phrase in context._RULES, phrase
+        assert phrase in prompt_rules.RULES, phrase
     # The scenes' line is its own, offered with the `scenes` switch alone.
-    assert "set up the room" in context.SCENES_RULE
+    assert "set up the room" in prompt_rules.SCENES_RULE
 
 
 @pytest.mark.parametrize("mood,arabic,english", [
@@ -436,9 +437,9 @@ def test_wrong_language_is_read_outside_quoted_names():
 
 
 def test_the_rules_keep_tool_words_in_the_users_language():
-    from app.brain import context
-    assert "never translated" in context._RULES
-    assert "I paid" in context._RULES
+    from app.brain import prompt_rules
+    assert "never translated" in prompt_rules.RULES
+    assert "I paid" in prompt_rules.RULES
 
 
 # A message with a real Arabic word is Arabic, however long the English name in it; an
@@ -525,10 +526,10 @@ def test_the_weather_tool_is_called_without_a_city_in_both_languages():
 
 
 def test_a_correction_is_one_update_never_a_delete_in_both_languages():
-    from app.brain import context, tools
+    from app.brain import prompt_rules, tools
     spec = next(t for t in tools.openai_tools() if t["function"]["name"] == "log_update")["function"]
     assert "I meant 60 not 50" in spec["description"] and "ما تحذفي" in spec["description"]
-    assert "I meant 60 not 50" in context._RULES
+    assert "I meant 60 not 50" in prompt_rules.RULES
 
 
 # «turn off the AC in an hour» was sent to the device at once, its time as a value (real
@@ -655,8 +656,8 @@ def test_the_second_honesty_pass_does_not_repeat_the_tools_replies(brain_db, mes
 @pytest.mark.parametrize("words", ["text=«lemon»", "text=«حليب»"])
 def test_the_call_gives_a_tool_his_own_words_as_the_chat_does(monkeypatch, words):
     from app.api.voice_ws import tools as voice_tools
-    from app.brain import context
+    from app.brain import prompt_rules
     monkeypatch.setattr("app.brain.context.profile_block", lambda chat_id: "")
     body = voice_tools._system_instruction_body("", False)
-    assert context.TOOL_WORDS_RULE.strip() in body and "never translated" in body
+    assert prompt_rules.TOOL_WORDS_RULE.strip() in body and "never translated" in body
     assert words in body

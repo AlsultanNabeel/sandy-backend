@@ -210,7 +210,7 @@ def read_outside(ctx: TurnCtx) -> bool:
 def _carries_his(url: str, ctx: TurnCtx, browsed: Dict[str, Any]) -> bool:
     """Whether a link carries a value of his memory or his data, as it is or encoded (what he
     said himself in this message is his to send)."""
-    from app.brain import browser_gate
+    from app.brain import browser_gate_urls
     if "memory" not in browsed:
         # A call or a task: the memory its model was given, read the same way.
         from app.brain.context import facts_block, profile_block
@@ -221,7 +221,7 @@ def _carries_his(url: str, ctx: TurnCtx, browsed: Dict[str, Any]) -> bool:
             return True
     said: Set[str] = set()
     _values([ctx.message, browsed.get("said", "")], said)
-    seen = browser_gate._readings(url)
+    seen = browser_gate_urls.readings(url)
     return any(value in seen for value in browsed.get("his", set()) - said)
 
 
@@ -268,14 +268,14 @@ def _off_the_page(why: str, url: str, ctx: TurnCtx) -> Dict[str, Any]:
 
 def _followed(url: str, ctx: TurnCtx, browsed: Dict[str, Any]) -> Optional[str]:
     """After a page: None when ``url`` may be read, else the phrase that says why not."""
-    from app.brain import browser_gate
+    from app.brain import browser_gate_urls
     from app.features import web_page
     if _in_his_words(url, ctx, browsed):
         return None
     if any(_same(url, link) for link in browsed.get("links", ())):
         return None
     try:
-        site = browser_gate.root_of(web_page.check_url(url))
+        site = browser_gate_urls.root_of(web_page.check_url(url))
     except web_page.PageError:
         return None   # refused by the read itself, with its own reason
     if site not in browsed.get("sites", ()):
@@ -285,9 +285,9 @@ def _followed(url: str, ctx: TurnCtx, browsed: Dict[str, Any]) -> Optional[str]:
 
 def _read_now(ctx: TurnCtx, page: Dict[str, Any]) -> None:
     """A page read: its site, and the links it shows, are where the next read may go."""
-    from app.brain import browser_gate
+    from app.brain import browser_gate_urls
     browsed = _browsed(ctx)
-    browsed.setdefault("sites", set()).add(browser_gate.root_of(page["url"]))
+    browsed.setdefault("sites", set()).add(browser_gate_urls.root_of(page["url"]))
     links = browsed.setdefault("links", set())
     links.update(str(link.get("url") or "") for link in page.get("links") or [] if isinstance(link, dict))
     links.update(found.group(0) for found in _LINK.finditer(str(page.get("text") or "")))

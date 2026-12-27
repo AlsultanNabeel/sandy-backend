@@ -83,12 +83,12 @@ def test_her_saying_she_started_or_cancelled_it_is_backed():
 
 
 def test_the_chat_knows_a_session_is_on_and_only_his_own(brain_db):  # noqa: F811
-    from app.brain import context
+    from app.brain import context_state
     with active_user_profile_context(A):
-        assert "جلسة تركيز" not in context.state_block()
+        assert "جلسة تركيز" not in context_state.state_block()
     _run(A, action="start", minutes=40, rounds=3, label="التقرير")
     with active_user_profile_context(A):
-        block = context.state_block()
+        block = context_state.state_block()
     assert "جلسة تركيز شغّالة على «التقرير»" in block and "جولة 1 من 3" in block
     with active_user_profile_context(B):
-        assert "جلسة تركيز" not in context.state_block()
+        assert "جلسة تركيز" not in context_state.state_block()

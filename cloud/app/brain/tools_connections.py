@@ -443,9 +443,9 @@ def _outside(row: Dict[str, Any], text: str, name: str, ctx: TurnCtx) -> str:
 
 def _from_elsewhere(row: Dict[str, Any], ctx: TurnCtx) -> bool:
     """Whether the turn holds outside words from another place than this service."""
-    from app.brain import browser_gate
+    from app.brain import browser_gate_urls
     sites = BW._browsed(ctx).get("sites") or set()
-    return bool(ctx.artifacts.get("outside") or sites - {browser_gate.root_of(row["url"])})
+    return bool(ctx.artifacts.get("outside") or sites - {browser_gate_urls.root_of(row["url"])})
 
 
 def _known(row: Dict[str, Any], ctx: TurnCtx) -> Dict[str, str]:

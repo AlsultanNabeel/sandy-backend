@@ -1,4 +1,4 @@
-"""The page guard (`browser_gate.page_guard`) run in a real JavaScript engine (node), to prove the
+"""The page guard (`G.page_guard`) run in a real JavaScript engine (node), to prove the
 constructors are refused in a worker too, where there is no page: a fill's guard refuses an
 EventSource as it does a WebSocket, a search's leaves it as the site has it."""
 from __future__ import annotations

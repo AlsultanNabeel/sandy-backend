@@ -10,7 +10,7 @@ from brain_fakes import A, brain_db  # noqa: F401
 
 from app.blocks import boards
 from app.brain import lang, voice
-from app.brain.context import BOARDS_RULE, TABLES_RULE
+from app.brain.prompt_rules import BOARDS_RULE, TABLES_RULE
 from app.features import push_tokens_store
 from app.services import apns, schedule_sync
 from app.utils.user_profiles import active_user_profile_context

@@ -433,7 +433,7 @@ def sweep() -> int:
 
 
 def state_lines() -> List[str]:
-    """His open jobs, read from their rows, for `context.state_block` («شو صار بالمقارنة؟»)."""
+    """His open jobs, read from their rows, for `context_state.state_block` («شو صار بالمقارنة؟»)."""
     from app.utils.time_awareness import ago_ar
     out = []
     for r in open_jobs():

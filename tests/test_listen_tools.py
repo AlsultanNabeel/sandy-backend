@@ -180,12 +180,12 @@ def test_switch_off_no_tool_anywhere(brain_db, monkeypatch):  # noqa: F811
 
 
 def test_in_the_chat_she_says_listening_is_for_a_call(brain_db, monkeypatch):  # noqa: F811
-    from app.brain import context
+    from app.brain import context, prompt_rules
     monkeypatch.setenv("SANDY_FLAGS", '{"listen": ["userA"]}')
     with active_user_profile_context(A):
-        assert context.LISTEN_RULE.strip() in "\n\n".join(context.build_system("userA", "اسمعي وانتي ساكتة"))
+        assert prompt_rules.LISTEN_RULE.strip() in "\n\n".join(context.build_system("userA", "اسمعي وانتي ساكتة"))
     with active_user_profile_context(B):
-        assert context.LISTEN_RULE.strip() not in "\n\n".join(context.build_system("userB", "listen without replying"))
+        assert prompt_rules.LISTEN_RULE.strip() not in "\n\n".join(context.build_system("userB", "listen without replying"))
 
 
 def test_a_yes_adds_the_tasks_he_was_shown_not_a_newer_sessions(brain_db, on, monkeypatch):  # noqa: F811

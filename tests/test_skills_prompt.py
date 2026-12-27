@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
-from app.brain import context
+from app.brain import context, prompt_rules
 from app.features import skill_store as S
 from app.utils.user_profiles import active_user_profile_context
 
@@ -41,7 +41,7 @@ def test_a_draft_or_paused_skill_is_never_in_the_prompt(brain_db, on):  # noqa: 
     system = _system()
     assert "- مهارة 1: وصف قصير 1" in system
     assert "مهارة 2" not in system and "مهارة 3" not in system
-    assert context.SKILLS_RULE.strip() in system
+    assert prompt_rules.SKILLS_RULE.strip() in system
 
 
 def test_fifty_skills_put_only_names_and_short_words_in_the_prompt(brain_db, on):  # noqa: F811
@@ -100,4 +100,4 @@ def test_without_the_switch_no_rule_and_no_list(brain_db, monkeypatch):  # noqa:
     with active_user_profile_context(A):
         _skill(1)
     system = _system()
-    assert "مهارة 1" not in system and context.SKILLS_RULE.strip() not in system
+    assert "مهارة 1" not in system and prompt_rules.SKILLS_RULE.strip() not in system

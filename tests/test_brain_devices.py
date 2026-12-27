@@ -115,10 +115,10 @@ def test_a_scene_with_the_room_offline_says_so(room, monkeypatch):
 
 
 def test_device_timers_show_in_the_state(room):
-    from app.brain import context
+    from app.brain import context_state
     later = datetime.now(timezone.utc) + timedelta(hours=1)
     sid = schedules.add("scene", "المكيف → off", later, {"device": "ac", "value": "off", "asked": True})
-    block = context.state_block()
+    block = context_state.state_block()
     assert f"#{sid}" in block and "أجهزته:" in block and "المكيف (ac، الصالة)" in block
 
 

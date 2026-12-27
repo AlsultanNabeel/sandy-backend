@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
-from app.brain import honesty, loop, model, responses
+from app.brain import honesty, loop, loop_steps, model, responses
 from app.utils.user_profiles import active_user_profile_context
 
 PROMISES = ["خليني أشوف 👀", "لحظة، بشوفلك الطقس برام الله", "هلأ بدوّرلك على الموضوع",
@@ -63,7 +63,7 @@ def test_the_big_models_own_promise_is_asked_to_be_kept_once(brain_db, message, 
     with active_user_profile_context(A):
         out = loop.run_turn(message, user_id="userA", chat_id="userA", complete=kept)
     assert out["tools_used"] == ["recall"] and promise not in out["final_response"]
-    assert loop.PROMISE_NOTE in kept.seen[1][-1]["content"]
+    assert loop_steps.PROMISE_NOTE in kept.seen[1][-1]["content"]
 
 
 def test_a_second_promise_ends_the_turn(brain_db):  # noqa: F811

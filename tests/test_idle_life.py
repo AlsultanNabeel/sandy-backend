@@ -256,12 +256,12 @@ def test_coming_home_is_a_tool_only_with_the_switch(sent, brain_db, monkeypatch)
 
 
 def test_on_his_way_home_she_looks_at_the_door_and_the_chat_knows(sent, brain_db, monkeypatch):  # noqa: F811
-    from app.brain import context
+    from app.brain import context_state
     real = datetime.now(timezone.utc)
     got = coming_home(brain_db, state="on_way", minutes=30)
     assert got == {"ok": True, "state": "on_way", "reply": "تمام، رح أستناك."}
     with active_user_profile_context(A):
-        assert "جاي عالبيت هلأ، قال بيوصل حوالي" in context.state_block()
+        assert "جاي عالبيت هلأ، قال بيوصل حوالي" in context_state.state_block()
     run(brain_db, 30, start=real)
     waits = beats(sent)
     assert len(waits) >= 7 and all(b["move"] == "look_door" for b in waits)   # every 2 to 4 minutes
@@ -270,13 +270,13 @@ def test_on_his_way_home_she_looks_at_the_door_and_the_chat_knows(sent, brain_db
 
 
 def test_a_call_on_the_robot_welcomes_him_and_ends_the_wait(sent, brain_db):  # noqa: F811
-    from app.brain import context
+    from app.brain import context_state
     coming_home(brain_db, state="on_way")
     idle_life.heard_on_robot("userA")
     welcome = beats(sent)
     assert len(welcome) == 1 and welcome[0]["move"] == "welcome" and welcome[0]["line"]
     with active_user_profile_context(A):
-        assert "جاي عالبيت" not in context.state_block()
+        assert "جاي عالبيت" not in context_state.state_block()
     idle_life.heard_on_robot("userA")      # not waiting any more: no second welcome
     assert len(beats(sent)) == 1
 

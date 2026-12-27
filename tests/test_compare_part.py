@@ -216,11 +216,11 @@ def test_the_job_is_asked_for_a_table_only_in_the_chat_with_the_switch(job_on, m
 
 
 def test_the_chat_is_asked_for_a_table_with_the_switch_only(brain_db, monkeypatch):  # noqa: F811
-    from app.brain import context
+    from app.brain import context, prompt_rules
     monkeypatch.setenv("SANDY_FLAGS", json.dumps({parts.SWITCH: ["userA"]}))
     with active_user_profile_context(A):
         chat = "".join(context.build_system("userA", "قارنيلي"))
     with active_user_profile_context(B):
         other = "".join(context.build_system("userB", "compare"))
-    assert context.COMPARE_RULE.strip() in chat
-    assert context.COMPARE_RULE.strip() not in other
+    assert prompt_rules.COMPARE_RULE.strip() in chat
+    assert prompt_rules.COMPARE_RULE.strip() not in other

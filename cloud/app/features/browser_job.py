@@ -329,7 +329,7 @@ async def _watching(job_id: str, user_id: str, stopped: asyncio.Event) -> None:
 
 
 async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
-    from app.brain import browser_gate, browser_guard
+    from app.brain import browser_gate, browser_gate_urls, browser_guard
     from app.features import browser_sites, web_page
     from app.integrations import browser_cdp, driver_link, steel_client
     client, beat = None, asyncio.ensure_future(_beating(row["_id"]))
@@ -434,7 +434,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                 outcome = await _hold(row, gate, client, tab, asked, stopped, user_id, again=waiting)
             waiting = False
             for method, url in gate.blocked:
-                _note("browser_blocked", {"method": method, "site": browser_gate.root_of(url)}, ok=False)
+                _note("browser_blocked", {"method": method, "site": browser_gate_urls.root_of(url)}, ok=False)
             if gate.breach is not None:
                 _note("browser_gate_stop", {"site": row["site"], "why": gate.breach}, ok=False)
                 outcome = _breach(gate)

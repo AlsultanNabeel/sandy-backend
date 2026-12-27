@@ -9,7 +9,7 @@ from brain_fakes import (A, ScriptedModel, brain_db, call, on_node, system_of, t
                          tools_reply)
 
 from app.blocks import items
-from app.brain import lang, loop
+from app.brain import lang, loop, loop_steps
 from app.brain.model import Reply, clear_stream_hooks, set_stream_hooks
 from app.utils.user_profiles import active_user_profile_context
 from app.integrations.robot_link import Sent
@@ -49,7 +49,7 @@ def test_iteration_cap_is_six_model_calls(brain_db):  # noqa: F811
     model = ScriptedModel(*[tools_reply(call("recall", cid=f"c{i}", query="x"))
                             for i in range(10)])
     state = _turn(model, "دوري")
-    assert len(model.seen) == loop.MAX_STEPS == 6
+    assert len(model.seen) == loop_steps.MAX_STEPS == 6
     assert state["final_response"] == lang.PHRASES["gave_up"]["ar"]
 
 
@@ -139,11 +139,11 @@ def test_image_bytes_reach_the_reply(brain_db, monkeypatch):  # noqa: F811
 
 
 def test_she_knows_it_is_a_chat_and_answers_in_the_messages_language(brain_db):  # noqa: F811
-    from app.brain import context
+    from app.brain import context, prompt_rules
     model = ScriptedModel(text_reply("hi"))
     _turn(model, "how are you today?")
     system = system_of(model.seen[0])
-    assert context.CHAT_CHANNEL in system
+    assert prompt_rules.CHAT_CHANNEL in system
     assert system.endswith(context.reply_language("how are you today?"))
     assert "English" in context.reply_language("ok remind me at 5 please")
     assert "بالعربي" in context.reply_language("ذكريني بالـ meeting")

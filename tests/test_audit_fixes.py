@@ -74,10 +74,10 @@ def test_a_reasonable_photo_is_not_caught_by_the_bound(monkeypatch):
 
 
 def test_an_enormous_image_prompt_never_reaches_the_provider(monkeypatch):
-    from app.api import server as server_mod
+    from app.api import image_api
 
     app, _ = _app(monkeypatch)
-    long_prompt = "ا" * (server_mod._MAX_IMAGE_PROMPT_CHARS + 1)
+    long_prompt = "ا" * (image_api._MAX_IMAGE_PROMPT_CHARS + 1)
 
     def _must_not_run(*_a, **_k):
         raise AssertionError("the image provider was called with an unbounded prompt")

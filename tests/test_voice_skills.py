@@ -7,7 +7,7 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app.brain import lang, voice
-from app.brain.context import SKILLS_RULE
+from app.brain.prompt_rules import SKILLS_RULE
 from app.features import skill_store as S
 from app.features import trace_store
 from app.utils.user_profiles import active_user_profile_context
@@ -144,7 +144,7 @@ def test_a_skills_delete_waits_for_his_voice():
 
 def test_a_skill_is_matched_by_meaning():
     """He asked in words other than the skill's, and she never opened it (14 Dec 2026)."""
-    from app.brain.context import SKILLS_RULE
+    from app.brain.prompt_rules import SKILLS_RULE
     assert "Match a skill by meaning" in SKILLS_RULE
 
 

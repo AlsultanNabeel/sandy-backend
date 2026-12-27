@@ -290,8 +290,8 @@ def test_radio_switch_off_hides_the_tools_routes_and_socket(monkeypatch, brain_d
     assert not names & set(tools_radio.NAMES)
     assert not {d["name"] for d in tools.declarations("userA")} & set(tools_radio.NAMES)
     assert not _run("radio_play", mood="news")["ok"]
-    from app.brain import context
-    assert context.RADIO_RULE not in context.build_system("userA", "hi")
+    from app.brain import context, prompt_rules
+    assert prompt_rules.RADIO_RULE not in context.build_system("userA", "hi")
     monkeypatch.setenv("SANDY_FLAGS", '{"radio": ["userA"]}')
     assert set(tools_radio.NAMES) <= {t["function"]["name"] for t in tools.openai_tools("userA")}
 

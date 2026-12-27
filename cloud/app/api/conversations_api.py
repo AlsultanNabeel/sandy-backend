@@ -434,7 +434,7 @@ def _semantic_hits(uid: str, query: str, limit: int = 30):
 
     Any failure yields [] (text search still answers).
     """
-    from app.brain.context import similar_entries
+    from app.brain.context_memory import similar_entries
 
     try:
         with active_user_profile_context({"chat_id": uid}):

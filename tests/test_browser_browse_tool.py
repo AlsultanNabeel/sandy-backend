@@ -12,7 +12,7 @@ from brain_fakes import A, brain_db, chat_lines  # noqa: F401
 from test_browser_fill import world  # noqa: F401
 
 from app.api.voice_ws import tools as voice_tools
-from app.brain import context, lang, past_turns, step_lines, tools
+from app.brain import prompt_rules, lang, past_turns, step_lines, tools
 from app.brain.ctx import TurnCtx
 from app.features import browser_job, browser_store
 from app.utils.user_profiles import active_user_profile_context
@@ -42,7 +42,7 @@ def test_the_tool_is_offered_with_the_browser_and_the_rule_sends_a_named_site_to
     monkeypatch.setenv("SANDY_FLAGS", '{"browser": ["userA"]}')
     assert "page_browse" in {d["name"] for d in tools.declarations("userA")}
     assert "page_browse" not in {d["name"] for d in tools.declarations("userB")}
-    assert "page_browse" in context.BROWSER_RULE and "web_search" in context.BROWSER_RULE
+    assert "page_browse" in prompt_rules.BROWSER_RULE and "web_search" in prompt_rules.BROWSER_RULE
     assert voice_tools._PROMPT_REV >= 10
 
 

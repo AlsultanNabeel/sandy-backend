@@ -10,7 +10,7 @@ import mongomock  # noqa: F401
 from brain_fakes import A, ScriptedModel, brain_db, system_of, text_reply  # noqa: F401
 
 from app.blocks import entries
-from app.brain import context
+from app.brain import context, context_memory
 from app.utils.user_profiles import active_user_profile_context
 
 ASKED = "شو بتذكري عن رحلة البحر"
@@ -59,10 +59,10 @@ def test_the_lookup_starts_while_the_request_still_reads(brain_db, monkeypatch):
 def test_the_prompt_takes_the_lookup_only_for_its_own_message(brain_db, monkeypatch):  # noqa: F811
     calls = []
     monkeypatch.setattr(entries, "embed_text", lambda text: calls.append(text) or [1.0, 0.0])
-    with active_user_profile_context(A), context.lookup_ahead(ASKED, "t1"):
+    with active_user_profile_context(A), context_memory.lookup_ahead(ASKED, "t1"):
         context.build_system("userA", ASKED, thread_id="t1")
         context.build_system("userA", "رسالة تانية خالص هون", thread_id="t1")
         context.build_system("userA", ASKED, thread_id="t2")
     assert sorted(calls) == sorted([ASKED, "رسالة تانية خالص هون", ASKED])
     # Outside the request nothing is ahead.
-    assert context._looked_up_ahead(ASKED, "t1") is None
+    assert context_memory.looked_up_ahead(ASKED, "t1") is None

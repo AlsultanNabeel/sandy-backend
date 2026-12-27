@@ -8,7 +8,7 @@ import json
 import pytest
 from chrome_local import BINARY, OTHER, SITE, Chrome
 
-from app.brain import browser_gate as G
+from app.brain import browser_gate as G, browser_gate_js
 
 pytestmark = pytest.mark.skipif(BINARY is None, reason="no Chrome on this machine")
 
@@ -95,7 +95,7 @@ def test_the_guard_and_the_gate_tell_another_site_alike(chrome, site):
     hosts = [h for h in hosts if site != "127.0.0.1" or not h.endswith("127.0.0.1") or h == site]
     links = [f"http://{h}/x" for h in hosts]
     # The guard for this site, put in a page that has none, told by what it does with a click on each.
-    fill = G.page_guard(gate).removeprefix(G.PAGE_GUARD_JS)
+    fill = G.page_guard(gate).removeprefix(browser_gate_js.PAGE_GUARD_JS)
     told = chrome.run(fill + "; globalThis.told = " + repr(links) + """.map((href) => {
         let kept = false;
         const see = (e) => { kept = !e.defaultPrevented; e.preventDefault(); };

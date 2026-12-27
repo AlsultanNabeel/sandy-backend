@@ -5,7 +5,7 @@ from __future__ import annotations
 from brain_fakes import A, ScriptedModel, brain_db, call, system_of, text_reply, tools_reply  # noqa: F401
 
 from app.blocks import entries, items
-from app.brain import context, loop
+from app.brain import prompt_rules, loop
 from app.utils.user_profiles import active_user_profile_context
 
 
@@ -71,4 +71,4 @@ def test_something_not_on_the_list_changes_nothing(brain_db):  # noqa: F811
     _shopping("حليب")
     _turn(ScriptedModel(text_reply("حلو، استمتع فيها")), "اشتريت شوكولاتة")
     assert _open() == ["حليب"]
-    assert "اللي مش بالقائمة ما" in context._RULES
+    assert "اللي مش بالقائمة ما" in prompt_rules.RULES

@@ -95,8 +95,8 @@ def test_snooze_a_one_time_reminder_that_just_rang(tenant):
     sid = schedules.add("reminder", "المي", now + timedelta(minutes=1))
     schedules.update(sid, status="sent")
     tenant["sandy_schedules"].update_one({"_id": sid}, {"$set": {"fired_at": now}})
-    from app.brain import context
-    assert f"#{sid}" in context.state_block()
+    from app.brain import context_state
+    assert f"#{sid}" in context_state.state_block()
     assert _run("schedule_update", id=sid, shift_minutes=15)["ok"]
     row = schedules.get(sid)
     assert row["status"] == "pending" and W.aware_utc(row["fire_at"]) > now + timedelta(minutes=14)

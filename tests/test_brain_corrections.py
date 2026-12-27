@@ -5,7 +5,7 @@ import pytest
 from brain_fakes import A, ScriptedModel, brain_db, call, on_node, tools_reply  # noqa: F401
 
 from app.blocks import entries, items, schedules
-from app.brain import context, loop, tools
+from app.brain import context, context_state, loop, tools
 from app.brain.ctx import TurnCtx
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
 from app.utils.user_profiles import active_user_profile_context
@@ -26,7 +26,7 @@ def _run(name, confirmed=False, **args):
 
 def test_a_wrong_amount_is_corrected_on_the_same_row(tenant):
     eid = entries.add("expense", "غدا", {"amount": 50, "category": "food"})
-    assert f"#{eid}" in context.state_block() and "(50)" in context.state_block()
+    assert f"#{eid}" in context_state.state_block() and "(50)" in context_state.state_block()
     out = _run("log_update", id=eid, amount=40)
     assert out["ok"]
     row = entries.get(eid)
