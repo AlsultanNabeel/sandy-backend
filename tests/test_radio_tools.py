@@ -301,3 +301,11 @@ def test_the_radio_change_rides_on_the_turn_for_the_app(on):
         ctx = TurnCtx(user_id="userA")
         tools.execute("radio_play", {"mood": "news"}, ctx)
     assert ctx.artifacts["radio"]["action"] == "play" and ctx.artifacts["radio"]["station"]["url"]
+
+
+def test_the_radio_goes_to_another_place_with_the_station_that_plays(on):
+    _robot(on)
+    first = _run("radio_play", mood="news", where="robot")
+    moved = _run("radio_play", where="phone")
+    assert moved["ok"] and moved["radio"]["where"] == "phone"
+    assert moved["radio"]["station"]["uuid"] == first["radio"]["station"]["uuid"]

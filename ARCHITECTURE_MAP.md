@@ -122,6 +122,7 @@ package import in a test with no credentials. Do not add import-time side effect
 | `app/bootstrap.py` | `init_runtime()` (Mongo on `app.db`, the stores' indexes), then `bootstrap()`: `validate_config` (fatal → `RuntimeError`: no database, no chat model, or in prod no valid `SANDY_LTM_KEY`, `ltm_crypto.encryption_ready`, since without it sensitive fields are written as plain text; dev and tests run without it; in prod also a `JWT_SECRET` empty or under 32 bytes), Sentry, `ensure_indexes`, and, on the elected worker, the nudge scheduler and the blocks' indexes + the schedule runner. Idempotent. |
 | `app/db.py` | The single Mongo handle. Every store reads through `get_db()`. |
 | `app/errors.py` | Typed error taxonomy: `SandyError`, `ValidationError`, `ConfigError`. |
+| `app/api/intake.py` | What every request meets around its route: a JSON body that is no object (or nested past reading) is no body; a chat line past `MAX_MESSAGE_CHARS` (6000) is 413 `message_too_long` with a sentence, never cut; a failure is JSON, and with the database gone 503 `database_unreachable` with a sentence in the phone's language. |
 | `app/brain/` | The agent: the loop, its tools, short-term memory, held confirmations, persona, the fast path (§2.3 to §2.5). |
 | `app/blocks/` | The data layer: log / lists / schedules + the kinds table (§2.12). |
 | `app/api/` | HTTP routes, the `/voice` WebSocket (§2.9) and the robot's control link `/robot` (`control_ws`, §4.5). |
@@ -650,7 +651,7 @@ both pinned; any other and no fill, no session). That browser-use is a wheel of 
 `0.13.14+sandy.1`, made by `scripts/vendor_browser_use.py`): PyPI's code byte for byte, only the pins that held back the
 security fixes of pillow, pypdf, anyio and mcp loosened. 0.13.14 is the last of its line, and 1.x is not taken on this
 server: its agent writes Python and runs it here, driven by the page it reads, past `_Asking`'s look at each action and
-within reach of the server's own environment (its MIGRATING.md, «Trust model»); it needs a machine of its own with no key on it. *Its limits*: `MAX_STEPS` counted by us too, a cost in
+within reach of the server's own environment (its MIGRATING.md, «Trust model»); it needs a machine of its own with no key on it. *Its limits*: `MAX_STEPS` for the whole fill, counted by us too, a cost in
 dollars (`SANDY_BROWSER_FILL_USD`, 0.30: its model calls and fees on its trace and its Steel time,
 `_spent`, `Trace.cost`), one open fill per account (`SANDY_BROWSER_FILLS_EACH`) and
 `SANDY_BROWSER_FILLS` (3) across the server (counted in Mongo and by the pool's own slots; the
@@ -666,7 +667,7 @@ seconds a step (twenty until 15 Dec 2026), `_agent`'s own watch: past either it 
 action looked at before it is done (`_Asking`): a value typed, a box ticked or an option picked must be his (`brain/fill_values.py`,
 since 4 Nov 2026, when a fill typed «123-456-7890» and «نبيل لارج» he never gave: his values read by code from his own messages of
 the conversation, `tools_browser._his_words`, and his profile's name (never asked for), never the model's `details`; as he
-said them, a phone by its digits, a day by the day it names (`DATE`, `_days`: 2026-12-20 or 20/12/2026, both readings of one that could be either; only into a date field, never a phone or a name, and a date field given it as YYYY-MM-DD, `day_of`; since 8 Dec 2026, when «PickUp Date 2026-12-20» was refused as not his and always asked); a choice of his never typed into a text field, `A_CHOICE`; never one kind of value in a field
+said them (`brain/fill_spoken.py`: a run of his own words, a number or a day said in words), a phone by its digits, a day by the day it names (`DATE`, `_days`: 2026-12-20 or 20/12/2026, both readings of one that could be either; only into a date field, never a phone or a name, and a date field given it as YYYY-MM-DD, `day_of`; since 8 Dec 2026, when «PickUp Date 2026-12-20» was refused as not his and always asked); a choice of his never typed into a text field, `A_CHOICE`; never one kind of value in a field
 of another, `WRONG_FIELD`; a choice named in the other script by its letters, `_skeleton`, «لارج» → «Large»), read from the
 element itself (`_FIELD_JS`, `_vetted`), else not done and kept on `gate.refused`, asked of him in the question or, with nothing
 to send, as the fill's end (`needs`, `fill_values.asked`); a form's required fields still empty are asked of him together, before any question to send (`fill_values.required_empty`, `fill_needs`: his answer starts the fill again), so the question shows every field with its value and an optional empty (`_FILLED_JS`, groups by their ticked options; `fill_values.summary`); a click on what sends (`_SENDS_JS`: a form's
@@ -707,7 +708,7 @@ never the fill dropped; his yes still sends once. His yes (`submit`, `APPROVED`)
 coordinates though it lie in a frame of the site, `DOM.getContentQuads`; refused, «moved», unless
 the element `DOM.getNodeForLocation` finds under that point, asked in the page's coordinates as
 scrolled, `Page.getLayoutMetrics`, is that very one or inside it) or Enter on that same
-element of the same page (`_act`; the emergency stop, or the fill no longer `APPROVED`, asked last, just before the action, and nothing is done), and the page that answers is read for one sentence, never pasted (`_judged`, `background.call("fill_result")`: accepted or refused and why, in his language; a reason with a link or marks is dropped; `fill_done`, `fill_site_said`), «sent ✅» only for a send the gate let through after his yes and the site answered under 400 (`gate.sent_id`, `gate.sent_status`, from `Network.responseReceived`; else `unsent`, `no_answer`, `site_refused`; an agent that stops with nothing asked is told to press the final send, which asks him, up to `NUDGES` 3 times, each from the page as it is now and within the fill's time and cost, and never when the page's scripts were blocked on another host, which is asked as trust (since 15 Dec 2026, when an order stopped filled at its checkout: `_NUDGE`, the row's `nudged`, `browser_nudged` on the trace), and is `unfinished` once those are used, never told as a result and its own words never reach him, since 8 Nov 2026); nothing is ever sent
+element of the same page (`_act`; the emergency stop, or the fill no longer `APPROVED`, asked last, just before the action, and nothing is done), and the page that answers is read for one sentence, never pasted (`_judged`, `background.call("fill_result")`: accepted or refused and why, in his language; a reason with a link or marks is dropped; `fill_done`, `fill_site_said`), «sent ✅» only for a send the gate let through after his yes, that the site answered under 400 with no page asking for a card (that page is handed to him, `fill_to_pay`) (`gate.sent_id`, `gate.sent_status`, from `Network.responseReceived`; else `unsent`, `no_answer`, `site_refused`; an agent that stops with nothing asked is told to press the final send, which asks him, up to `NUDGES` 3 times, each from the page as it is now and within the fill's time and cost, and never when the page's scripts were blocked on another host, which is asked as trust (since 15 Dec 2026, when an order stopped filled at its checkout: `_NUDGE`, the row's `nudged`, `browser_nudged` on the trace), and is `unfinished` once those are used, never told as a result and its own words never reach him, since 8 Nov 2026); nothing is ever sent
 again from a copy. A `fill` site hands him the page (`HANDED`, what he filled named, the live
 link), with no question its yes could not answer, in the background too. A page handed to him (a `fill`
 site's, or one he took over, `take_over`, `his`) stays open with the gate on it until it closes
@@ -1081,7 +1082,8 @@ acted on through its own routes.
 
 One switch, `radio` (`flags.on`). Two tools (`brain/tools_radio.py`): `radio_play {name?, country?,
 genre?, mood?, where?}` and `radio_control {action, value?, minutes?}` (`stop`, `next`, `louder`,
-`quieter`, `volume`, `now`, `sleep`, `sleep_cancel`, `favorite_save`, `favorite_play`); the prompt
+`quieter`, `volume`, `now`, `sleep`, `sleep_cancel`, `favorite_save`, `favorite_play`); `where` alone
+moves what plays; the prompt
 gets `RADIO_RULE` (chat and call) only with the switch. Live stations only, no on-demand music:
 `radio_store.BLOCKED_HOSTS` (YouTube, Spotify, Anghami, Deezer, SoundCloud, Apple Music, Tidal,
 Amazon Music) is refused everywhere and `tests/test_radio_tools.py` fails on any of those domains
@@ -2104,7 +2106,8 @@ running per worker (an older app's Siri and share sheet retry without a `client_
 refused 429 `busy` before it is metered. `/api/agent/stream` sends `done` before the writes the
 next turn reads, and both chat routes start a turn by waiting for those writes of the turn
 before it (§2.3, item 6). Mongo gives up on an unreachable
-cluster in 5 s (`serverSelectionTimeoutMS`), and the boot ping tries three times. One call to it,
+cluster in 5 s, shared by all the waits of a request from when the last server went
+(`mongodb_store._Watch`: the driver ignores `serverSelectionTimeoutMS` beside `timeoutMS`), and the boot ping tries three times. One call to it,
 its wait for a free connection and its retries included, ends in 20 s (`mongodb_store.CALL_MS`,
 the driver's `timeoutMS`), a transaction in 25 s (`_base.TRANSACTION_S`), a boot index in 120 s.
 
@@ -2327,7 +2330,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `tools_recall.py` | `recall`, `summarize`, the row shapes the model sees, what a task watches of the log |
 | `tools_schedules.py` | `schedule` (a reminder, a message to his future self, a device on a timer), `schedule_update` |
 | `tools_world.py` | `device_control`, `device_state`, `scene_apply`, `scene_save`, `scene_delete`, `room_restore`, `web_search`, `weather`, `image` |
-| `tools_photos.py` | his album (`features/photo_album`): `photos_find` (by words, album, group, or his newest; a group his words name brings its photos), `photo_look` (one photo by id, read by the vision model for her question), `photo_keep` (photos he sent in the chat copied into the album, once each), `photo_group_save` / `photo_group_delete` (a group with his story, chat or album photos, made or changed at once), `photo_change` (since 20 Dec 2026: the viewer's `rename`, `move` to another album or none, and `delete`, which waits for his yes and removes the row and its file through `photo_album.delete_photo`). A chat photo's id is in his turn's text and in memory (`loop._user_content`, `_remembered_line`), so a later turn can keep it while the attachment lives (30 days). Offered to every account while the album store is up. Since 15 Dec 2026: before, the album was the app's alone and the log kind `photo` (removed) was read by `recall` but written by nothing, so a photo he added never reached her |
+| `tools_photos.py` | his album (`features/photo_album`): `photos_find` (by words, album, group, or his newest; a group his words name brings its photos), `photo_look` (one photo by id, read by the vision model for her question), `photo_keep` (photos he sent in the chat, or the picture she drew, copied into the album, once each), `photo_group_save` / `photo_group_delete` (a group with his story, chat or album photos, made or changed at once), `photo_change` (since 20 Dec 2026: the viewer's `rename`, `move` to another album or none, and `delete`, which waits for his yes and removes the row and its file through `photo_album.delete_photo`). A chat photo's id is in his turn's text and in memory (`loop._user_content`, `_remembered_line`), so a later turn can keep it while the attachment lives (30 days). Offered to every account while the album store is up. Since 15 Dec 2026: before, the album was the app's alone and the log kind `photo` (removed) was read by `recall` but written by nothing, so a photo he added never reached her |
 | `tools_receipts.py` | `receipt_save` (since 25 Dec 2026, in the `photos` group, so a photo in the message sends it): a receipt he sent as a photo in the chat, one expense on its own day, named by its shop. `features/receipts` reads it in one paid look (`background.call("receipt")`, counted in the turn's trace, `READ_SIDE` 1024 px, `READ_S` 40 s) and the code decides: the model copies every amount at the foot with its label, and the total is the one those bear out (`total_of`: the cash handed over is told by its label and its change, and what does not fit is asked about), three printed numbers are a day by the code (`day`: day first, month first in dollars, only a day of the last year), nothing is summed. What is unclear (`needs`: total, currency, date, one at a time) is asked in our own phrase (`lang_receipts`), and his answer comes back as an argument with the same photo; the reading and what he said are kept on the attachment (`receipt`: `{v, of, reading, said}`, thirty days with it), so no photo is paid for twice. A number, a day or a currency is his only when his line says it, or when it answers what was asked (`said.asked`, `_his_words`): anything else the model adds is dropped. The expense keeps `lines`, `tax`, `discount`, `currency` and `receipt`, the marks that tell it again (`receipts.marks`: the photo's bytes; its total and day with its hour, number or shop): the same receipt, and a bill that shows as unpaid, wait for his yes; a refund is not recorded; a photo that is no receipt is hers to talk about. Every line is asked for (`lines`, 60 at most): a name that cannot be read is empty and its price kept, what is sold by weight or volume has its `unit` (`g`, `kg`, `ml`, `l`) and never reads as a count, and `lines_rest` is what of the total the lines do not show; a small photo is enlarged first (`photo_album.sized`). Its money follows the rules of `currency.py` below, at the rate of the day it was bought; what it came to in his own words is taken over a rate. One that prints no currency is counted in his own, and she says so; one printed but unreadable is asked about. Undone like any expense. Its lines are given back by `recall` for three rows at most, never in a period's rows or sums |
 | `context.py` | the system prompt, steady parts first so the provider can cache the prefix: persona, rules, the channel line (chat: written, emoji welcome; voice: heard, no emoji), profile, facts, open state, related entries, the clock, what his tasks found that he has not seen («صباح الخير»: `untold_results`, at most `RESULTS_TOLD`, as data and as a must, after the clock since its greeting rule was read past it; in the chat only, never a call, only with the `tasks` switch; `loop._answer` marks them seen once a reply went out, not after a failed or stopped one), and last the reply language (this message's, Arabic or English, decided in code) |
 | `past_turns.py` | the conversation as the chat's model is given it; what was said before he last changed her dialect comes as one record, not as her own turns |
@@ -2338,7 +2341,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `fast_path.py` | the model-free device command (C8b) |
 | `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
 | `lang_connections.py` | what is said of his outside services, merged into `lang.PHRASES` |
-| `lang.py`, `lang_hub.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`); how long her replies are |
+| `lang.py`, `lang_*.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`, what is outside her in `lang_world.py`); how long her replies are |
 | `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
 | `parts.py`, `step_lines.py` | the pieces shown under a chat reply (`chat_parts`, §2.9); what she is doing now, in one line (`live_status`, §2.4e) |
@@ -2422,7 +2425,8 @@ row an alert in `sandy_monitor` (`_id` `alert:<check>`, or `alert:robot:<node_id
 "alert", what, to, open, since, told, solved_at}`, and `user_id` on a robot's, so deleting the
 account erases it), opened by a compare-and-set (`_open`: an upsert on `open != True`, a
 duplicate key is "already open") and closed the same way (`_close`), so a problem is one row
-until it is solved. `told` is set once a phone took the push; an open row no phone took yet (the
+until it is solved, which for voice, the browser and the model takes one that worked since the
+server started. `told` is set once a phone took the push; an open row no phone took yet (the
 switch off, no APNs, no token) is tried again every tick, and «solved» goes only to a row that
 was told. A robot unpaired or paired to another account while it was gone is closed with
 nothing said. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
@@ -2751,7 +2755,8 @@ of it reaches Gemini Live. Behind the `listen` switch (`SANDY_FLAGS`); the robot
   (`doc_id` `listen-<id>`, sealed text: title, when, summary, points, suggested tasks; no
   embedding), the summary one `background.call("listen_summary")` with the words as data.
 - **After.** Chat and call share `listen_save` (`summary` false: the words alone), `listen_discard`
-  (words emptied, the row gone at once) and `listen_tasks_add` (`which`: numbers from one; waits for
+  (words emptied, the row gone at once; a saved one with its note, on his yes, and deleting the
+  note takes the words too) and `listen_tasks_add` (`which`: numbers from one; waits for
   his yes through `confirm`, added once each), and since 20 Dec 2026 `listen_sessions` (his ended
   and saved sessions as the app's page lists them, or one with its kept summary, points and
   tasks; never the words heard). In the chat, `context.LISTEN_RULE` says listening works in a call

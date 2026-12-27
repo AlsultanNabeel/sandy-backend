@@ -10,9 +10,10 @@ import queue
 import threading
 import time
 
-from flask import Flask, jsonify, request, Request, Response
+from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
 
+from app.api.intake import JsonRequest, install_failures, line_of
 from app.brain import lang, language_guard
 from app.config import ROUTE_BUDGET_S
 from app.features import picture_rules, threads, trace_store
@@ -21,9 +22,6 @@ from app.utils.stopping import in_a_turn
 
 logger = logging.getLogger(__name__)
 
-
-# سقف طول الرسالة النصية قبل أي استدعاء نموذج (كلفة/توكنات).
-_MAX_MESSAGE_CHARS = 6000
 
 # سقف جسم الطلب: يرفض الأجسام الضخمة (413) قبل ما تنقرا للذاكرة.
 _MAX_CONTENT_LENGTH = 16 * 1024 * 1024
@@ -39,15 +37,6 @@ _ROUTE_BUDGET_S = ROUTE_BUDGET_S
 # turn goes on in its thread; another question meanwhile is a new paid turn (an older app's
 # retry too, which has no client_msg_id), and without a cap those piled up.
 _MAX_AGENT_TURNS_PER_USER = 2
-
-
-class _Request(Request):
-    """A JSON body that is not an object (a list, a number) reads as no body, so every route
-    refuses it as it refuses an empty one."""
-
-    def get_json(self, *args, **kwargs):
-        body = super().get_json(*args, **kwargs)
-        return body if isinstance(body, dict) else None
 
 
 class _TurnsRunning:
@@ -84,6 +73,11 @@ def _sse(obj) -> str:
     return f"data: {json.dumps(obj, ensure_ascii=False).translate(_LINE_ENDS)}\n\n"
 
 
+def _prompt_too_long(code: str):
+    return jsonify({"error": code,
+                    "message": lang.say("image_prompt_too_long", n=_MAX_IMAGE_PROMPT_CHARS)}), 413
+
+
 def _still_processing() -> dict:
     return {"error": "still_processing", "message": lang.say("still_answering")}
 
@@ -93,7 +87,7 @@ def create_app(*, mongo_db=None):
     from app.api.auth_handlers import require_auth
 
     app = Flask(__name__)
-    app.request_class = _Request
+    app.request_class = JsonRequest
     app.config["MAX_CONTENT_LENGTH"] = _MAX_CONTENT_LENGTH
     from app.config import APP_ENV, RELEASE_ID
     _frontend = os.getenv("FRONTEND_URL", "").strip()
@@ -129,19 +123,7 @@ def create_app(*, mongo_db=None):
         if held is not None:
             held.__exit__(None, None, None)
 
-    # Typed errors (app.errors.SandyError) become {"error": <code>} with their status.
-    from app.errors import SandyError
-
-    @app.errorhandler(SandyError)
-    def _handle_sandy_error(err: SandyError):
-        if err.http_status >= 500:
-            logger.error("[api] %s: %s", err.code, err)
-        return jsonify({"error": err.code}), err.http_status
-
-    @app.errorhandler(500)
-    def _handle_crash(_err):
-        # Flask has logged it; the app reads JSON, never a web page.
-        return jsonify({"error": "server_error"}), 500
+    install_failures(app)
 
     @app.route("/health", methods=["GET"])
     def health():
@@ -326,7 +308,7 @@ def create_app(*, mongo_db=None):
 
         user_id = claims.get("user_id") or ""
         role = claims["role"]
-        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
+        message = str(body.get("message") or "").strip()
 
         with turn_timing.step("profile"):
             _profile = build_user_profile(claims)
@@ -415,7 +397,7 @@ def create_app(*, mongo_db=None):
             with active_user_profile_context(_profile), turn_timing.step("image_save"):
                 try:
                     result["image"] = attachments.save(img_bytes, "sandy.png", "image/png",
-                                                       source="generated")
+                                                       source=attachments.DRAWN)
                 except attachments.AttachmentError:
                     logger.warning("[web_agent] generated image not saved")
 
@@ -460,9 +442,9 @@ def create_app(*, mongo_db=None):
     def web_agent(claims):
         body = request.get_json(silent=True) or {}
 
-        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
-        if not message and not body.get("attachments"):
-            return jsonify({"error": "no message"}), 400
+        message, unread = line_of(body)
+        if unread is not None:
+            return unread
 
         role = claims["role"]
         user_id = claims.get("user_id") or ""
@@ -534,9 +516,9 @@ def create_app(*, mongo_db=None):
         from app.brain.model import clear_stream_hooks, set_stream_hooks
 
         body = request.get_json(silent=True) or {}
-        message = str(body.get("message") or "").strip()[:_MAX_MESSAGE_CHARS]
-        if not message and not body.get("attachments"):
-            return jsonify({"error": "no message"}), 400
+        message, unread = line_of(body)
+        if unread is not None:
+            return unread
 
         role = claims["role"]
         user_id = claims.get("user_id") or ""
@@ -676,9 +658,9 @@ def create_app(*, mongo_db=None):
 
         prompt = str(body.get("prompt") or "").strip()
         if not prompt:
-            return jsonify({"error": "no prompt"}), 400
+            return jsonify({"error": "no prompt", "message": lang.say("image_no_prompt")}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
-            return jsonify({"error": "prompt_too_long"}), 413
+            return _prompt_too_long("prompt_too_long")
         if picture_rules.refused(prompt):
             return jsonify({"error": "image_refused", "message": lang.say("image_refused")}), 400
 
@@ -715,7 +697,7 @@ def create_app(*, mongo_db=None):
         if not prompt or not image_b64:
             return jsonify({"error": "no_prompt_or_image", "message": lang.say("image_needs_both")}), 400
         if len(prompt) > _MAX_IMAGE_PROMPT_CHARS:
-            return jsonify({"error": "prompt_too_long"}), 413
+            return _prompt_too_long("prompt_too_long")
         if picture_rules.refused(prompt, photo=True):
             return jsonify({"error": "image_refused", "message": lang.say("image_refused")}), 400
 
@@ -756,7 +738,7 @@ def create_app(*, mongo_db=None):
         image_b64 = str(body.get("image") or "").strip()
         question = str(body.get("question") or "صف هذه الصورة بتفصيل").strip()
         if len(question) > _MAX_IMAGE_PROMPT_CHARS:
-            return jsonify({"error": "question_too_long"}), 413
+            return _prompt_too_long("question_too_long")
         # لغة الردّ من السؤال نفسه، نفس القاعدة بكل القنوات.
         from app.brain.persona import LANGUAGE_RULE as _lang_rule
         question = f"{question}{_lang_rule}"

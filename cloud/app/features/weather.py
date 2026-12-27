@@ -28,6 +28,10 @@ _cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _cache_lock = threading.Lock()
 
 
+class UnknownCity(LookupError):
+    """The source works and knows no place of that name."""
+
+
 def _keep(key: str, result: Dict[str, Any]) -> None:
     """Caller holds `_cache_lock`."""
     now = time.monotonic()
@@ -41,6 +45,8 @@ def _keep(key: str, result: Dict[str, Any]) -> None:
 
 def _fetch_weather(url: str) -> Dict[str, Any]:
     response = http_read.call("GET", url, within=FETCH_S)
+    if response.status_code == 404:
+        return {"unknown": True}       # the source works and has no such place
     response.raise_for_status()
     return response.json()
 
@@ -64,6 +70,7 @@ def cached(city: str) -> Optional[Dict[str, Any]]:
 
 
 def get_weather(city: str, **kwargs) -> Optional[Dict[str, Any]]:
+    """The weather of ``city``; None when the source gave none; UnknownCity when it knows no such place."""
     key = city.strip().lower()
     with _cache_lock:
         hit = _cache.get(key)
@@ -109,6 +116,8 @@ def _get_weather_uncached(city: str) -> Optional[Dict[str, Any]]:
         logger.warning(f"[Weather] failed after {_RETRY_ATTEMPTS} attempts: {last_error}")
         return None
 
+    if data.get("unknown"):
+        raise UnknownCity(city)
     try:
         current = data["current_condition"][0]
         today = data["weather"][0]

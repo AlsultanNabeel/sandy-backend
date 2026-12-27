@@ -120,8 +120,7 @@ def view(job_id: str) -> Optional[Dict[str, Any]]:
     ask = None
     with lang.using(row.get("lang") or lang.AR):
         if row.get("status") == HELD and not row.get("closed_at"):
-            ask = {"kind": "confirm", "text": confirm.question(
-                lang.say("fill_summary", site=row.get("site", ""), fields=row.get("summary") or ""))}
+            ask = {"kind": "confirm", "text": confirm.question(browser_told.question(row))}
         elif row.get("reason") == "needs" and row.get("asked"):
             ask = {"kind": "needs", "text": row["asked"]}
         is_open = row.get("status") in OPEN and not row.get("closed_at")

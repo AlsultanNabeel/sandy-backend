@@ -207,10 +207,11 @@ def check_url(url: str, *, session: bool = False) -> str:
     except ValueError:
         raise PageError("bad_url") from None
     host = (parts.hostname or "").lower().rstrip(".")
-    if parts.scheme not in ("http", "https") or not host or "." not in host and not _ip(host):
+    if (parts.scheme not in ("http", "https") or not host or "." not in host and not _ip(host)
+            or parts.username or parts.password or port not in (None, 80, 443)):
         raise PageError("bad_url")
-    if parts.username or parts.password or port not in (None, 80, 443):
-        raise PageError("bad_url")
+    if _ip(host):
+        _public(host)                     # a number address inside a private network: PageError
     if blocked_site(host):
         raise PageError("blocked", host.removeprefix("www."))
     if session and no_session_site(host):

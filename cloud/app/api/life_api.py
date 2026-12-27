@@ -20,6 +20,16 @@ def body_int(body: dict, key: str, default: int = 0) -> int:
         raise ValidationError(f"{key} must be a whole number") from None
 
 
+def _actions(body):
+    """A scene's actions as sent: a list of objects, never emptied for one that is not."""
+    from app.errors import ValidationError
+
+    actions = body.get("actions") or []
+    if not isinstance(actions, list) or not all(isinstance(a, dict) for a in actions):
+        raise ValidationError("actions must be a list of actions")
+    return actions
+
+
 def register_life_api(app):
     # ── مشاهد الغرفة + التركيز ───────────────────────────────────────────
     @app.route("/api/life/scenes", methods=["GET"])
@@ -39,7 +49,7 @@ def register_life_api(app):
             str(body.get("name") or "").strip(),
             label=str(body.get("label") or "").strip(),
             icon=str(body.get("icon") or "🎛️").strip(),
-            actions=body.get("actions") or [],
+            actions=_actions(body),
         )
         return jsonify(r), (200 if r.get("ok") else 400)
 
@@ -49,7 +59,7 @@ def register_life_api(app):
         body = request.get_json(silent=True) or {}
         from app.features.scene_store import set_scene_actions
 
-        r = set_scene_actions(str(body.get("name") or "").strip(), body.get("actions") or [])
+        r = set_scene_actions(str(body.get("name") or "").strip(), _actions(body))
         return jsonify(r), (200 if r.get("ok") else 400)
 
     @app.route("/api/life/scenes/apply", methods=["POST"])

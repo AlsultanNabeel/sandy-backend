@@ -33,7 +33,7 @@ PAIR_NEEDS_PRESENCE = True
 
 # What a «check for updates» that did not go out answers (`features/ota_check.check_now`).
 _OTA_CODES = {"off": 404, "not_found": 404, "offline": 409, "already_asked": 429,
-              "not_sent": 503}
+              "not_sent": 503, "turned_down": 409, "weak_signal": 409}
 
 
 def _bad(error: str, extra: dict | None = None, code: int = 400):
@@ -41,6 +41,11 @@ def _bad(error: str, extra: dict | None = None, code: int = 400):
     if extra:
         body.update(extra)
     return jsonify(body), code
+
+
+def _texts(body: dict, *keys: str) -> bool:
+    """Whether each of ``keys`` that ``body`` gives is a text."""
+    return all(isinstance(body.get(k) or "", str) for k in keys)
 
 
 def register_devices_api(app):
@@ -59,6 +64,8 @@ def register_devices_api(app):
         from app.features.device_store import add_device
 
         body = request.get_json(silent=True) or {}
+        if not _texts(body, "name", "label", "control_type"):
+            return _bad("invalid_request")
         r = add_device(
             name=body.get("name", ""),
             label=body.get("label", ""),
@@ -282,6 +289,8 @@ def register_devices_api(app):
             return _bad("bad_transport")
 
         body = request.get_json(silent=True) or {}
+        if not _texts(body, "image_base64"):
+            return _bad("bad_base64")
         raw_b64 = body.get("image_base64") or ""
         if not raw_b64:
             return _bad("no_image")
@@ -304,6 +313,8 @@ def register_devices_api(app):
         from app.features.device_store import learn_ir_button
 
         body = request.get_json(silent=True) or {}
+        if not _texts(body, "button", "code"):
+            return _bad("invalid_request")
         r = learn_ir_button(name, body.get("button", ""), body.get("code", ""))
         if not r.get("ok"):
             return _bad(r.get("error", "learn_failed"))
@@ -402,6 +413,8 @@ def register_devices_api(app):
         from app.features.node_store import rename_node
 
         body = request.get_json(silent=True) or {}
+        if not _texts(body, "label"):
+            return _bad("invalid_request")
         r = rename_node(node_id, body.get("label", ""))
         if not r.get("ok"):
             return _bad(r.get("error", "rename_failed"), code=404)

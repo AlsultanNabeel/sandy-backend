@@ -452,6 +452,20 @@ def test_ten_questions_to_her_while_listening_reach_nothing(monkeypatch):
     assert not state.get("near_levels"), "other people's voices taught his level"
 
 
+def test_what_was_being_said_when_the_line_went_is_kept(monkeypatch):
+    from app.api.voice_ws import listen
+    from app.api.voice_ws.speaker import _RecentAudio
+    from app.api.voice_ws.turn_detector import _device_to_live
+
+    got = []
+    lis = listen.Listening("u1", "s1", "ar", now=time.monotonic())
+    lis.begin(time.monotonic())
+    monkeypatch.setattr(lis, "utterance", lambda pcm, ms, now: got.append(len(pcm)))
+    asyncio.run(_device_to_live(_Reader([QUIET] * 6 + [VOICE] * 20), _Session(), _RecentAudio(),
+                                verify=True, live_state={"listen": lis}))
+    assert len(got) == 1 and got[0] > 0
+
+
 def test_outside_listening_the_same_room_opens_turns_as_before():
     from app.api.voice_ws.turn_detector import _device_to_live
     from app.api.voice_ws.speaker import _RecentAudio

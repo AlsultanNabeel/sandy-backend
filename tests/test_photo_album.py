@@ -6,6 +6,7 @@ import base64
 
 import mongomock
 import pytest
+from pictures import jpeg
 from bson import ObjectId
 
 
@@ -41,7 +42,7 @@ def album(monkeypatch):
 
 
 def _jpeg():
-    return base64.b64encode(b"\xff\xd8\xff\xe0 a photo").decode()
+    return base64.b64encode(jpeg()).decode()
 
 
 def test_a_photo_is_in_its_album_before_it_is_tagged(album):
@@ -203,3 +204,9 @@ def test_a_photo_with_no_name_is_named_by_his_clock(monkeypatch):
     monkeypatch.setattr(photo_album, "datetime", Night)
     his = Night.now(USER_TZ).strftime("%Y-%m-%d %H:%M")
     assert his.startswith("2026-12-25") and his in photo_album._default_name("")
+
+
+def test_a_file_that_is_no_picture_is_refused(album):
+    c, h, db, _later = album
+    r = c.post("/api/photos", json={"image": base64.b64encode(b"just words").decode()}, headers=h)
+    assert r.status_code == 400 and r.get_json()["message"] and db["sandy_photos"].count_documents({}) == 0

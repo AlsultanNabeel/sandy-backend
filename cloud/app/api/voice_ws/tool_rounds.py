@@ -168,13 +168,14 @@ class _ToolRounds:
         # Bulk changes (more than five rows) hold for `confirm` inside the brain.
         # The identity travels with the tool call.
         try:
-            result = await timed.wait_for(self.loop.run_in_executor(
-                self.carried.tools, _dispatch_tool, fc.name,
+            running = self.carried.tools.submit(
+                _dispatch_tool, fc.name,
                 dict(fc.args or {}), get_voice_identity(), self.carried.turn_id, self.carried.trace,
                 self.turn.spoken_in("".join(self.turn.user_buf)),
                 "robot" if get_voice_channel() == _ROBOT_CHANNEL else "app", self.carried.browsed,
-                " ".join([*self.turn.heard, "".join(self.turn.user_buf)]).strip()
-            ), TOOL_TIMEOUT_S)
+                " ".join([*self.turn.heard, "".join(self.turn.user_buf)]).strip())
+            self.carried.untold.append(running)
+            result = await timed.wait_for(asyncio.wrap_future(running), TOOL_TIMEOUT_S)
         except asyncio.TimeoutError:
             logger.warning("[voice_ws] tool %s gave no answer in %.0fs — told her so",
                            fc.name, TOOL_TIMEOUT_S)

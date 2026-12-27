@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from app.blocks import items, schedules
 from app.blocks.kinds import KindError
-from app.brain import lang, repeats, takeback
+from app.brain import device_words, lang, repeats, takeback
 from app.brain import when as W
 from app.brain.ctx import TurnCtx, refused
 from app.brain.matching import match_key
@@ -67,7 +67,7 @@ def _device_timer(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not res.get("ok"):
         return refused("that device does not take this value", allowed=res.get("allowed"))
     label = device.get("label") or device["name"]
-    return {"kind": "scene", "text": f"{label} → {res['payload']}",
+    return {"kind": "scene", "text": device_words.to_do(label, res),
             "payload": {"device": device["name"], "value": res["payload"], "asked": True}}
 
 

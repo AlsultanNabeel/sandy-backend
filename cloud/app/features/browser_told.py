@@ -81,7 +81,7 @@ def _tell(row: Dict[str, Any]) -> None:
         return
     with lang.using(row.get("lang") or lang.AR):
         if row["status"] == HELD:
-            summary = lang.say("fill_summary", site=row["site"], fields=row.get("summary") or "")
+            summary = question(row)
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, summary, ids=[row["id"]])
             pending.save(thread, uid, get_db(), held, None)
             body = confirm.ask(held)
@@ -108,15 +108,8 @@ def _tell(row: Dict[str, Any]) -> None:
 
 
 def _push(uid: str, body: str) -> None:
-    from app.brain import lang
-    from app.features import push_tokens_store
-    from app.services import apns
-    if not apns.is_configured():
-        return
-    for token in push_tokens_store.tokens_for_user(uid):
-        ok, status = apns.send(token, lang.say("push_title"), body[:180], data={"kind": "browser"})
-        if not ok and status == "gone":
-            push_tokens_store.unregister_token(token)
+    from app.features import jobs
+    jobs.push(uid, body, "browser")
 
 
 # Why a fill stopped, by the gate or at his yes, as told to him.
@@ -218,6 +211,18 @@ def _usd(amount: float) -> str:
     return f"${amount:.2f}"
 
 
+def question(row: Dict[str, Any]) -> str:
+    """What his yes to a held fill does: the form sent with these details, or, on a page with
+    nothing to fill, the button pressed, by its own words."""
+    from app.brain import lang
+    site, button = row.get("site", ""), str(row.get("action") or "")
+    if row.get("summary"):
+        return lang.say("fill_summary", site=site, fields=row["summary"])
+    if button and not button.startswith(site) and "/" not in button:
+        return lang.say("fill_press", site=site, button=button)
+    return lang.say("fill_press_plain", site=site)
+
+
 def told(row: Dict[str, Any]) -> str:
     """What came of a fill, in his language."""
     from app.brain import browser_guard, lang
@@ -235,7 +240,9 @@ def told(row: Dict[str, Any]) -> str:
         return lang.say("fill_expired", site=site, minutes=lang.number(max(1, round(waited / 60))))
     if status == STOPPED:
         return lang.say("fill_stopped", site=site)
-    if status == HANDED and row.get("summary"):
+    if status == HANDED and row.get("reason") == browser_guard.PAYMENT:
+        return lang.say("fill_to_pay", site=site)
+    if status == HANDED and row.get("summary") and row.get("back_to") != HELD:
         # A fill-only site's page, filled and handed to him.
         return lang.say("fill_only", site=site, fields=row["summary"])
     if status == HANDED:

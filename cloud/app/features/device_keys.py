@@ -149,7 +149,10 @@ def open_enrolment(device_id: str, minutes: int = ENROL_WINDOW_MIN) -> None:
     coll.update_one({"_id": device_id, "state": {"$ne": "confirmed"}},
                     {"$set": {"enrol_until": until}}, upsert=False)
     if coll.find_one({"_id": device_id}) is None:
-        coll.insert_one({"_id": device_id, "enrol_until": until})
+        try:
+            coll.insert_one({"_id": device_id, "enrol_until": until})
+        except DuplicateKeyError:
+            pass        # asked twice at once: the other one opened it
 
 
 def enrolment_open(device_id: str) -> bool:

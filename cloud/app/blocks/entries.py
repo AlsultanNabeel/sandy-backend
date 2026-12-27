@@ -18,6 +18,8 @@ from app.utils.ltm_crypto import SEAL, decrypt_field, encrypt_field
 
 logger = logging.getLogger(__name__)
 
+# How the id of a listening session's note begins; the rest is the session's.
+LISTEN_NOTE = "listen-"
 SOURCES = ("chat", "voice", "app")
 
 
@@ -140,6 +142,10 @@ def delete(entry_id: str) -> bool:
                        lambda s: coll.delete_one({"_id": entry_id}, session=s).deleted_count > 0)
     if gone and (current or {}).get("kind") == "fact":
         _base.fact_changed()
+    if gone and entry_id.startswith(LISTEN_NOTE):
+        # The note of a listening session: every word she heard goes with it.
+        from app.features import listen_store
+        listen_store.discard(entry_id[len(LISTEN_NOTE):])
     return gone
 
 

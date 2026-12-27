@@ -57,3 +57,13 @@ def test_a_day_past_the_forecast_is_refused_not_answered_with_today(wttr, day):
 def test_the_model_is_told_how_to_ask_for_tomorrow():
     spec = next(t for t in tools.openai_tools() if t["function"]["name"] == "weather")["function"]
     assert spec["parameters"]["properties"]["day"]["type"] == "integer"
+
+
+@pytest.mark.parametrize("language, words", [("ar", "ما لقيت مدينة اسمها «رامملله»"), ("en", "couldn't find a city called «رامملله»")])
+def test_a_city_the_source_does_not_know_is_said_so_and_not_as_a_fault_of_the_source(brain_db, monkeypatch, language, words):  # noqa: F811
+    from types import SimpleNamespace as NS
+    monkeypatch.setattr(weather, "_cache", {})
+    monkeypatch.setattr(weather.http_read, "call", lambda *a, **kw: NS(status_code=404))
+    for _ in range(weather._cb.failure_threshold + 1):          # never counted against the source
+        out = _ask(language, city="رامملله")
+    assert not out["ok"] and words in out["reply"]

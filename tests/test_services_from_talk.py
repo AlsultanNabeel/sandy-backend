@@ -15,6 +15,7 @@ from app.brain import tools_connections as T
 from app.brain.ctx import TurnCtx
 from app.features import connections as C
 from app.features import hub
+from app.integrations.mcp_client import McpError
 from app.utils.user_profiles import active_user_profile_context
 
 GOOGLE = C.CATALOGUE["google_calendar"]
@@ -517,3 +518,104 @@ def test_codes_are_said_in_words_and_an_unknown_value_is_not_hidden():
     assert "موعد النشر: هلأ" in said and "الصور: ١" in said
     assert not any(raw in said for raw in ("shareNow", "automatic", "metadata", "facebook", "{"))
     assert "الحالة: مسكّرة" in closed and "v9" in closed and "story" in story
+
+
+@pytest.mark.parametrize("said, seen, words", [
+    ("failed to list issues: Could not resolve to a Repository with the name 'nabeel/sandy'.", 404, "ما عندي إذن"),
+    ("404 Not Found", 404, "ما عندي إذن"),
+    ("404 Not Found", 200, "ما لقيته"),
+    ("Failed to get file contents. The path does not point to a file or directory", 200, "ما لقيته")])
+def test_a_project_not_seen_and_a_wrong_number_in_one_seen_are_told_apart(net, github, said, seen, words):
+    if seen == 200:
+        net.pages["https://api.github.com/repos/nabeel/sandy"] = {"full_name": "nabeel/sandy"}
+    github.says["issue_read"] = {"isError": True, "content": [{"type": "text", "text": said}]}
+    t = ctx()
+    with lang.using("ar"):
+        r = run("service_read", t, service="github", tool="issue_read",
+                arguments={"owner": "nabeel", "repo": "sandy", "issue_number": 99, "method": "get"})
+    assert not r["ok"] and words in r["reply"] and ("pick" in t.artifacts) == (words == "ما عندي إذن")
+
+
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize("tool", ["delete_event", "update_event"])
+def test_changing_an_event_names_it_and_when_it_is(net, calendar, listed, tool):
+    event = {"id": "evd60", "summary": "دكتور الأسنان", "start": {"dateTime": "2027-01-05T16:00:00+02:00"}}
+    calendar.says.update(list_events=json.dumps({"events": [event]}), get_event=json.dumps(event))
+    t = ctx()
+    with lang.using("ar"):
+        if listed:
+            run("service_read", t, service="google_calendar", tool="list_events")
+        r = run("service_act", t, service="google_calendar", tool=tool, arguments={"eventId": "evd60"})
+    assert "دكتور الأسنان" in r["summary"] and "كانون الثاني" in r["summary"] and "evd60" not in r["summary"]
+    assert ("get_event" in [c["name"] for c in calendar.calls]) != listed
+
+
+def test_an_event_with_no_title_is_named_by_its_time(net, calendar):
+    calendar.says["get_event"] = json.dumps({"id": "e1", "start": {"date": "2027-01-05"}})
+    with lang.using("ar"):
+        r = run("service_act", service="google_calendar", tool="delete_event", arguments={"eventId": "e1"})
+    assert "الموعد: ٥ كانون الثاني" in r["summary"]
+
+
+@pytest.mark.parametrize("site", ["instagram", "انستغرام", "إنستغرام", "فيسبوك", "facebook"])
+def test_a_page_reached_through_a_service_brings_that_services_button(net, monkeypatch, site):
+    with lang.using("ar"):
+        off = run("services", t := ctx(), action="connect", service=site)
+        assert not off["ok"] and "الزر" not in off["reply"] and "بفر" in off["reply"] and not t.artifacts.get("connect")
+        monkeypatch.setitem(config.CONNECT_KEYS, "BUFFER", ("i", "s"))
+        t = ctx("بدي انشر منشور عالانستغرام")
+        said = run("services", t, action="connect", service=site)["reply"]
+        assert t.artifacts["connect"]["key"] == "buffer" and "الزر" in said and "بفر" in said
+        t = ctx("بدي انشر منشور عالانستغرام")
+        T.mentioned("إنستغرام مش موصول؛ اربطه من الزر تحت", t)
+        assert t.artifacts["connect"]["key"] == "buffer"
+        t = ctx("شو في على فيسبوك؟")
+        T.mentioned("وصلت أخبار كتير على فيسبوك", t)
+        assert not t.artifacts.get("connect")
+
+
+def test_connecting_one_not_named_says_no_button(net):
+    r = run("services", action="connect", service="شي تاني")
+    assert "button" in r["note"] and "sandy://connections" in r["reply"]
+
+
+@pytest.mark.parametrize("tool, changes", [("list_calendars", False), ("create_event", True)])
+def test_a_read_that_never_answers_did_nothing_and_a_change_may_have(net, calendar, monkeypatch, tool, changes):
+    def breaks(*_a, **_k):
+        raise McpError("unsure")
+
+    monkeypatch.setattr(C, "call", breaks)
+    with lang.using("ar"):
+        r = run("service_act", ctx(confirmed=True), service="google_calendar", tool=tool, arguments=EVENT) \
+            if changes else run("service_read", service="google_calendar", tool=tool)
+    assert ("ما بعرف إذا انعملت" if changes else "ما صار إشي") in r["reply"] and bool(r.get("unsure")) == changes
+
+
+@pytest.mark.parametrize("key, tool", [("google_calendar", "list_events"), ("buffer", "get_account")])
+def test_a_read_asked_for_as_a_change_is_read(net, key, tool):
+    service = _known(net, key)
+    r = run("service_act", service=key, tool=tool, arguments={})
+    assert r["ok"] and r["text"] == "done" and [c["name"] for c in service.calls] == [tool]
+
+
+def test_an_instagram_post_wants_its_picture_before_it_is_asked_about(net):
+    buffer = _known(net, "buffer")
+    buffer.says["get_channel"] = json.dumps({**PAGE, "service": "instagram"})
+    post = {"channelId": "6b15", "text": "افتتحنا", "mode": "shareNow"}
+    with lang.using("ar"):
+        r = run("service_act", service="buffer", tool="create_post", arguments=post)
+        assert not r.get("needs_confirmation") and "صورة" in r["reply"]
+        assert run("service_act", service="buffer", tool="create_post",
+                   arguments={**post, "assets": [{"image": {"id": "a"}}]})["needs_confirmation"]
+
+
+def test_uploading_and_a_link_post_show_no_code(net):
+    buffer = _known(net, "buffer")
+    buffer.says["get_account"] = json.dumps({"organizations": [{"organizationId": "org1", "name": "Omar"}]})
+    with lang.using("ar"):
+        up = run("service_act", service="buffer", tool="upload_asset",
+                 arguments={"organizationId": "org1", "url": "https://x.com/a.png"})["summary"]
+        link = T._summary("buffer", "create_post", {"text": "x", "metadata": {
+            "facebook": {"type": "post", "linkAttachment": {"url": "https://x.com/a"}}}}, "بفر")
+    assert "الحساب: Omar" in up and "org1" not in up and "organizationId" not in up
+    assert "https://x.com/a" in link and "{" not in link and "facebook" not in link

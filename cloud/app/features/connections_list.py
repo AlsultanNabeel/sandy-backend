@@ -3,10 +3,11 @@
 The list is ours: a service is added by a line in the file, after its address and its sign-in
 were checked against its own documents, and nothing a service says of itself ever enters it. Each:
 
-  {key, group, url, name {ar, en}, line {ar, en}, words, scopes?}
+  {key, group, url, name {ar, en}, line {ar, en}, words, scopes?, through?}
 
 ``line`` is what she can do with it, in one line; ``words`` what else he may call it or what it is
-for, to find it by. One with an entry in `connections.CATALOGUE` has its address there and none here.
+for, to find it by; ``through`` the places it reaches, which he names instead of it (انستغرام
+through بفر). One with an entry in `connections.CATALOGUE` has its address there and none here.
 The list is never in a prompt: `find` reads it when a request may need it.
 """
 
@@ -54,8 +55,8 @@ def scopes(key: str) -> Tuple[str, ...]:
 
 
 def names(key: str) -> List[str]:
-    """What he may call it, in either language."""
-    return [n.lower() for n in by_key()[key]["name"].values()]
+    """What he may call it, in either language, and the places he reaches by it."""
+    return [n.lower() for n in by_key()[key]["name"].values()] + list(by_key()[key].get("through") or ())
 
 
 def groups() -> List[Dict[str, Any]]:
@@ -69,7 +70,7 @@ def _words(text: str) -> List[str]:
     """Its words as they are compared: one spelling, «ال» and a letter written onto it dropped."""
     out = []
     for word in _WORD.findall(str(text or "").lower().translate(_FOLD)):
-        bare = re.sub(r"^[وبلف]?ال(?=\w{3})", "", word)
+        bare = re.sub(r"^[وبلفع]?ال(?=\w{3})", "", word)
         out.append(bare)
     return [w for w in out if len(w) > 1]
 
@@ -88,12 +89,13 @@ def _bare(text: str) -> str:
     return short if len(short) > 3 else whole
 
 
-def named(text: str) -> List[str]:
-    """The services a text calls by name, however he spells it."""
+def named(text: str, *, through: bool = True) -> List[str]:
+    """The services a text calls by name, however he spells it; without ``through`` only by the
+    service's own name."""
     said = _words(text)
     spoken = {_bare("".join([form, *said[at + 1:at + size]]))
               for at in range(len(said)) for size in (1, 2, 3) for form in _forms(said[at])}
-    return [key for key in by_key() if any(_bare(n) in spoken for n in names(key))]
+    return [key for key in by_key() if any(_bare(n) in spoken for n in names(key)[:None if through else 2])]
 
 
 @lru_cache(maxsize=1)

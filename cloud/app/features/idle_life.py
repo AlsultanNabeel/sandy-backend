@@ -538,7 +538,7 @@ def configure(on: Optional[bool] = None, pace: Optional[str] = None,
     if on is not None:
         fields["off"] = not on
         if on:
-            fields["next_at"] = None
+            fields.update(next_at=None, muted_until=None)    # back now, whatever quiet he asked for before
     if talk is not None:
         fields["talk_off"] = not talk
     if fields:

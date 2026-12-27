@@ -46,7 +46,8 @@ SCHEMAS: List[Dict[str, Any]] = [
          "genre": {**_S, "description": "النوع بالإنجليزي: jazz, rock, classical, pop"},
          "mood": {"type": "string", "enum": list(R.MOODS)},
          "where": {"type": "string", "enum": [R.PHONE, R.ROBOT],
-                   "description": "بس إذا قال وين («عالروبوت»، «عالجوال»)؛ بلاها: مكان المكالمة"}},
+                   "description": ("بس إذا قال وين («عالروبوت»، «عالجوال»)؛ بلاها: مكان المكالمة. لحالها بلا اسم: "
+                                   "تنقل اللي شغّال هلّق («رجّعي الراديو عالجوال»)")}},
          "required": []}},
     {"name": "radio_control",
      "description": ("تحكّمي بالراديو الشغّال: stop «وقّفي الراديو»، next «غيّري»، louder «علّي»، quieter «وطّي»، "
@@ -199,8 +200,10 @@ def radio_play(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if node is None:
             return _robot_refusal(why)
         node_id = str(node.get("node_id") or "")
+    moved = args.get("where") in (R.PHONE, R.ROBOT) and not (_asked(args) or args.get("mood")) and R.playing()
     try:
-        stations, directory = _candidates(args, where)
+        # «رجّعي الراديو عالجوال»: what plays goes there, the same station.
+        stations, directory = ([moved["station"]], False) if moved and moved.get("station") else _candidates(args, where)
     except R.DirectoryDown:
         return refused("directory down", reply=lang.say("radio_directory_down"))
     if not stations:

@@ -15,6 +15,7 @@ from typing import Any, Dict, List
 
 from app.brain import lang
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
+from app.brain.matching import match_key
 from app.features import attachments as AT
 from app.features import photo_album as PA
 from app.features.storage_cap import StorageFull
@@ -24,6 +25,8 @@ _S = {"type": "string"}
 _IDS = {"type": "array", "items": _S}
 # Rows handed to the model in one answer.
 MAX_PHOTOS = 30
+# Shown when none has the words he said.
+CLOSEST = 8
 
 SCHEMAS: List[Dict[str, Any]] = [
     {"name": "photos_find",
@@ -43,12 +46,12 @@ SCHEMAS: List[Dict[str, Any]] = [
          "question": {**_S, "description": "شو بدّك تعرفي من الصورة"}}, "required": ["id"]}},
     {"name": "photo_keep",
      "description": ("احفظي بألبومه صور بعتها بالشات (الـ id من «[صورة … id=…]» برسالته أو بالمحادثة)، "
-                     "لما يطلب يحفظها أو يضيفها للألبوم. لصور بتنحكى عنها قصة مع بعض استعملي "
+                     "أو آخر صورة رسمتيها إنتي (بلا ids)، لما يطلب يحفظها أو يضيفها للألبوم. لصور بتنحكى عنها قصة مع بعض استعملي "
                      "photo_group_save بدالها. بتنحفظ فوراً."),
      "parameters": {"type": "object", "properties": {
-         "attachment_ids": {**_IDS, "description": "ids الصور من الشات"},
+         "attachment_ids": {**_IDS, "description": "ids الصور من الشات؛ بلاها: آخر صورة رسمتيها"},
          "name": {**_S, "description": "اسم للصورة (اختياري)"},
-         "album": {**_S, "description": "ألبوم (اختياري)"}}, "required": ["attachment_ids"]}},
+         "album": {**_S, "description": "بس إذا سمّى ألبوم بهالرسالة"}}, "required": []}},
     {"name": "photo_group_save",
      "description": ("اجمعي صور بتنتمي لبعض بمجموعة بألبومه مع القصة اللي حكاها: رحلة، مكان، "
                      "مناسبة، مؤتمر، شخص، مشروع، يوم، أي إشي بيسمّيه («هدول صور المؤتمر، كل وحدة "
@@ -133,10 +136,18 @@ def photos_find(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                   if str(d["_id"]) not in seen and not seen.add(str(d["_id"]))]
     counts = PA.group_counts(uid)
     titles = {str(g["_id"]): g.get("title") or "" for g in PA.find_groups(uid, limit=500)}
-    rows = _titles([{**photo_row(d), "groups": list(d.get("groups") or [])}
-                    for d in found[:MAX_PHOTOS]], titles)
-    return {"ok": True, "count": len(rows), "photos": rows,
-            "groups": [group_row(g, counts) for g in groups]}
+    def named(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return _titles([{**photo_row(d), "groups": list(d.get("groups") or [])} for d in docs], titles)
+
+    out = {"ok": True, "count": len(found[:MAX_PHOTOS]), "photos": named(found[:MAX_PHOTOS]),
+           "groups": [group_row(g, counts) for g in groups]}
+    if query and not found:
+        near = PA.find_photos(uid, query=query, any_word=True, limit=CLOSEST) or PA.find_photos(uid, limit=CLOSEST)
+        if near:
+            out |= {"closest": named(near), "note": (
+                "no photo has all his words; `closest` are his nearest or newest ones. If one is clearly what he "
+                "means, use its id; else tell him what is there and ask which. Never ask him to send it again")}
+    return out
 
 
 def _kept(ctx: TurnCtx, attachment_ids: List[Any], *, name: str = "", album: str = "",
@@ -166,15 +177,21 @@ def _full() -> Dict[str, Any]:
 
 
 def photo_keep(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    ids = args.get("attachment_ids") or []
+    ids = args.get("attachment_ids") or AT.last_drawn() or []
+    album = str(args.get("album") or "").strip()
+    said = f" {match_key(ctx.message)} "
+    unnamed = bool(album and ctx.message and match_key(album) not in said)
     try:
         kept = _kept(ctx, ids if isinstance(ids, list) else [ids],
-                     name=str(args.get("name") or "").strip(), album=str(args.get("album") or "").strip())
+                     name=str(args.get("name") or "").strip(), album="" if unnamed else album)
     except StorageFull:
         return _full()
     if not kept:
         return refused("no photo of his chat with those ids (sent in the last 30 days)")
-    return {"ok": True, "kept": kept}
+    out: Dict[str, Any] = {"ok": True, "kept": kept}
+    if unnamed:
+        out["note"] = "kept in no album: his message names none. If he did mean one, photo_change with move"
+    return out
 
 
 def _list(value: Any) -> List[Any]:
@@ -193,11 +210,17 @@ def photo_group_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         added = _kept(ctx, _list(args.get("attachment_ids")), group=gid)
     except StorageFull:
         return _full()
-    PA.group_photos(uid, gid, add=_list(args.get("photo_ids")),
+    asked = _list(args.get("photo_ids"))
+    there = [i for i in asked if PA.get_photo(uid, i) is not None]
+    PA.group_photos(uid, gid, add=there,
                     remove=_list(args.get("remove_photo_ids")))
     if _list(args.get("attachment_ids")) and not added:
         return refused("the group is saved, but no chat photo with those ids was found",
                        group=group_row(group, PA.group_counts(uid)))
+    if len(there) < len(asked):
+        return refused("the group is saved, but some of those photo_ids are not in his album: find them with "
+                       "photos_find", not_found=[i for i in asked if i not in there],
+                       group=group_row(PA.get_group(uid, gid), PA.group_counts(uid)))
     return {"ok": True, "group": group_row(PA.get_group(uid, gid), PA.group_counts(uid)),
             "kept": added}
 

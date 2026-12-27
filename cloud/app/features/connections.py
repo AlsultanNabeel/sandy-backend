@@ -36,7 +36,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
@@ -105,7 +105,7 @@ CATALOGUE: Dict[str, Service] = {
         writes=("create_event", "update_event", "delete_event", "respond_to_event"),
         # Without both it gives no refresh token, and the sign-in ends within the hour.
         page={"access_type": "offline", "prompt": "consent"},
-        asks=True, links=("google.com",)),
+        asks=True, links=("google.com",), named={"eventId": "get_event"}),
     # A go-between: it posts to the Facebook, Instagram and other pages he linked there.
     "buffer": Service(
         url="https://mcp.buffer.com/mcp", setting="BUFFER",
@@ -265,6 +265,18 @@ def _nothing_picked(token: str) -> bool:
     return isinstance(found, dict) and found.get("total_count") == 0
 
 
+def sees_project(row: Dict[str, Any], owner: str, repo: str) -> bool:
+    """Whether GitHub lets her see this project at all: its «not found» says the same of a project
+    she was not let into and of a wrong number in one she was."""
+    try:
+        return mcp_client.send("GET", f"https://api.github.com/repos/{quote(owner, safe='')}/{quote(repo, safe='')}",
+                               within=PICK_CHECK_S, headers={
+                                   "Authorization": f"Bearer {_tokens(row).get('access') or ''}",
+                                   "Accept": "application/vnd.github+json"}).status == 200
+    except McpError:
+        return False
+
+
 def waits_for_pick(row: Dict[str, Any]) -> bool:
     """Whether this service still waits for him to pick what she may see, looked at again for a while."""
     since = row.get("connected_at")
@@ -398,7 +410,8 @@ def _room_for(key: str) -> None:
 def _keep_start(key: str, name: str, url: str, state: str, held: Dict[str, Any]) -> None:
     pending = {"state": _hashed(state), "until": datetime.now(timezone.utc) + timedelta(seconds=START_S),
                "held": _seal(held, current_user_id() or "", key)}
-    _write(key, {"$set": {"pending": pending}, "$setOnInsert": {"key": key, "name": name, "url": url}},
+    # Its address too when the row is there: one she offered, or he let go, holds only its key.
+    _write(key, {"$set": {"pending": pending, "name": name, "url": url}, "$setOnInsert": {"key": key}},
            make=True)
 
 

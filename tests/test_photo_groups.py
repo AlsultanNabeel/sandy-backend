@@ -7,6 +7,7 @@ import base64
 
 import mongomock
 import pytest
+from pictures import jpeg
 from bson import ObjectId
 
 from app.brain import tools
@@ -126,7 +127,7 @@ def app_client(monkeypatch):
 
 
 def _upload(c, h, **extra):
-    body = {"image": base64.b64encode(b"\xff\xd8 x").decode(), **extra}
+    body = {"image": base64.b64encode(jpeg()).decode(), **extra}
     return c.post("/api/photos", json=body, headers=h).get_json()["id"]
 
 

@@ -280,6 +280,10 @@ final class DevicesStore: LoadableStore {
             notify("control.node.update.already")
         } catch let error as APIError where error.code == "offline" {
             notify("control.node.update.offline")
+        } catch let error as APIError where error.code == "weak_signal" {
+            notify("control.node.update.weak")
+        } catch let error as APIError where error.code == "turned_down" {
+            notify("control.node.update.turnedDown")
         } catch let error where error.isCancellation {
             return
         } catch {

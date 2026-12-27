@@ -784,7 +784,7 @@ def test_fills_run_on_their_own_pool_never_the_shared_workers(world, monkeypatch
     assert names and names[0].startswith("SandyFill")
 
 
-def _stops(monkeypatch, cost=0.0, steps=1):
+def _stops(monkeypatch, cost=0.0, steps=1, row=None):
     """`should_stop` as the real agent is built with it, asked ``steps`` times on a trace that cost ``cost``."""
     import browser_use
 
@@ -815,12 +815,12 @@ def _stops(monkeypatch, cost=0.0, steps=1):
     monkeypatch.setattr(browser_use, "BrowserSession", Session)
     monkeypatch.setattr(steel_client.config, "STEEL_API_KEY", "k")
     client = FakeCDP({"Runtime.evaluate": {"result": {"value": json.dumps(FORM)}}})
-    row = {"_id": "j1", "site": "forms.example.com", "steel_id": "st1", "args": {},
-           "created_at": browser_store._now()}
+    row = {} if row is None else row
+    row.update(_id="j1", site="forms.example.com", steel_id="st1", args={}, created_at=browser_store._now())
     with trace_store.background("userA", "browser_fill") as trace:
         trace.add_fee("x", cost)
         out = asyncio.run(browser_agent._agent(row, browser_gate.Gate("forms.example.com"), client, "s1", "userA", {}))
-    return out, built["stopped"]
+    return out, built.get("stopped")
 
 
 def test_a_fill_that_reaches_its_cost_stops(world, monkeypatch):

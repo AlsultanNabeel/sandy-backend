@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.brain import lang, takeback
+from app.brain import device_words, lang, takeback
 from app.brain import when as W
 from app.brain.ctx import TurnCtx
 from app.brain.matching import match_key
@@ -33,10 +33,12 @@ def _resolve_device(name: str) -> Optional[Dict[str, Any]]:
     device = get_device(name)
     if device is not None:
         return device
-    folded = match_key(name)
-    for pub in list_devices():
-        if folded and match_key(pub.get("label", "")) == folded:
-            return get_device(pub["name"])
+    known = list_devices()
+    for said in (lambda t: t.strip().lower(), match_key):
+        hits = [d for d in known if said(d.get("label", "")) and said(d.get("label", "")) == said(name)]
+        if hits:
+            # Spelled otherwise («اللمبه»): only when one device of his is called that.
+            return get_device(hits[0]["name"]) if said is not match_key or len(hits) == 1 else None
     return None
 
 
@@ -49,23 +51,6 @@ def _named_in(said: str) -> Optional[Dict[str, Any]]:
     hits = [d for d in list_devices() if (key := match_key(d.get("label", "")))
             and (f" {key} " in words or f" و{key} " in words)]
     return get_device(hits[0]["name"]) if len(hits) == 1 else None
-
-
-def _confirm_text(label: str, action: str, payload: str) -> str:
-    a = (action or "").strip().lower()
-    p = (payload or "").strip().lower()
-    if a == "on" or p == "on":
-        return lang.say("device_on", label=label)
-    if a == "off" or p == "off":
-        return lang.say("device_off", label=label)
-    if p == "open":
-        return lang.say("device_open", label=label)
-    if p == "close":
-        return lang.say("device_close", label=label)
-    if p.isdigit():
-        return lang.say("device_level", label=label, value=p)
-    return lang.say("device_set", label=label, value=payload)
-
 
 def offline_line(label: str) -> str:
     """A device whose board is gone: not «it did not work», which reads as a fault to retry."""
@@ -112,8 +97,7 @@ def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[Optio
     label = device.get("label", device.get("name", ""))
     res = command_payload(device, action, value)
     if not res.get("ok"):
-        allowed = lang.say("sep").join(str(a) for a in res.get("allowed", [])) or "—"
-        return False, lang.say("device_not_allowed", label=label, allowed=allowed)
+        return False, lang.say("device_not_allowed", label=label, allowed=device_words.allowed(res.get("allowed") or []))
     payload = res["payload"]
     address = device_address(device)
     if not address:
@@ -129,7 +113,7 @@ def _actuate_one(device: Dict[str, Any], action: str, value: Any) -> Tuple[Optio
     if not sent:
         return False, lang.say("device_not_sent", label=label)
     set_state(device["name"], payload)
-    return True, _confirm_text(label, action, payload)
+    return True, device_words.done(label, res)
 
 
 def device_control(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
@@ -187,7 +171,7 @@ def device_state(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     else:
         devices = [get_device(d["name"]) for d in list_devices()]
     rows = [{"device": d.get("label") or d.get("name"), "name": d.get("name"),
-             "room": d.get("room") or "", "state": d.get("state") or "غير معروف",
+             "room": d.get("room") or "", "state": device_words.state(d.get("state")) or "غير معروف",
              "connected": bool(d.get("online")),
              "last_seen": W.local_text(d["last_seen"]) if d.get("last_seen") else ""}
             for d in devices if d]
@@ -237,9 +221,16 @@ def scene_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     actions = [a for a in actions if isinstance(a, dict)]
     if not label or not scene_store._clean_actions(actions):
         return _no(lang.say("scene_save_empty"))
+    # By the name he calls it, as `device_control` takes it.
+    actions = [{**a, "device": (_resolve_device(str(a.get("device") or "")) or a).get("name") or a.get("device")}
+               for a in actions]
     unknown = scene_store.unknown_devices(actions)
     if unknown:
         return _no(lang.say("scene_save_unknown", names=lang.say("sep").join(unknown)))
+    bad = scene_store.not_taken(actions)
+    if bad:
+        why = lang.say("device_not_allowed", label=bad[0], allowed=device_words.allowed(bad[1]))
+        return _no(lang.say("scene_save_not_taken", why=why))
     if scene_store.get_scene(label):
         r = scene_store.set_scene_actions(label, actions)
         said = "scene_changed"
@@ -274,6 +265,8 @@ def _passed_over(r: Dict[str, Any]) -> str:
         parts.append(lang.say("scene_skipped", names=lang.say("sep").join(r["skipped"])))
     if r.get("offline"):
         parts.append(lang.say("scene_offline", names=lang.say("sep").join(r["offline"])))
+    if r.get("not_known"):
+        parts.append(lang.say("restore_some_unknown", names=lang.say("sep").join(r["not_known"])))
     if r.get("missed"):
         parts.append(lang.say("scene_missed", names=lang.say("sep").join(r["missed"])))
     return "".join(parts)
@@ -288,6 +281,8 @@ def room_restore(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
     r = restore_room()
     if not r.get("ok"):
+        if r.get("not_known"):
+            return _no(lang.say("restore_not_known", names=lang.say("sep").join(r["not_known"])))
         return _no(lang.say("restore_nothing"))
     tail = _passed_over(r)
     if not r.get("sent"):
@@ -304,7 +299,7 @@ def web_search(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 
 def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    from app.features.weather import format_weather_for_prompt, get_weather, home_city
+    from app.features.weather import UnknownCity, format_weather_for_prompt, get_weather, home_city
 
     # Refused, not answered with today: his «tomorrow» got today's weather until 21 Dec 2026.
     day = {0: 0, 1: 1, 2: 2, "0": 0, "1": 1, "2": 2}.get(args.get("day") or 0)
@@ -313,7 +308,10 @@ def weather(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     city = str(args.get("city") or "").strip() or home_city(ctx.user_id)
     if not city:
         return _no(lang.say("weather_no_city"))
-    data = get_weather(city)
+    try:
+        data = get_weather(city)
+    except UnknownCity:
+        return _no(lang.say("weather_unknown_city", city=city))
     if not data:
         return {**_no(lang.say("weather_failed", city=city)), "passing": True}
     reply = format_weather_for_prompt(data, day)

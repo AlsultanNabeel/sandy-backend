@@ -408,3 +408,35 @@ def test_a_tool_left_out_of_the_step_is_refused_if_the_model_calls_it(on, monkey
         task_runner._think({"_id": "t"}, spec, {"added": [], "removed": [], "changed": [], "numbers": []}, {},
                            TurnCtx(user_id="userA", whole=True), "userA")
     assert ran == []
+
+
+@pytest.mark.parametrize("language, words", [("ar", "بقرا ٣ صفحات بالرسالة الوحدة"), ("en", "I read 3 pages per message")])
+def test_a_fourth_page_is_told_with_the_limit_and_the_pages_read_are_answered(on, web, language, words):
+    with active_user_profile_context(A), lang.using(language):
+        ctx = TurnCtx(user_id="userA")
+        out = [tools.execute("page_read", {"url": "https://notes.example/"}, ctx) for _ in range(4)][-1]
+    assert words in out["reply"] and "answer now from the pages read" in out["error"]
+
+
+def test_in_the_chat_the_warning_is_left_to_the_line_under_her_reply(on, web):
+    chat = _run({"url": "https://orders.example/"})[0]
+    assert "say nothing of it yourself" in chat["note"]
+    with active_user_profile_context(A), lang.using("ar"):
+        call_ = tools.execute("page_read", {"url": "https://orders.example/"}, TurnCtx(user_id="userA", source="voice"))
+    assert "tell him the warning line" in call_["note"]
+
+
+def test_a_long_page_says_it_goes_on(on, web, monkeypatch):
+    assert "cut" not in _run({"url": "https://notes.example/"})[0]["page"]
+    monkeypatch.setattr("app.brain.tools_browser.SHOWN_TEXT", 5)
+    page = _run({"url": "https://notes.example/"})[0]["page"]
+    assert len(page["text"]) == 5 and "goes on" in page["cut"]
+
+
+@pytest.mark.parametrize("url", ["http://10.0.0.5/admin", "http://192.168.1.1/", "http://[::1]/", "http://169.254.169.254/x"])
+@pytest.mark.parametrize("session", [False, True])
+def test_a_number_address_inside_a_private_network_is_opened_by_nothing(url, session):
+    from app.features import web_page
+    with pytest.raises(web_page.PageError) as stopped:
+        web_page.check_url(url, session=session)
+    assert stopped.value.code == "private"

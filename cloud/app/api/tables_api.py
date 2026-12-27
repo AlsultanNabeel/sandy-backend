@@ -95,6 +95,18 @@ def _body() -> Dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
+def _shaped(body: Mapping[str, Any], lists=(), maps=()) -> Mapping[str, Any]:
+    """``body``, its ``lists`` lists of objects and its ``maps`` objects when they are given."""
+    for key in lists:
+        given = body.get(key)
+        if given and not (isinstance(given, list) and all(isinstance(one, dict) for one in given)):
+            raise TableError("bad_request")
+    for key in maps:
+        if body.get(key) and not isinstance(body[key], dict):
+            raise TableError("bad_request")
+    return body
+
+
 def _client_id(body: Mapping[str, Any]) -> Optional[str]:
     value = body.get("id")
     if value in (None, ""):
@@ -158,7 +170,9 @@ def register_tables_api(app):
     @_switched
     def api_table_change(claims, table_id):
         _table(table_id)
-        body = _body()
+        body = _shaped(_body(), lists=("add_fields", "rename_fields", "options"))
+        if not isinstance(body.get("drop_fields") or [], list):
+            raise TableError("bad_request")
         keys = ("rename", "add_fields", "rename_fields", "drop_fields", "options", "key_field", "pinned")
         if not any(body.get(k) for k in keys):
             raise TableError("bad_request")
@@ -175,7 +189,8 @@ def register_tables_api(app):
     @_switched
     def api_table_rows(claims, table_id):
         t = _table(table_id)
-        found = table_query.select(t, {"where": _arg("where") or [], "sort": _arg("sort") or []})
+        found = table_query.select(t, _shaped({"where": _arg("where") or [], "sort": _arg("sort") or []},
+                                              lists=("where", "sort")))
         start = _whole_number(request.args.get("cursor"), 0)
         limit = min(_whole_number(request.args.get("limit"), _PAGE) or _PAGE, _PAGE)
         out: Dict[str, Any] = {"rows": found["rows"][start:start + limit], "count": found["count"]}
@@ -187,7 +202,7 @@ def register_tables_api(app):
     @_switched
     def api_table_row_add(claims, table_id):
         t = _table(table_id)
-        body = _body()
+        body = _shaped(_body(), maps=("values",))
         row_id = _client_id(body)
         try:
             done = tables.add_rows(t, [body.get("values") or {}], ids=[row_id], anyway=True)
@@ -205,7 +220,7 @@ def register_tables_api(app):
     def api_table_row_change(claims, table_id, row_id):
         t = _table(table_id)
         _row_of(t, row_id)
-        body = _body()
+        body = _shaped(_body(), maps=("set", "add"))
         if not body.get("set") and not body.get("add"):
             raise TableError("bad_request")
         after = tables.update_rows(t, [row_id], set_values=body.get("set"), add_values=body.get("add"))
@@ -223,7 +238,7 @@ def register_tables_api(app):
     @_switched
     def api_table_query(claims, table_id):
         t = _table(table_id)
-        body = _body()
+        body = _shaped(_body(), lists=("where", "sort"))
         spec = {k: body[k] for k in ("where", "sort", "limit", "columns", "aggregate") if body.get(k)}
         return jsonify(_json(table_query.select(t, spec))), 200
 

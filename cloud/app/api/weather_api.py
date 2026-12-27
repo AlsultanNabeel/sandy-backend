@@ -19,7 +19,7 @@ def register_weather_api(app):
     @require_auth
     def get_weather_now(claims):
         from app.features import users_store
-        from app.features.weather import get_weather, home_city
+        from app.features.weather import UnknownCity, get_weather, home_city
 
         # Empty ⇒ the user's home city.
         city = (request.args.get("city") or "").strip()
@@ -30,7 +30,11 @@ def register_weather_api(app):
             return jsonify({"error": "city_required",
                             "message": lang.say("weather_pick_city")}), 400
         with active_user_profile_context(build_user_profile(claims)):
-            data = get_weather(city_now)
+            try:
+                data = get_weather(city_now)
+            except UnknownCity:
+                return jsonify({"error": "unknown_city",
+                                "message": lang.say("weather_unknown_city", city=city_now)}), 404
 
         if not data:
             return jsonify({"error": "weather_unavailable"}), 502

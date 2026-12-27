@@ -4,6 +4,8 @@ Any other end says plainly it was not sent and why, in his language, and what th
 itself never reaches him."""
 from __future__ import annotations
 
+import time
+
 import pytest
 from test_browser_fill import _fill, _job, _last_job, _level, world  # noqa: F401
 from brain_fakes import brain_db, chat_lines  # noqa: F401
@@ -375,3 +377,69 @@ def test_it_is_told_so_up_to_three_times_and_then_the_fill_is_unfinished(world, 
     _fill("en")
     assert runs == [None, 1, 2, 3]
     assert _job(_last_job())["reason"] == "unfinished"
+
+
+# ── A page that asks to be paid, a form that needs a file, and what he typed himself ──
+
+@pytest.mark.parametrize("language, words", [("ar", ("ما اندفع شي ولا انشرى شي", "متصفح ساندي")),
+                                             ("en", ("Nothing is paid or bought yet", "Sandy's browser"))])
+def test_a_payment_page_after_his_yes_is_never_told_as_sent_and_is_given_to_him(world, monkeypatch, language, words):  # noqa: F811
+    _judge(monkeypatch, '{"accepted": true, "reason": ""}')
+    _level("submit")
+    asked = _fill(language)
+    world.snapshot = {"url": "https://forms.example.com/checkout", "fields": [
+        {"type": "text", "autocomplete": "cc-number", "name": "card", "label": "Card number"}]}
+    done = _fill(language, confirmed_job=asked["ids"][0])
+    assert "✅" not in done["reply"] and all(w in done["reply"] for w in words)
+    assert _job(asked["ids"][0])["status"] == browser_store.HANDED
+
+
+@pytest.mark.parametrize("language, words", [("ar", "ما بقدر أرفق ملفات"), ("en", "I can't attach files")])
+def test_a_form_that_requires_a_file_is_told_before_any_question(world, language, words):  # noqa: F811
+    _level("submit")
+    world.filled = [*world.filled, {"field": "CV", "value": "", "required": True, "file": True}]
+    out = _fill(language)
+    assert not out.get("needs_confirmation") and words in out["reply"] and "«CV»" in out["reply"]
+
+
+def test_what_he_typed_on_the_page_himself_is_what_the_question_shows(world):  # noqa: F811
+    from brain_fakes import A
+
+    from app.utils.user_profiles import active_user_profile_context
+    _level("submit")
+    [job] = _fill("ar")["ids"]
+    with active_user_profile_context(A):
+        assert browser_view.take_over(job)
+    time.sleep(0.8)
+    world.filled = [{"field": "Name", "value": "كتبتها بإيدي"}, world.filled[1]]
+    with active_user_profile_context(A):
+        assert browser_view.give_back(job)
+    time.sleep(0.8)
+    row = _job(job)
+    assert row["status"] == browser_store.HELD
+    assert "Name: كتبتها بإيدي" in row["summary"] and "Email: n@example.com" in row["summary"]
+
+
+def test_a_fill_told_to_go_on_has_only_the_steps_it_has_left(world, monkeypatch):  # noqa: F811
+    from test_browser_fill import _stops
+    row = {}
+    out, stopped = _stops(monkeypatch, steps=browser_agent.MAX_STEPS, row=row)
+    assert not stopped and out == {"status": browser_store.FAILED, "reason": "steps"}
+    assert row["steps_used"] == browser_agent.MAX_STEPS
+    out, _ = _stops(monkeypatch, steps=1, row=row)
+    assert out == {"status": browser_store.FAILED, "reason": "steps"}
+
+
+@pytest.mark.parametrize("language, action, words", [
+    ("ar", "أضف للسلة", "أكبس «أضف للسلة» على x.example"), ("en", "Add to cart", "press «Add to cart» on x.example"),
+    ("ar", "x.example/cart/add", "أكبس الزر الأخير بالصفحة على x.example")])
+def test_a_page_with_a_button_only_is_asked_about_by_its_button(language, action, words):
+    with lang.using(language):
+        assert browser_told.question({"site": "x.example", "summary": "", "action": action}) == words
+
+
+@pytest.mark.parametrize("back_to, words", [(browser_store.HELD, "صارت إلك"), (None, "مسموحلي أعبّي بس")])
+def test_a_page_he_took_from_a_question_is_not_called_fill_only(back_to, words):
+    with lang.using("ar"):
+        said = browser_told.told({"site": "x.example", "status": browser_store.HANDED, "summary": "Name: نبيل", "back_to": back_to})
+    assert words in said

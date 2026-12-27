@@ -98,7 +98,7 @@ def coming_home(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def birthday_set(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("off")
-    if args.get("clear"):
+    if str(args.get("clear") or "").strip().lower() in ("true", "1", "yes"):
         idle_life.forget_birthday()
         return {"ok": True, "cleared": True, "reply": lang.say("idle_birthday_gone")}
     try:

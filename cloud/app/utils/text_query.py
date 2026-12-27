@@ -6,18 +6,37 @@ User text is ``re.escape``d so it can't act as a pattern (``.*``, ReDoS).
 from __future__ import annotations
 
 import re
-from typing import Any, Dict
+from typing import Any, Dict, Iterable, List
 
-
-# One Arabic letter as people write it: «إجازة», «اجازة» and «اجازه» are the same word.
-_SAME = [("اأإآٱ", "[اأإآٱ]"), ("ةه", "[ةه]"), ("ىيئ", "[ىيئ]"), ("وؤ", "[وؤ]")]
-_LETTER = {c: group for letters, group in _SAME for c in letters}
-# The marks over letters, there or not: «مُهمّة» is found by «مهمة».
-_MARKS = "[\u064b-\u0652\u0640]*"
+# Letters written more than one way, and the marks he may leave out.
+_SPELLINGS = ("اأإآٱ", "وؤ", "يىئ", "هة")
+_MARKS = f"[{''.join(map(chr, (*range(0x64B, 0x653), 0x640)))}]*"
+# «بالبحر»، «للسيارة»، «سيارات»: what is written onto a word, before it and after it.
+_BEFORE = re.compile(r"^(?:[وبلفك]?ال|لل)(?=\w{2})")
+_AFTER = re.compile(r"(?<=\w{2})(?:ات|[ةه])$")
 
 
 def contains(field: str, text: str) -> Dict[str, Any]:
     """Documents whose `field` contains `text`, ignoring case and how an Arabic letter is written."""
     said = re.sub(_MARKS, "", str(text or "").strip())
-    pattern = "".join((_LETTER.get(c) or re.escape(c)) + (_MARKS if "\u0621" <= c <= "\u064a" else "") for c in said)
-    return {field: {"$regex": pattern, "$options": "i"}}
+    return {field: {"$regex": "".join(_letter(c) + (_MARKS if "ء" <= c <= "ي" else "") for c in said),
+                    "$options": "i"}}
+
+
+def _letter(ch: str) -> str:
+    return next((f"[{same}]" for same in _SPELLINGS if ch in same), re.escape(ch))
+
+
+def _as_written(word: str) -> str:
+    """A pattern of the word however it is spelled, with «ال» or without it."""
+    word = _AFTER.sub("", _BEFORE.sub("", re.sub(_MARKS, "", word)))
+    return _MARKS.join(_letter(ch) for ch in word)
+
+
+def each_word(fields: Iterable[str], text: str, *, unsaid: Iterable[str] = ()) -> List[Dict[str, Any]]:
+    """A condition for each word of ``text``: that it is in one of ``fields``. ``unsaid`` are the
+    words that name what is looked for («صورة»), and say nothing of which one."""
+    of_no_use = {_as_written(w) for w in unsaid}
+    asked = [w for w in re.findall(rf"(?:\w|{_MARKS[:-1]})+", str(text or "").lower())]
+    patterns = [p for w in asked for p in [_as_written(w)] if p and not {p, _as_written(w[1:])} & of_no_use]
+    return [{"$or": [{f: {"$regex": p, "$options": "i"}} for f in fields]} for p in patterns]

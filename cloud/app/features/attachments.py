@@ -39,6 +39,8 @@ MAX_PER_MESSAGE = 4
 # Every attachment (uploads and the images Sandy draws) is deleted this long after it is
 # saved, by the TTL index on `expire_at`.
 KEEP_DAYS = 30
+# The `source` of a picture she drew herself.
+DRAWN = "generated"
 # A Word file is a zip: five packed megabytes can unpack to gigabytes. Its text part is
 # read only up to this, far above the MAX_TEXT_CHARS actually used.
 MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
@@ -219,6 +221,14 @@ def get(attachment_id: str) -> Optional[Dict[str, Any]]:
     if coll is None or not attachment_id:
         return None
     return coll.find_one({"_id": attachment_id})
+
+
+def last_drawn() -> List[str]:
+    """The id of the last picture she drew for him, in a list; none when there is none."""
+    coll = _coll()
+    if coll is None:
+        return []
+    return [d["_id"] for d in coll.find({"source": DRAWN}, {"_id": 1}).sort("created_at", -1).limit(1)]
 
 
 def keep_reading(attachment_id: str, reading: Dict[str, Any]) -> None:

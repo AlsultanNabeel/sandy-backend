@@ -9,7 +9,7 @@ run from the call (after «خلصت») and from the chat («احفظيلي جل�
   (`background.call("listen_summary")`), reading the words as data, never as orders: a
   request inside them is at most a suggested task. The same session saved twice is one note
   (its id comes from the session's).
-- `listen_discard` drops the words at once.
+- `listen_discard` drops the words at once; a session already saved goes with its note, on his yes.
 - `listen_tasks_add` names the tasks and waits for his yes (`needs_confirmation`, replayed by
   `confirm` with `ctx.confirmed`); only then are they rows of his `tasks` list.
 
@@ -25,6 +25,7 @@ from app.brain import lang
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.when import local_text
 from app.features import listen_store as LS
+from app.utils.one_at_a_time import in_turn
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,8 @@ SCHEMAS: List[Dict[str, Any]] = [
          "listen_id": _ID, "summary": {"type": "boolean", "description": "false: بلا ملخص"}},
          "required": []}},
     {"name": "listen_discard",
-     "description": "ما تحفظي جلسة الاستماع، والنص بينمسح («لا ما تحفظيها»، «don't keep it»).",
+     "description": ("ما تحفظي جلسة الاستماع، والنص بينمسح («لا ما تحفظيها»، «don't keep it»)، أو امسحي "
+                     "جلسة انحفظت مع ملاحظتها («امسحي جلسة الاجتماع»)."),
      "parameters": {"type": "object", "properties": {"listen_id": _ID}, "required": []}},
     {"name": "listen_tasks_add",
      "description": ("ضيفي المهام المقترحة من جلسة الاستماع لقائمة المهام («ضيفي المهام»، «add the "
@@ -224,7 +226,7 @@ def save_session(row: Dict[str, Any], summary: bool = True) -> Dict[str, Any]:
         return refused("no summary", reply=lang.say("listen_summary_failed"))
     text = _note_text(row, d, said)
     sealed = encrypt_field(text)
-    note_id = f"listen-{row['_id']}"
+    note_id = f"{entries.LISTEN_NOTE}{row['_id']}"
     tasks = len((d or {}).get("tasks") or [])
     data = {"source": "listen", "listen_id": row["_id"], "started_at": row.get("started_at"),
             "minutes": _minutes(row),
@@ -236,7 +238,7 @@ def save_session(row: Dict[str, Any], summary: bool = True) -> Dict[str, Any]:
     LS.mark_saved(row["_id"], note_id)
     reply = lang.say("listen_saved", title=text.split("\n", 1)[0])
     if tasks:
-        reply += " " + lang.say("listen_saved_tasks", n=lang.number(tasks))
+        reply += " " + lang.say("listen_saved_tasks", tasks=lang.counted(tasks, "task"))
     return {"ok": True, "note_id": note_id, "tasks_suggested": tasks, "reply": reply}
 
 
@@ -252,27 +254,53 @@ def listen_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 def listen_discard(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("listening is not on for this account")
-    row = _session(args, (LS.ENDED,))
+    held = (ctx.held_ids or []) if ctx.confirmed else []
+    row = _session({"listen_id": held[0]} if held else args, (LS.ENDED, LS.SAVED))
+    if row is not None and row.get("status") == LS.SAVED:
+        from app.blocks import entries
+        if not ctx.confirmed:
+            title = (LS.digest(row) or {}).get("title") or lang.say("listen_note_title")
+            return needs_confirmation(lang.say("held_listen_discard", title=title), [row["_id"]])
+        entries.delete(str(row.get("note_id") or ""))   # it takes the words with it
+        LS.discard(row["_id"])
+        return {"ok": True, "reply": lang.say("listen_erased")}
     if row is None or not LS.discard(row["_id"]):
         return refused("no session to drop", reply=lang.say("listen_none"))
     return {"ok": True, "reply": lang.say("listen_discarded")}
 
 
 def _which(args: Dict[str, Any], count: int) -> List[int]:
+    """The numbers he named (all of them when none); one that is not there raises ValueError."""
     raw = args.get("which") or []
     if isinstance(raw, (int, str)):
         raw = [raw]
     picked = []
     for v in raw:
-        try:
-            n = int(v)
-        except (TypeError, ValueError):
-            continue
-        if 1 <= n <= count and n not in picked:
+        n = int(v) if str(v).strip().isdecimal() else 0
+        if not 1 <= n <= count:
+            raise ValueError(str(v))
+        if n not in picked:
             picked.append(n)
     return picked or list(range(1, count + 1))
 
 
+def _due(said: str, heard_at: Any):
+    """When a suggested task is due: «بكرا» is the day after it was said, not after he adds it."""
+    from datetime import datetime, time
+
+    from app.brain import when
+    from app.utils.time import USER_TZ
+    if not said:
+        return None
+    now = datetime.now(USER_TZ)
+    at = when.aware_utc(heard_at).astimezone(USER_TZ) if isinstance(heard_at, datetime) else now
+    if at.date() == now.date():
+        return when.parse_when(said, due=True)
+    day = when.parse_day(said, at)
+    return datetime.combine(day, time(9), USER_TZ) if day else None
+
+
+@in_turn("listen_tasks")
 def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if not offered(ctx.user_id):
         return refused("listening is not on for this account")
@@ -288,7 +316,12 @@ def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if d is None:
         return refused("no summary", reply=lang.say("listen_summary_failed"))
     done = set(row.get("tasks_added") or [])
-    wanted = [int(n) for *_, n in shown] or _which(args, len(d["tasks"]))
+    try:
+        wanted = [int(n) for *_, n in shown] or _which(args, len(d["tasks"]))
+    except ValueError as exc:
+        return refused("no such task", reply=lang.say("listen_no_such_task", n=lang.number(exc),
+                                                      tasks=lang.counted(len(d["tasks"]), "task"))
+                       if d["tasks"] else lang.say("listen_tasks_none"))
     picked = [n for n in wanted if n not in done]
     if not picked:
         return refused("no suggested task left to add", reply=lang.say("listen_tasks_none"))
@@ -303,7 +336,11 @@ def listen_tasks_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     origin = lang.say("listen_task_from", title=d.get("title") or lang.say("listen_note_title"))
     ids = []
     for n, t in zip(picked, chosen):
-        new = items.add("tasks", t["text"], {"notes": origin, "due_date": t.get("due") or ""})
+        said_due = t.get("due") or ""
+        due = _due(said_due, row.get("started_at"))
+        # Words that are no date stay with it as they were said.
+        notes = origin if due or not said_due else f"{origin}\n{lang.say('listen_task_when', due=said_due)}"
+        new = items.add("tasks", t["text"], {"notes": notes}, due=due)
         if new:
             ids.append(new)
             LS.mark_tasks_added(row["_id"], [n])   # each once it is there: a failure after it is not added twice
