@@ -1352,8 +1352,12 @@ people and the results' jobs each waited one more, ten in a row. Each block is p
 always stood, so the prompt is the same text; as before, the first block that fails leaves it and
 every block after it out, and what his tasks found failing still fails the turn. Every job runs in a copy of the turn's context: the tenant, the
 turn's version memo, the language and the names `lang.naming` collects. The chat routes read
-the held confirmation and the conversation (`stm.history`) at once too, and hand the history to
-`run_turn` (`history=`; a caller without one has it read there).
+the held confirmation, the conversation (`stm.history`) and the turn's `loop.first_reads` (the
+drafts on trial, the model step with his allowance) at once too, and hand them to `run_turn`
+(`history=`, `trials=`, `complete=`; a caller without them has them read there). On a greeting his
+day's brief is read beside the prompt, not before it. The hub reads every section at once
+(`hub._SECTIONS`), and a conversation's page its lines beside its row
+(`tests/test_screens_round_trips.py`).
 
 **The chat's memory lookup starts with the request** (`context.lookup_ahead`, since 15 Dec
 2026). The chat routes start the message's embedding and both vector searches (the related

@@ -13,6 +13,9 @@ from typing import Any, Dict, List, Mapping, Optional
 from app.utils.user_profiles import current_user_id
 
 
+_BATCH = 1000
+
+
 class ScopedCollection:
     """A pymongo collection whose every operation is forced onto one tenant.
 
@@ -119,7 +122,8 @@ class ScopedCollection:
 
     # ── reads ────────────────────────────────────────────────────────────────
     def find(self, filter: Optional[Mapping[str, Any]] = None, *args, **kwargs):
-        return self._raw.find(self._scope(filter), *args, **kwargs)
+        # A long list in one trip: the driver's own first batch is 101 rows, the rest one more each.
+        return self._raw.find(self._scope(filter), *args, **kwargs).batch_size(_BATCH)
 
     def find_one(self, filter: Optional[Mapping[str, Any]] = None, *args, **kwargs):
         return self._raw.find_one(self._scope(filter), *args, **kwargs)
