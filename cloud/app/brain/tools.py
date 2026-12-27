@@ -393,6 +393,26 @@ def _with_flags(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             **{k: v in _YES for k, v in said.items() if v in _YES + _NO}}
 
 
+# Tools that only look: a no of one, then a yes to the same place, was a try on the way.
+_LOOKS = frozenset({"page_read", "service_read", "services", "web_search"})
+# Said even so: it names one project of his, and the page where he lets her into it.
+_STAYS_SAID = ("no_access",)
+
+
+def _got_past(name: str, args: Dict[str, Any], result: Dict[str, Any], ctx: TurnCtx) -> None:
+    """Mark the noes this answer makes old, so none is said beside it (`honesty.standing`):
+    «جيت هاب ما قبل هالطلب.» stood on top of the very answer GitHub gave a moment later."""
+    if name not in _LOOKS:
+        return
+    noes = ctx.artifacts.setdefault("noes", {})
+    place = (name, str(args.get("service") or args.get("url") or "").strip().lower())
+    if result.get("ok"):
+        for no in noes.pop(place, []):
+            no["got_past"] = True
+    elif result.get("error") not in _STAYS_SAID:
+        noes.setdefault(place, []).append(result)
+
+
 def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     handler = HANDLERS.get(name)
     if handler is None:
@@ -426,6 +446,7 @@ def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
                     a.get("device"), a.get("action"), a.get("value"), bool(result.get("ok")),
                     result.get("error") or "")
     ctx.results.append((name, result))
+    _got_past(name, args, result, ctx)
     BW.saw(name, result, ctx)
     if result.get("ok"):
         ctx.worked.append(name)

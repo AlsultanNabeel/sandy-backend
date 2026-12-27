@@ -619,3 +619,52 @@ def test_uploading_and_a_link_post_show_no_code(net):
             "facebook": {"type": "post", "linkAttachment": {"url": "https://x.com/a"}}}}, "بفر")
     assert "الحساب: Omar" in up and "org1" not in up and "organizationId" not in up
     assert "https://x.com/a" in link and "{" not in link and "facebook" not in link
+
+
+# ── a no she got past ────────────────────────────────────────────────────────
+
+def _read(tool, service="github", **arguments):
+    return tools_reply(call("service_read", service=service, tool=tool, arguments=json.dumps(arguments)))
+
+
+def _says(service, *answers):
+    """What the service answers its next calls, one after another; an exception's text is a no."""
+    left = list(answers)
+
+    class Next(dict):
+        def get(self, _tool, default=None):
+            return left.pop(0) if left else default
+    service.says = Next()
+
+
+NO = {"isError": True, "content": [{"type": "text", "text": "odd: boom"}]}
+
+
+@pytest.mark.parametrize("ending", ["ضفت ميزة الإيصالات.", "وانضافت ميزة الإيصالات."])
+def test_a_no_she_got_past_is_not_said_over_the_answer(net, github, ending):
+    """27 Dec: «جيت هاب ما قبل هالطلب.» on top of the right answer. A sentence that read as a claim
+    of hers was taken out, and what the tools had said, the first try's no with it, put in."""
+    refused = lang.say("connect_refused", service="جيت هاب")
+    _says(github, NO, "merged: 33")
+    out = turn("شو آخر دمج؟", _read("list_issues", owner="nabeel", repo="sandy"),
+               _read("list_issues", owner="nabeel", repo="sandy"),
+               text_reply("آخر دمج هو طلب ٣٣. " + ending))["final_response"]
+    assert refused not in out and "آخر دمج هو طلب ٣٣." in out
+    # What was done there, told with no doer, is news she read; «ضفت» is a claim of hers.
+    assert ("ميزة الإيصالات" in out) == ending.startswith("وان")
+
+
+def test_a_no_that_stood_to_the_end_is_said(net, github):
+    refused = lang.say("connect_refused", service="جيت هاب")
+    _says(github, NO, NO)
+    out = turn("شو آخر دمج؟", _read("list_issues", owner="nabeel", repo="sandy"),
+               _read("list_issues", owner="nabeel", repo="sandy"), text_reply("حذفت الطلب."))["final_response"]
+    assert out == refused
+
+
+def test_another_services_answer_does_not_hide_a_no(net, github):
+    net.notes.says["find_notes"] = "حليب"
+    _says(github, NO)
+    out = turn("شو في؟", _read("list_issues", owner="nabeel", repo="sandy"),
+               _read("find_notes", service="notes.example.com"), text_reply("حذفت الطلب."))["final_response"]
+    assert lang.say("connect_refused", service="جيت هاب") in out
