@@ -64,7 +64,8 @@ SKILL_SCHEMAS: List[Dict[str, Any]] = [
      "parameters": {"type": "object", "properties": {}, "required": []}},
     {"name": "skill_open",
      "description": ("افتحي مهارة من الدفتر قبل ما تشتغلي فيها، لما الطلب بيطابقها؛ بترجع خطواتها. "
-                     "version لنسخة قديمة (قراية بس). (Open a skill before doing what it covers.)"),
+                     "version لنسخة قديمة (قراية بس). «فعّلي المهارة» مش فتح: skill_update مع activate. "
+                     "(Open a skill before doing what it covers; «turn it on» is skill_update with activate.)"),
      "parameters": {"type": "object", "properties": {
          **_WHICH, "name": {**_S, "description": "اسم المهارة"},
          "version": {"type": "integer", "description": "رقم نسخة قديمة للمقارنة (اختياري)"}},
@@ -78,7 +79,7 @@ SKILL_SCHEMAS: List[Dict[str, Any]] = [
          "required": ["name", "description", "steps"]}},
     {"name": "skill_update",
      "description": ("غيّري مهارة (نسخة جديدة، القديمة بتضل)، أو وقّفيها pause، أو رجّعيها resume، أو "
-                     "فعّلي مسودة activate، هلّق. («خلّي الملخص تلات أخبار»، "
+                     "فعّلي مسودة activate («فعّلي مهارة فطور»، «شغّلي المسودة»، «turn the skill on»)، هلّق. («خلّي الملخص تلات أخبار»، "
                      "«وقّفي مهارة الملخص»)"),
      "parameters": {"type": "object", "properties": {
          **_WHICH, **_WORDS, "activate": {"type": "boolean"}, "pause": {"type": "boolean"},
@@ -311,6 +312,8 @@ def skill_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return found
     row = found["row"]
     given = {k: args[k] for k in _PARTS if args.get(k) not in (None, "", [])}
+    if given.get("name") == row["name"]:   # it names the skill: no change of its name
+        del given["name"]
     turn_on = bool(args.get("activate")) and row.get("status") == S.DRAFT
     if (given and row.get("status") != S.DRAFT) or turn_on:
         words = {**(S.version(row["_id"]) or {}), "name": row["name"], **given}
@@ -331,11 +334,17 @@ def skill_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("pause") and row.get("status") != S.PAUSED:
         S.set_status(row["_id"], S.PAUSED)
         replies.append(lang.say("skill_paused", name=row["name"]))
-    if args.get("resume") and row.get("status") == S.PAUSED:
+    # «فعّليها» on a paused one means back on.
+    back_on = bool(args.get("resume") or args.get("activate"))
+    if back_on and not args.get("pause") and row.get("status") == S.PAUSED:
         # Back to running only a skill he had turned on: a paused draft stays a draft.
         back = S.ACTIVE if row.get("activated_by") else S.DRAFT
         S.set_status(row["_id"], back)
         replies.append(lang.say("skill_resumed", name=row["name"]))
+    if not replies and back_on and row.get("status") == S.ACTIVE:
+        return {"ok": True, "changed": 0, "reply": lang.say("skill_on_already", name=row["name"])}
+    if not replies and args.get("pause") and row.get("status") == S.PAUSED:
+        return {"ok": True, "changed": 0, "reply": lang.say("skill_paused_already", name=row["name"])}
     if not replies:
         return refused("say what changes: its words, activate, pause or resume",
                        reply=lang.say("skill_nothing"))

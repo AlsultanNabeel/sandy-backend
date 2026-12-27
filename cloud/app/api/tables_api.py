@@ -19,7 +19,7 @@
                                                aggregate}
   GET    /api/tables/<id>/export?format=csv   the file, named after the table
   GET    /api/tables/<id>/versions            {fields: [version], rows: [change]}
-  POST   /api/tables/<id>/restore             {steps}: back that many changes (the app asks first)
+  POST   /api/tables/<id>/restore             {steps}: back that many requests, each whole (the app asks first)
 
 A refused value is 400 {error: its code, message: its sentence in his language}; another user's
 table or row is 404, since every read is his own (`scoped`).

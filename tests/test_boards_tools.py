@@ -190,3 +190,34 @@ def test_the_rule_and_his_pages_are_in_the_prompt_only_with_the_switch(on, monke
         assert "board_create" in system and "«المخزون»" in system
         monkeypatch.setenv("SANDY_FLAGS", '{"tables": ["userA"]}')
         assert "board_create" not in "\n\n".join(context.build_system("userA", "hi"))
+
+
+def test_a_step_back_skips_what_an_undo_already_took_away(on):
+    from app.blocks import changes
+    _run("board_create", title="المخزون", pieces=STOCK_PIECES)
+    with active_user_profile_context(A), changes.recording("drop"):
+        assert boards.save(_board()["id"], {**_board()["spec"], "pieces": _board()["spec"]["pieces"][:2]})
+        assert changes.undo(changes.of_turn("drop"))
+    assert _kinds() == ["table", "chart", "list"]
+    _run("board_change", board="المخزون", add=[{"type": "heading", "text": "فوق"}])     # v3, made on v1
+    back = _run("board_restore", board="المخزون")
+    assert back["restored_from"] == 1 and _kinds() == ["table", "chart", "list"]
+
+
+def test_a_step_count_that_is_no_number_is_refused_and_an_old_version_is_read_first(on):
+    _run("board_create", title="المخزون", pieces=STOCK_PIECES)
+    _run("board_change", board="المخزون", drop=["p2"])
+    for bad in ({"steps": "كتير"}, {"to_version": "2x"}):
+        out = _run("board_restore", board="المخزون", **bad)
+        assert not out["ok"] and not out.get("broke") and _kinds() == ["table", "list"]
+    old = _run("board_list", board="المخزون", version="١")
+    assert old["read"] and [p["type"] for p in old["pieces"]] == ["table", "chart", "list"]
+    assert not _run("board_list", board="المخزون", version=9)["ok"]
+    assert _run("board_restore", board="المخزون", to_version="1")["restored_from"] == 1
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_page_with_nothing_on_it_yet_is_said_so(on, language):
+    out = _run("board_create", language, title="فاضية", pieces=[])
+    if out["ok"]:
+        assert out["reply"].startswith(lang.PHRASES["board_made_empty"][language].format(title="فاضية"))

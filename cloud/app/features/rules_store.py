@@ -156,6 +156,9 @@ def update(rule_id: str, *, text: Optional[str] = None,
     changes: Dict[str, Any] = {}
     if text is not None:
         changes["text"] = clean(text)
+        twin = same(changes["text"])
+        if twin and twin["id"] != rule_id:
+            raise Refused("same_words")
     if status is not None:
         if status not in (ACTIVE, PAUSED):
             raise ValueError("status is active or paused")

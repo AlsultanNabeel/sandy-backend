@@ -345,3 +345,35 @@ def test_another_accounts_device_never_lands_on_his_pages(c):
     doc["pages"][0]["components"].insert(0, {"kind": "device", "ref": "fan"})
     r = c.put("/api/layout", json={"doc": doc, "base_rev": 0}, headers=_h("userB"))
     assert "device:fan" not in _what(r.get_json()["pages"][0])
+
+
+@pytest.mark.parametrize("bad", [
+    {"before": "خرابيط"}, {"after": "خرابيط"}, {"place": "يمين"}, {"position": "كتير"}, {"size": "عملاق"},
+    {"height": "high"}, {"style": "neon"}, {"newline": "يمكن"}])
+def test_a_word_she_does_not_know_changes_nothing(home, bad):
+    before = _what(_page(_get()))
+    action = "resize" if {"size", "height", "style", "newline"} & set(bad) else "move"
+    r = _run(action=action, section="habits", **bad)
+    assert not r["ok"] and _what(_page(_get())) == before
+    assert not _run(action="add", feature="خرابيط")["ok"]
+
+
+def test_beside_a_pages_own_button_and_no_as_a_word(home):
+    _run(action="page_create", title="المطبخ")
+    r = _run(action="move", section="habits", before="المطبخ")
+    order = [i["what"] for i in r["items"]]
+    assert order[order.index("section:habits") + 1].startswith("page:p_")
+    _run(action="resize", section="habits", newline="لأ")
+    assert not next(c for c in _page(_get())["components"] if c["ref"] == "habits")["newline"]
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_page_made_by_talk_has_its_button_and_a_name_of_its_own(home, language):
+    r = _run(action="page_create", title="المطبخ")
+    assert "page:" + r["changed"] in _what(_page(_get())) and r["link_added_on"] == "today"
+    from app.brain import lang
+    with lang.using(language):
+        for title, error in (("المطبخ", "title_taken"), ("م" * 60, "title_too_long")):
+            no = _run(action="page_create", title=title)
+            assert no["error"] == error and no["reply"]
+    assert _run(action="undo")["ok"] and len(_get()["pages"]) == len(SL.BUILTIN)

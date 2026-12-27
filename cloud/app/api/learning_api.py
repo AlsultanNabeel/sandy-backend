@@ -29,7 +29,7 @@ from app.api._common import flagged, iso
 from app.brain import lang
 from app.features import rules_store as R, suggestions_store as S, weekly_summary as W
 
-_RULE_ERRORS = {"empty": 400, "too_long": 400, "full": 409, "not_saved": 503}
+_RULE_ERRORS = {"empty": 400, "too_long": 400, "full": 409, "same_words": 409, "not_saved": 503}
 
 
 def _error(code: str, phrase: str, status: int):

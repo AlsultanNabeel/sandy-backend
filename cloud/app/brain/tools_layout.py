@@ -30,7 +30,7 @@ SCHEMAS: List[Dict[str, Any]] = [
          "ترتيب صفحات التطبيق كلها: today «اليوم» (الرئيسية)، home «البيت»، life «حياتي»، وصفحاته "
          "الخاصة باسمها. add «حطّيلي المروحة بالرئيسية»؛ remove «شيلي العادات»؛ move «طلّعي الطقس لفوق»، "
          "«انقلي المروحة لصفحة المطبخ» (to_page)؛ resize «كبّري زر التركيز» (size أو span من 12)؛ "
-         "duplicate؛ hide/unhide؛ page_create «اعمليلي صفحة اسمها المطبخ»؛ page_rename؛ page_delete؛ "
+         "duplicate؛ hide/unhide؛ page_create «اعمليلي صفحة اسمها المطبخ» (زرها بينحط لحاله على page)؛ page_rename؛ page_delete؛ "
          "page_move؛ undo «رجّعي آخر تغيير»؛ redo؛ reset «رجّعي الرئيسية زي ما كانت» (بلا page: كل "
          "الصفحات)؛ show شو عليها. اعملي فوراً بلا سؤال. "
          f"features: {', '.join(SL.FEATURES)}. sections: {', '.join(_ALL_SECTIONS)}. "
@@ -107,18 +107,40 @@ def _named(args: Dict[str, Any], doc: Dict[str, Any]) -> Tuple[Optional[Tuple[st
     return None, ""
 
 
+class _Unknown(Exception):
+    """A word in the call that names nothing here: said back, nothing moved."""
+
+
+def _known(args: Dict[str, Any]) -> None:
+    """Every word taken from a list is on it (`_Unknown` otherwise), whatever the action."""
+    for name, spec in SCHEMAS[0]["parameters"]["properties"].items():
+        said = args.get(name)
+        if said in (None, "") or "enum" not in spec or name == "action":
+            continue
+        args[name] = str(said).strip().lower()
+        if args[name] not in spec["enum"]:
+            raise _Unknown(str(said))
+
+
+def _beside(doc: Dict[str, Any], pid: str, said: Any) -> str:
+    """The item he named to go before or after; one that is not on the page is `_Unknown`."""
+    if said in (None, ""):
+        return ""
+    linked = SL.page_by_name(doc, str(said))
+    found = _on_page(doc, pid, str(said)) or (_on_page(doc, pid, f"page:{linked}") if linked else None)
+    if found is None:
+        raise _Unknown(str(said))
+    return found
+
+
 def _where(doc: Dict[str, Any], pid: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if args.get("place") == "top":
         return {"index": 0}
     if args.get("place") == "bottom":
         return {}
     if args.get("position") not in (None, ""):
-        try:
-            return {"index": max(0, int(args["position"]) - 1)}
-        except (TypeError, ValueError):
-            pass
-    return {"before": _on_page(doc, pid, args.get("before", "")) or "",
-            "after": _on_page(doc, pid, args.get("after", "")) or ""}
+        return {"index": max(0, int(args["position"]) - 1)}
+    return {"before": _beside(doc, pid, args.get("before")), "after": _beside(doc, pid, args.get("after"))}
 
 
 def _size(kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -127,10 +149,7 @@ def _size(kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if args.get("size") in SIZES:
         out["span"] = {"small": lo, "medium": default or 6, "large": 8, "full": 12}[args["size"]]
     if args.get("span") not in (None, ""):
-        try:
-            out["span"] = int(args["span"])
-        except (TypeError, ValueError):
-            pass
+        out["span"] = int(args["span"])
     for key in ("height", "style", "icon_size", "newline"):
         if args.get(key) not in (None, ""):
             out[key] = args[key]
@@ -151,20 +170,41 @@ def _shown(layout: Dict[str, Any], pid: str) -> Dict[str, Any]:
             "can_undo": layout.get("can_undo", False), "can_redo": layout.get("can_redo", False)}
 
 
+def _title(args: Dict[str, Any], doc: Dict[str, Any], but: str = "") -> Tuple[str, Optional[Dict[str, Any]]]:
+    """(the page's name, or a refusal in her words): none, too long to fit, or another page's."""
+    title = str(args.get("title") or "").strip()
+    if not title:
+        return "", refused("no_title", reply=lang.say("layout_page_title"))
+    if len(title) > SL.MAX_TITLE:
+        return "", refused("title_too_long", reply=lang.say("layout_page_long", n=lang.number(SL.MAX_TITLE)))
+    if SL.page_by_name(doc, title) not in (None, but):
+        return "", refused("title_taken", reply=lang.say("layout_page_taken", title=title))
+    return title, None
+
+
 def _pages(uid: str, args: Dict[str, Any], doc: Dict[str, Any], action: str) -> Dict[str, Any]:
     if action == "page_create":
-        title = str(args.get("title") or "").strip()
-        if not title:
-            return refused("no_title", reply=lang.say("layout_page_title"))
-        layout, pid = SL.change(uid, lambda d: SL.page_create(d, title))
-        return {**_shown(layout, pid), "changed": pid}
+        title, no = _title(args, doc)
+        if no:
+            return no
+        # Its button goes on the page he named, else the main one: the app opens a page from a link.
+        on = SL.page_by_name(doc, str(args.get("page") or "today"))
+        if not on:
+            return refused("no_such_page", reply=lang.say("layout_page_missing"))
+
+        def made(d: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+            out, pid = SL.page_create(d, title)
+            return SL.add(out, on, SL.component("page", pid)), pid
+
+        layout, pid = SL.change(uid, made)
+        return {**_shown(layout, pid), "changed": pid, "link_added_on": on}
     pid = SL.page_by_name(doc, str(args.get("page") or ""))
     if not pid or pid in SL.BUILTIN:
         return refused("not_his_page", reply=lang.say("layout_page_missing"))
     if action == "page_rename":
-        title = str(args.get("title") or "").strip()
-        if not title:
-            return refused("no_title", reply=lang.say("layout_page_title"))
+        title, no = _title(args, doc, pid)
+        if no:
+            return no
         layout, _ = SL.change(uid, lambda d: SL.page_rename(d, pid, title))
         return {**_shown(layout, pid), "changed": pid}
     if action == "page_delete":
@@ -172,10 +212,7 @@ def _pages(uid: str, args: Dict[str, Any], doc: Dict[str, Any], action: str) -> 
         return {**_shown(layout, "today"), "changed": pid}
     index = len(doc["pages"]) if args.get("place") == "bottom" else 0
     if args.get("place") != "top" and args.get("position") not in (None, ""):
-        try:
-            index = max(0, int(args["position"]) - 1)
-        except (TypeError, ValueError):
-            pass
+        index = max(0, int(args["position"]) - 1)
     layout, _ = SL.change(uid, lambda d: SL.page_move(d, pid, index))
     return {**_shown(layout, pid), "changed": pid}
 
@@ -226,6 +263,7 @@ def screen_layout(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     doc = SL.current(uid)
     pid = SL.page_by_name(doc, str(args.get("page") or "today"))
     try:
+        _known(args)
         if action.startswith("page_"):
             return _pages(uid, args, doc, action)
         if action in ("undo", "redo"):
@@ -242,6 +280,8 @@ def screen_layout(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if action == "show":
             return _shown(SL.get(uid), pid)
         return _items(uid, args, doc, pid, action)
+    except _Unknown as exc:
+        return refused("unknown_word", reply=lang.say("layout_unknown", said=str(exc)[:40]))
     except ValueError:
         return refused("cannot_show", reply=lang.say("layout_cannot"))
     except LookupError:

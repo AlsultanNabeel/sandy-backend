@@ -10,7 +10,7 @@ import uuid
 import pytest
 from brain_fakes import A, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
 
-from app.blocks import table_query, tables
+from app.blocks import changes, table_query, tables
 from app.brain import context, lang, loop, tools
 from app.brain.ctx import TurnCtx
 from app.utils.user_profiles import active_user_profile_context
@@ -374,3 +374,18 @@ def test_a_row_added_beside_one_of_its_name_tells_of_it(brain_db, on):  # noqa: 
     assert "same_name" not in _run("table_rows_add", table="المخزن", rows=row("موز", "20", "yesterday"))
     more = _run("table_rows_add", table="المخزن", rows=row("موز", "10", "today"))
     assert more["ok"] and [r["values"]["الكمية"] for r in more["same_name"]] == [20]
+
+
+def test_a_step_back_is_one_request_with_all_it_changed(brain_db, on):  # noqa: F811
+    with changes.recording("made"):
+        _stock(("برازيلي", 12, 5))
+    for turn, names in (("first", ("هندي", "يمني")), ("second", ("حبشي", "كيني", "كولومبي"))):
+        with changes.recording(turn):
+            _run("table_rows_add", table="المخزون", rows=[[{"field": "الصنف", "value": n}] for n in names])
+    back = _run("table_restore", table="المخزون")
+    assert back["changed"] == 3 and set(_rows()) == {"برازيلي", "هندي", "يمني"}
+    _run("table_restore", table="المخزون")
+    assert set(_rows()) == {"برازيلي"}
+    # The rows it was made with are the table itself.
+    last = _run("table_restore", table="المخزون")
+    assert not last["ok"] and set(_rows()) == {"برازيلي"}

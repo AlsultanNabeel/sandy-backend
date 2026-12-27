@@ -455,3 +455,24 @@ def test_without_the_skills_switch_a_task_has_no_skill_field_and_runs_without_on
     _saved()
     row = _task_with()
     assert "skill_key" not in row["payload"] and "skills notebook" not in _think(row)[0]
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_turning_on_a_skill_that_is_on_says_so_and_a_paused_one_comes_back(brain_db, on, language):  # noqa: F811
+    _saved()
+    name = NEWS["name"]
+    on_already = _run("skill_update", language, name=name, activate=True)
+    assert on_already["ok"] and on_already["reply"] == lang.PHRASES["skill_on_already"][language].format(name=name)
+    _run("skill_update", name=name, pause=True)
+    assert _run("skill_update", name=name, activate="اه")["ok"] and _skills()[0]["status"] == S.ACTIVE
+
+
+def test_a_call_in_the_wrong_shape_is_refused_and_named_never_a_crash(brain_db, on):  # noqa: F811
+    _saved()
+    name = NEWS["name"]
+    for tool, args in (("skill_open", {"version": "قديمة"}), ("skill_rollback", {"to_version": "x"}),
+                       ("skill_update", {"pause": "يمكن"}), ("skill_update", {"check": ["a"]})):
+        out = _run(tool, name=name, **args)
+        assert not out["ok"] and not out.get("broke") and next(iter(args)) in out["error"]
+    assert not _run("skill_update", name=name, pause="لأ").get("changed") and _skills()[0]["status"] == S.ACTIVE
+    assert _run("skill_write", name="تانية", description="د", steps=[{"text": "خطوة"}], pitfalls=5)["ok"]

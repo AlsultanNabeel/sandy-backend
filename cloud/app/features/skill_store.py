@@ -139,7 +139,7 @@ def clean(fields: Dict[str, Any]) -> Dict[str, Any]:
             kept["tool"] = tool
         steps.append(kept)
     pitfalls = fields.get("pitfalls") or []
-    pitfalls = [pitfalls] if isinstance(pitfalls, str) else list(pitfalls)
+    pitfalls = [pitfalls] if isinstance(pitfalls, str) else list(pitfalls) if isinstance(pitfalls, (list, tuple)) else [pitfalls]
     if len(pitfalls) > MAX_PITFALLS:
         raise SkillError("too_long", field="pitfalls")
     return {

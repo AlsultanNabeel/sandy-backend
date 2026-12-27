@@ -315,3 +315,31 @@ def test_the_calls_pointer_respects_his_quiet(briefed, monkeypatch):
     monkeypatch.setattr(S, "may_offer", lambda uid, now=None: False)
     with active_user_profile_context(A):
         assert lang.PHRASES["brief_pointer"]["ar"] not in day_brief.call_block(day_brief.call_brief("userA"))
+
+
+def test_two_yeses_at_the_same_moment_make_one(db, monkeypatch):
+    from app.brain import tools
+    row = _make()
+    real, seen = tools.execute, []
+
+    def slow(name, args, ctx):
+        # The second yes comes while the first one's call is still running.
+        if name != "suggestion_accept" and not seen:
+            seen.append(S.answer(row["id"], "yes"))
+        return real(name, args, ctx)
+
+    monkeypatch.setattr(tools, "execute", slow)
+    with active_user_profile_context(A):
+        assert S.answer(row["id"], "yes")["ok"] and seen[0]["ok"]
+        assert len(tasks.running()) == 1
+
+
+def test_a_yes_whose_call_fails_leaves_the_offer_as_it_was(db, monkeypatch):
+    from app.brain import tools
+    row = _make()
+    real = tools.execute
+    monkeypatch.setattr(tools, "execute", lambda name, args, ctx: real(name, args, ctx)
+                        if name == "suggestion_accept" else {"ok": False})
+    with active_user_profile_context(A):
+        before = S.get(row["id"])["status"]
+        assert not S.answer(row["id"], "yes")["ok"] and S.get(row["id"])["status"] == before

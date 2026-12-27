@@ -50,7 +50,7 @@ def offered(user_id: str) -> bool:
 
 
 _REFUSED = {"empty": "rule_empty", "too_long": "rule_too_long", "full": "rule_full",
-            "not_saved": "rule_not_saved"}
+            "not_saved": "rule_not_saved", "same_words": "rule_same_words"}
 
 
 def _no(exc: R.Refused) -> Dict[str, Any]:
@@ -132,7 +132,10 @@ def rule_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
             return _no(exc)
         if text != row["text"]:
             old = row["text"]
-            row = R.update(row["id"], text=text) or row
+            try:
+                row = R.update(row["id"], text=text) or row
+            except R.Refused as exc:
+                return _no(exc)
             said.append(lang.say("rule_edited", old=old, rule=row["text"]))
     status = args.get("status")
     if status in (R.ACTIVE, R.PAUSED) and status != row.get("status"):
@@ -190,6 +193,9 @@ def suggestion_accept(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("no such suggestion", reply=lang.say("suggestion_gone"))
     if row.get("status") == S.ACCEPTED:
         return {"ok": True, "id": row["id"], "reply": lang.say("suggestion_done")}
+    # Taken before it runs: of two yeses at the same moment, one makes it.
+    if not S.claim(row):
+        return {"ok": True, "id": row["id"], "reply": lang.say("suggestion_done")}
     call = _timed(row)
     was, ctx.confirmed = ctx.confirmed, True
     try:
@@ -197,6 +203,7 @@ def suggestion_accept(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     finally:
         ctx.confirmed = was
     if not made.get("ok"):
+        S.unclaim(row)
         return refused("its call did not work", reply=lang.say("suggestion_failed"))
     S.accepted(row["id"], made.get("id"))
     return {"ok": True, "id": row["id"], "made": {"kind": call["tool"], "id": made.get("id")},

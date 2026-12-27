@@ -327,6 +327,21 @@ def _note(suggestion_id: str, did: str) -> None:
 
 # ── his answer ──────────────────────────────────────────────────────────────
 
+def claim(row: Dict[str, Any]) -> bool:
+    """His yes, taken by one caller only: the status moves here, before the call runs."""
+    coll = _coll()
+    return coll is not None and bool(coll.update_one(
+        {"_id": row["id"], "kind": SUGGESTION, "status": row["status"]},
+        {"$set": {"status": ACCEPTED}}).modified_count)
+
+
+def unclaim(row: Dict[str, Any]) -> None:
+    """Its call did not work: the offer is as it was."""
+    coll = _coll()
+    if coll is not None:
+        coll.update_one({"_id": row["id"], "status": ACCEPTED}, {"$set": {"status": row["status"]}})
+
+
 def accepted(suggestion_id: str, made_id: Optional[str]) -> None:
     coll = _coll()
     if coll is None:

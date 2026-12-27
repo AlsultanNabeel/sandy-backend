@@ -235,3 +235,12 @@ def test_one_accounts_rules_never_reach_anothers_prompt(brain_db, on):  # noqa: 
     # Asked for A's block in B's tenant, nothing comes: a prompt reads only its own account.
     with active_user_profile_context(B):
         assert rules_store.rules_block("userA") == ""
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_rule_never_takes_the_words_of_another(brain_db, on, language):  # noqa: F811
+    _run("rule_save", text="ردي طويل ومفصل")
+    rid = _run("rule_save", text="ردي قصير")["id"]
+    out = _run("rule_update", language, id=rid, text="ردي طويل ومفصل")
+    assert not out["ok"] and out["reply"] == lang.PHRASES["rule_same_words"][language]
+    assert sorted(r["text"] for r in _rules()) == ["ردي طويل ومفصل", "ردي قصير"]

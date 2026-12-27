@@ -39,6 +39,7 @@ from app.brain import tools_schedules as SC
 from app.brain import tools_tables as TB
 from app.brain import tools_tasks as T
 from app.brain import tools_world as X
+from app.brain import tool_args
 from app.brain.ctx import IN_TOOL, TurnCtx, refused
 from app.brain.when import PERIODS
 from app.features import trace_store
@@ -375,10 +376,14 @@ def execute(name: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("your call was cut at the output limit and nothing ran: call it again with "
                        "less in it, or in several calls")
     logger.info("[brain] tool %s args=%s", name, sorted(args or {}))
+    try:
+        args = tool_args.read(name, args or {})
+    except ValueError as exc:
+        return refused(str(exc))
     t0 = time.perf_counter()
     running = IN_TOOL.set(True)
     try:
-        result = handler(dict(args or {}), ctx)
+        result = handler(dict(args), ctx)
     except Exception as exc:  # noqa: BLE001 — one tool never breaks the turn
         logger.exception("[brain] tool %s raised", name)
         result = {"ok": False, "broke": True, "error": f"tool failed: {type(exc).__name__}"}

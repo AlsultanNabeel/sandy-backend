@@ -1212,7 +1212,7 @@ PHRASES.update({
     "table_restore_fields": {"ar": "الحقول والاسم رجعوا زي ما كانوا",
                              "en": "its fields and name went back to how they were"},
     "table_restore_undrop": {"ar": "الجدول اللي انحذف رجع", "en": "the deleted table came back"},
-    "table_restore_more": {"ar": "{what}، وكمان {n} تغيير قبله", "en": "{what}, and {n} more changes before it"},
+    "table_restore_more": {"ar": "{what}، وكمان {n} تغيير معه", "en": "{what}, and {n} more changes with it"},
     "table_restored": {"ar": "رجّعت «{name}» للنسخة السابقة: {what} ✅", "en": "Restored «{name}» to its previous version: {what} ✅"},
     "table_export_ready": {"ar": "جهّزت «{name}» كملف 📎", "en": "Here's «{name}» as a file 📎"},
     "table_export_voice": {"ar": "الملف بيطلع من شاشة الجداول بالتطبيق.",
