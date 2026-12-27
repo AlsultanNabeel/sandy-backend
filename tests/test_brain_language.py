@@ -264,7 +264,7 @@ _PROMPTS = {
     "brain/stm.py": {"_SUMMARY_PROMPT"},
     "brain/stops.py": {"CUT_NOTE"},
     "brain/tools_connections.py": {"_RULE"},
-    "brain/tools_schedules.py": {"_ASK_TIME"},
+    "brain/tools_schedules.py": {"_ASK_TIME", "_ASK_REPEAT"},
     # Not said at all: the words a page's send button may carry, matched in the page.
     "features/browser_page.py": {"_SENDS_JS", "_COMMITS_JS"},
     # Not said at all: the letters a group's word may carry in front, matched in his message.
@@ -312,6 +312,7 @@ _PROMPT_FUNCTIONS = {
 import pytest  # noqa: E402
 
 from app.brain import when as W  # noqa: E402
+from app.brain.repeats import recurrence_rule  # noqa: E402
 from app.utils.time import USER_TZ  # noqa: E402
 
 
@@ -356,7 +357,7 @@ def test_english_days_without_a_clock(text):
     ("every week", "FREQ=WEEKLY"), ("كل شهر", "FREQ=MONTHLY"),
 ])
 def test_a_spoken_repeat_is_a_rule(said, rule):
-    assert W.recurrence_rule(said) == rule
+    assert recurrence_rule(said) == rule
 
 
 def test_the_rules_name_the_english_way_of_saying_each_thing():

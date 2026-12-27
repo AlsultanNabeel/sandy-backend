@@ -14,7 +14,7 @@ from app.blocks import events, schedules, tables, tasks
 from app.brain import background, lang, loop, task_runner, tools, tools_tasks
 from app.brain.ctx import TurnCtx
 from app.brain.model import ToolCall
-from app.brain.tools_blocks import in_scope, log_scope
+from app.brain.tools_recall import in_scope, log_scope
 from app.utils.user_profiles import active_user_profile_context
 
 STOCK = [{"name": "الصنف", "type": "text"}, {"name": "الكمية", "type": "number"},

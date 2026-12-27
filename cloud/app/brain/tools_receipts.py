@@ -12,7 +12,6 @@ was printed beside its value that day.
 """
 from __future__ import annotations
 
-import re
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
@@ -72,9 +71,12 @@ def _needs(photos: List[Dict[str, Any]], what: str) -> Dict[str, Any]:
 
 
 def _day(at: Any) -> str:
-    """A day on his clock as people say it: «٣١ كانون الأول», «31 Dec»."""
+    """A day on his clock as people say it: «٣١ كانون الأول», «31 Dec»; its year too when it is
+    not a near one."""
     local = as_utc(at).astimezone(USER_TZ)
-    return f"{lang.number(local.day)} {lang.MONTHS[lang.current()][local.month - 1]}"
+    shown = f"{lang.number(local.day)} {lang.MONTHS[lang.current()][local.month - 1]}"
+    away = datetime.now(USER_TZ).date() - local.date()
+    return f"{shown} {lang.number(local.year)}" if away.days > 180 else shown
 
 
 # What he may say of a receipt himself; its numbers among them.
@@ -90,7 +92,7 @@ def _his_words(args: Dict[str, Any], ctx: TurnCtx, asked: str) -> Dict[str, Any]
     words = ctx.message.strip()
     if ctx.with_image and not words:
         return {}
-    written = {n for part in re.findall(r"[\d٠-٩][\d٠-٩.,٫٬]*", words) for n in receipts.amounts(part)}
+    written = receipts.written(words)
     out = {k: args[k] for k in _HIS if args.get(k) not in (None, "")}
     for key in _HIS_NUMBERS:
         if key in out and (written or key != asked) and receipts.number(out[key]) not in written:
@@ -109,7 +111,11 @@ def receipt_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     photos = _photos(args)
     if not photos:
         return refused("no photo of his chat with those ids (sent in the last 30 days)")
-    seen = receipts.read(photos, ctx.user_id)
+    try:
+        seen = receipts.read(photos, ctx.user_id)
+    except receipts.ReaderAway:
+        return refused("the photo could not be looked at just now; nothing is wrong with it",
+                       reply=lang.say("receipt_reader_away"))
     if seen is None:
         return refused("the receipt could not be read", reply=lang.say("receipt_unread"))
     if seen["kind"] == receipts.OTHER:
@@ -158,11 +164,12 @@ def receipt_save(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if seen["kind"] == receipts.UNPAID:
             return needs_confirmation(lang.say("receipt_unpaid", shop=name, amount=currency.told(data)),
                                       destructive=False)
-    return _record(ctx, name, data, seen, marks, at, str(args.get("category") or ""), assumed, mine)
+    return _record(ctx, name, data, seen, marks, at, str(args.get("category") or ""), assumed, mine,
+                   dated=said_day is not None)
 
 
 def _record(ctx: TurnCtx, name: str, data: Dict[str, Any], seen: Dict[str, Any], marks: List[str],
-            at: datetime, category: str, assumed: bool, mine: str) -> Dict[str, Any]:
+            at: datetime, category: str, assumed: bool, mine: str, dated: bool) -> Dict[str, Any]:
     category = category if category in receipts.CATEGORIES else seen["category"]
     data = {**data, "receipt": marks, **({"category": category} if category else {}),
             **{k: seen[k] for k in ("lines", "lines_rest", "tax", "discount") if seen.get(k)}}
@@ -176,10 +183,14 @@ def _record(ctx: TurnCtx, name: str, data: Dict[str, Any], seen: Dict[str, Any],
     bought = [row["name"] for row in seen["lines"] if row["name"]]
     categorize_later(eid, "expense", f"{name}: {', '.join(bought)}" if bought else name, data)
     more = currency.notes(data, first)
+    if not seen["date"] and not dated:
+        more.insert(0, lang.say("receipt_no_date"))
     if assumed:
         more.insert(0, lang.say("receipt_assumed", currency=currency.name(data["currency"])))
     reply = " ".join([lang.say("receipt_saved", amount=currency.told(data), shop=name, day=_day(at)), *more])
     tell = "Tell him the shop, the amount and its currency"
+    if data.get("paid_currency"):
+        tell += ", both amounts"
     if more:
         tell += ", and everything else the reply says"
     out = {"ok": True, "id": eid, "tell": tell, "shop": name, "lines": len(seen["lines"]), "category": category,

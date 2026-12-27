@@ -534,7 +534,10 @@ def _last_slot(at: str, now: datetime) -> datetime:
 
 def _due(coll, task_id: str, now: datetime) -> bool:
     """Whether this task's held results may go now, the way he said."""
-    way = tasks.how(tasks.get(task_id) or {})
+    task = tasks.get(task_id) or {}
+    if task.get("status") == "paused":     # its held results wait with it
+        return False
+    way = tasks.how(task)
     if way["mode"] == tasks.INSTANT:
         return True
     if way["mode"] == tasks.DAILY:
@@ -628,7 +631,10 @@ def _send_due(coll, address: str, uid: str) -> None:
     """Each task's held results the way he said, at most ACCOUNT_CAP emails an hour: the last
     one gathers every result that was due."""
     from app import notify
+    from app.features import stop_all
 
+    if stop_all.stopped(uid):   # he stopped everything: what is held waits for his «go on»
+        return
     now = _now()
     held: Dict[str, List[Dict[str, Any]]] = {}
     for r in coll.find({"email": HELD}).sort("at", 1):

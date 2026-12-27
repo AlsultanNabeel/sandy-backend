@@ -109,7 +109,7 @@ def test_the_apps_summary_is_counted(brain_db, monkeypatch):  # noqa: F811
         trace_store.note_model_call("azure", "gpt-4.1", tokens_in=1000)
         return model.Reply(text="ملخص")
     monkeypatch.setattr(model, "complete", answered)
-    monkeypatch.setattr("app.brain.tools_blocks.summarize", lambda a, c: {
+    monkeypatch.setattr("app.brain.tools_recall.summarize", lambda a, c: {
         "ok": True, "rows": [1], "count": 1, "instruction": "", "period": "today", "from": "", "to": ""})
     with active_user_profile_context(A):
         assert summary.summarize_text(ME, "today")["ok"]

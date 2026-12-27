@@ -39,7 +39,8 @@ enum NotificationRepeat {
         switch parts["FREQ"] {
         case "DAILY" where days == 0:   self = .daily
         case "WEEKLY" where days <= 1:  self = .weekly
-        case "MONTHLY" where days == 0: self = .monthly
+        // A month's last days (the 29th on) carry the days they may fall on: no one trigger does.
+        case "MONTHLY" where days == 0 && parts["BYSETPOS"] == nil: self = .monthly
         default:                        self = .none
         }
     }

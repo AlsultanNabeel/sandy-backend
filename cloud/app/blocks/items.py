@@ -6,13 +6,17 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from app.blocks import _base, events
-from app.blocks.kinds import LIST, validate
+from app.blocks.kinds import LIST, KindError, holds, validate
 
 logger = logging.getLogger(__name__)
+
+
+REPEATS = ("daily", "weekly", "monthly")
 
 
 def init_items_store(mongo_db) -> None:
@@ -26,12 +30,34 @@ def init_items_store(mongo_db) -> None:
             logger.warning("[blocks] items index %s skipped: %s", keys, exc)
 
 
+_TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+def _check(data: Mapping[str, Any], before: Optional[Mapping[str, Any]] = None) -> None:
+    """KindError for a field that could do nothing as it is: a repeat never come to, a ninth day of the
+    week. Only what changes is looked at, so a row from before is still his to edit."""
+    was = before or {}
+    for key, value in data.items():
+        if value in (None, "") or value == was.get(key):
+            continue
+        if key == "repeat" and value not in REPEATS:
+            raise KindError(f"repeat of an item is one of {'|'.join(REPEATS)}; any other repeat is a reminder's "
+                            "(schedule, with recurrence)")
+        if key == "days" and not all(isinstance(d, int) and 1 <= d <= 7 for d in value):
+            raise KindError("days are numbers from 1 (Sunday) to 7 (Saturday)")
+        if key == "time" and not _TIME.fullmatch(str(value)):
+            raise KindError("time is HH:MM, from 00:00 to 23:59")
+        if key == "qty" and not 0 <= value < 1e6:
+            raise KindError("qty is a number above 0")
+
+
 def add(list_name: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
         done: bool = False, due: Optional[datetime] = None, priority: str = "",
         created_at: Optional[datetime] = None, done_at: Optional[datetime] = None,
         doc_id: Optional[str] = None) -> str:
     """New item id, or "" with no tenant. Bad list/data raises KindError."""
     clean = validate(LIST, list_name, data)
+    _check(clean)
     coll = _base.coll(_base.ITEMS)
     if coll is None:
         return ""
@@ -64,7 +90,6 @@ def get(item_id: str) -> Optional[Dict[str, Any]]:
 _UNSET = object()
 
 
-REPEATS = ("daily", "weekly", "monthly")
 # The last «done»s of a repeating task kept by their id, against one sent twice.
 TICKS_KEPT = 8
 
@@ -139,11 +164,14 @@ def update(item_id: str, *, text: Optional[str] = None, done: Optional[bool] = N
         changes["priority"] = str(priority).strip()
     target = list_name or current["list"]
     if list_name and list_name != current["list"]:
-        # Its fields are checked against the list it goes to.
+        # Its fields are checked against the list it goes to; what it carried and that list has no
+        # place for stays behind.
         changes["list"] = list_name
-        changes["data"] = validate(LIST, list_name, data if data is not None else current.get("data"))
+        given = data if data is not None else holds(LIST, list_name, current.get("data"))[0]
+        changes["data"] = validate(LIST, list_name, given)
     elif data is not None:
         changes["data"] = validate(LIST, target, data)
+    _check(changes.get("data") or {}, current.get("data"))
     if changes:
         # The same tick on its way twice at once: the second finds it kept, and changes nothing.
         mine = {"_id": item_id, **({"ticks": {"$ne": tick}} if "ticks" in changes else {})}

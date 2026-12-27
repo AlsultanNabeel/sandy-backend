@@ -17,6 +17,10 @@ final class ItemNotesTests: XCTestCase {
                        URL(string: "https://example.com/a?b=1"))
     }
 
+    func testAShoppingItemsNotesAreShownAndEditedToo() {
+        XCTAssertTrue(ListItem.listsWithNotes.isSuperset(of: ["tasks", "shopping"]))
+    }
+
     func testNoNotesIsNil() throws {
         XCTAssertNil(try item("{}").notes)
         XCTAssertNil(try item(#"{"notes":"  "}"#).notes)

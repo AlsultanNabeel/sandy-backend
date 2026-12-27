@@ -460,3 +460,45 @@ def test_what_she_says_of_it_is_backed_and_a_word_for_it_sends_the_tool():
     assert not honesty.unbacked("Logged the receipt.", ["receipt_save"])
     for said in ("سجلي هالفاتورة", "الفاتورة كانت بالدولار", "log this receipt"):
         assert "photos" in tool_groups.pointed_at(said)
+
+
+@pytest.mark.parametrize("line, want", [
+    ("٨٧ ونص", {87.5}), ("87 شيكل و30 اغورة", {87.3}), ("87 وربع", {87.25}), ("87 and a half", {87.5}),
+    ("كانت 130", {130}), ("12 دينار و 350 فلس", {12.35}), ("87.5", {87.5}), ("مية", set())])
+def test_a_number_he_writes_is_read_whole(line, want):
+    assert receipts.written(line) == want
+
+
+def test_a_half_he_wrote_is_part_of_what_he_paid(reader):
+    reader.answer = _seen(total=None)
+    pid = _photo()
+    assert _save(pid)["needs"] == "total"
+    assert _save(pid, message="٨٧ ونص", total=87.5)["ok"] and _rows()[0]["data"]["amount"] == 87.5
+
+
+def test_with_no_model_to_ask_the_photo_is_not_blamed(reader, monkeypatch):
+    from openai import APIConnectionError
+    from httpx import Request
+
+    def away(*_a, **_k):
+        raise APIConnectionError(request=Request("POST", "https://example.test"))
+    monkeypatch.setattr(background, "call", away)
+    out = _save(_photo())
+    assert not out["ok"] and "هلّق" in out["reply"] and "أوضح" not in out["reply"] and _rows() == []
+
+
+def test_a_day_that_was_not_on_it_is_said_and_an_old_one_has_its_year(reader):
+    reader.answer = _seen(date=None, date_printed=None, time=None)
+    assert "تاريخ، فحسبتها لليوم" in _save(_photo())["reply"]
+    pid = _photo(b"\xff\xd8 two")
+    assert "فحسبتها" not in _save(pid, message="امبارح", date="امبارح")["reply"]
+    reader.answer = _seen(unclear=["date"], shop="B")
+    old = _save(_photo(b"\xff\xd8 three"), message="3/4/2022", date="3/4/2022")
+    assert "٣ نيسان ٢٠٢٢" in old["reply"]
+
+
+def test_both_amounts_are_to_be_told_when_there_are_two(reader, monkeypatch):
+    monkeypatch.setattr(rates, "rate", lambda *a: 3.6)
+    assert "both amounts" not in _save(_photo())["tell"]
+    reader.answer = _seen(total=20, foot=_foot("$20.00"), currency="USD", shop="B")
+    assert "both amounts" in _save(_photo(b"\xff\xd8 two"))["tell"]

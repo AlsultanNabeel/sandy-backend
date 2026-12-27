@@ -3,93 +3,31 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.blocks import _base, changes, entries, items, schedules
-from app.blocks.kinds import LIST, LOG, SCHEDULE, KindError, by_alias, get_kind, names
+from app.blocks.kinds import LIST, LOG, KindError, get_kind, holds
 from app.blocks.tables import TableError
-from app.brain import budget, currency, lang, takeback
+from app.brain import budget, currency, lang, repeats, takeback
 from app.brain import when as W
-from app.brain.categorize import categorize_later
+from app.brain.categorize import CATEGORIES, categorize_later
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.matching import match_key, match_rows
-from app.features import money, users_store
+from app.brain.tools_recall import MAX_ROWS, entry_row, list_name_of
+from app.features import money, people_store
 from app.utils.ltm_crypto import decrypt_field, encrypt_field
-from app.utils.thread_pool import at_once
 from app.utils.time import USER_TZ
-from app.utils.user_profiles import current_user_id
 
 logger = logging.getLogger(__name__)
 
-MAX_ROWS = 30
 # «احذفي كل المصاريف»: at most this many in one yes, each its own write that undo puts back.
 DELETE_AT_ONCE = 500
-SUMMARY_ROWS = 200
-# Up to this many rows found, a receipt's own lines come with it.
-WITH_LINES = 3
 # The moods strong enough to keep as an emotional moment.
 SIGNIFICANT_MOODS = ("stressed", "frustrated", "sad", "angry", "happy", "excited")
 
 
-# ── row shapes the model sees ────────────────────────────────────────────────
-
-def _entry_row(e: Dict[str, Any]) -> Dict[str, Any]:
-    data = dict(e.get("data") or {})
-    data.pop("receipt", None)  # a receipt's marks say nothing to read
-    text = e.get("text", "")
-    if data.pop("encrypted", False):
-        text = decrypt_field(text)
-    return {"id": e["id"], "kind": e.get("kind"), "text": text,
-            "at": W.iso(e.get("at")), **({"data": data} if data else {})}
-
-
-def _without_lines(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The rows with no receipt's lines: what was bought on it is told of one or a few, never a month's."""
-    return [{**r, "data": {k: v for k, v in r["data"].items() if k != "lines"}}
-            if "lines" in (r.get("data") or {}) else r for r in rows]
-
-
-def _item_row(i: Dict[str, Any]) -> Dict[str, Any]:
-    row = {"id": i["id"], "list": i.get("list"), "text": i.get("text", ""),
-           "done": bool(i.get("done"))}
-    if i.get("due"):
-        row["due"] = W.iso(i["due"])
-    if i.get("priority"):
-        row["priority"] = i["priority"]
-    return row
-
-
-# The schedules that are the user's own; nudges and scene timers are the app's.
-USER_SCHEDULES = ("reminder", "message_to_future_self")
-
-
-def _schedule_row(s: Dict[str, Any]) -> Dict[str, Any]:
-    # A message to his future self stays sealed until it is delivered.
-    sealed = s.get("kind") == "message_to_future_self" and s.get("status") != "sent"
-    row = {"id": s["id"], "kind": s.get("kind"),
-           "text": lang.say("sealed_message") if sealed else decrypt_field(s.get("text", "")),
-           "when": W.iso(s.get("fire_at")), "status": s.get("status")}
-    if s.get("recurrence"):
-        row["recurrence"] = s["recurrence"]
-    return row
-
-
-def _matches_query(row: Dict[str, Any], query: str) -> bool:
-    words = [w for w in match_key(query).split() if len(w) >= 2]
-    if not words:
-        return True
-    hay = match_key(" ".join(str(v) for v in row.values()))
-    return any(w in hay for w in words)
-
-
-def _list_name(args: Dict[str, Any]) -> str:
-    name = str(args.get("list") or "").strip()
-    project = str(args.get("project") or "").strip()
-    return f"project:{project}" if name == "project" and project else name
-
-
-# ── remember / recall / summarize ────────────────────────────────────────────
+# ── remember, undo, correct ────────────────────────────────────────────
 
 def _mood(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """An emotional moment as a `mood` entry: a significant mood, the user's
@@ -113,11 +51,23 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("text is empty")
     if kind == "mood":
         return _mood(args, ctx)
-    data, first = _known_data(LOG, kind, args.get("data")), ""
+    left: List[str] = []
+    data, first = _known_data(LOG, kind, args.get("data"), left), ""
+    day, wrong = _day_said(args)
+    if wrong:
+        return wrong
+    if day is None and kind in ("expense", "health"):
+        # He named it, and the call left it out: the row's own words, else his line when it is of one day.
+        day = W.day_told(text) or W.day_told(ctx.message or ctx.heard)
+    at = _moment(day) if day else None
     if kind == "expense":
         # Only the code links a purchase to its items, and works out its value.
-        data = {k: v for k, v in data.items() if k in ("amount", "currency", "category", "note")}
-        priced, first = currency.priced(data, ctx)
+        data = {k: v for k, v in data.items() if k in ("amount", "currency", "category", "note")
+                and not (k == "category" and v not in CATEGORIES)}      # picked for it later instead
+        wrong = currency.unclear(data, ctx)
+        if wrong:
+            return wrong
+        priced, first = currency.priced(data, ctx, day)
         if priced is None:
             return currency.ask(ctx.user_id)
         data = priced
@@ -125,17 +75,42 @@ def remember(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if bought:
             data["item_ids"] = bought
     try:
-        eid = entries.add(kind, text, data or None, source=ctx.source)
+        eid = entries.add(kind, text, data or None, at=at, source=ctx.source)
     except KindError as exc:
         return refused(str(exc))
     if not eid:
         return refused("not saved")
-    out = {"ok": True, "id": eid, "reply": lang.say("logged", text=text)}
-    categorize_later(eid, kind, text, args.get("data"))
+    said, on = {}, ""
+    if day and day != money.day_of():
+        said, on = {"day": W.said_day(day)}, "_on"
+    out = {"ok": True, "id": eid, "at": W.iso(at or W.now_utc()), "reply": lang.say(f"logged{on}", text=text, **said)}
+    _not_kept(out, left)
+    categorize_later(eid, kind, text, {k: v for k, v in (args.get("data") or {}).items()
+                                       if k != "category" or v == data.get(k)})
     if kind == "expense":
-        currency.tell(out, data, first, lang.say("money_logged", text=text, money="{money}"))
+        currency.tell(out, data, first, lang.say(f"money_logged{on}", text=text, money="{money}", **said))
+        currency.guessed(out, (args.get("data") or {}).get("currency"), data)
         budget.after_expense(ctx, out)
     return out
+
+
+def _day_said(args: Dict[str, Any]) -> Tuple[Optional[date], Optional[Dict[str, Any]]]:
+    """(the day `day` says a log row was on, what to answer when it says none that has come)."""
+    if not args.get("day"):
+        return None, None
+    day = W.past_day(str(args["day"]))
+    return (day, None) if day else (None, refused(
+        "nothing saved: could not read the day, or it is still to come; day is when it happened, in his words "
+        "(«مبارح», «قبل 3 ايام») or YYYY-MM-DD", day=args["day"]))
+
+
+def _moment(day: date, was: Optional[datetime] = None) -> datetime:
+    """When a log row of ``day`` is kept at: at the hour it had, at noon with none, now for today."""
+    now = datetime.now(USER_TZ)
+    hour = W.aware_utc(was).astimezone(USER_TZ).time() if was else time(12)
+    if day == now.date() and was is None:
+        return now
+    return min(datetime.combine(day, hour, tzinfo=USER_TZ), now)
 
 
 # An expense and the list item it paid for are one purchase («اشتريت خبز بخمسة»: a tick and
@@ -256,15 +231,27 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return picked
     rows = picked["rows"]
     amount = args.get("amount")
+    if args.get("text") is not None and not str(args["text"]).strip():
+        return refused("text is empty; to remove the row call log_delete")
+    day, wrong = _day_said(args)
+    if wrong:
+        return wrong
     before, fixed = [entries.get(r["id"]) for r in rows], {}
     for r in rows:
         current = entries.get(r["id"]) or {}
         data = dict(current.get("data") or {})
         extra = _known_data(LOG, str(current.get("kind") or kind or ""), args.get("data"))
-        if _number(amount) is not None:
+        if amount is not None:
             extra["amount"] = amount
+        if extra.get("category") and current.get("kind") == "expense" and extra["category"] not in CATEGORIES:
+            return refused(f"category is one of {'|'.join(CATEGORIES)}")
+        if current.get("kind") == "mood" and extra.get("mood", SIGNIFICANT_MOODS[0]) not in SIGNIFICANT_MOODS:
+            return refused(f"data.mood must be one of {SIGNIFICANT_MOODS}")
         if current.get("kind") == "expense":
-            fixed = currency.corrected(current, extra, ctx)
+            wrong = currency.unclear(extra, ctx)
+            if wrong:
+                return wrong
+            fixed = currency.corrected(current, extra, ctx, day)
             data = {k: v for k, v in data.items() if not fixed or k not in money.FIELDS}
             extra = {**{k: v for k, v in extra.items() if k not in money.FIELDS}, **fixed}
         if extra:
@@ -275,13 +262,17 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if text is not None and (current.get("data") or {}).get("encrypted"):
             text, embed = encrypt_field(str(text)), False
         try:
-            entries.update(r["id"], text=text, data=data, embed=embed)
+            entries.update(r["id"], text=text, data=data, embed=embed,
+                           at=_moment(day, current.get("at")) if day else None)
         except KindError as exc:
             return refused(str(exc))
     if _same([b for b in before if b], entries.get):
         return refused("nothing changed", reply=lang.say("nothing_changed"))
     takeback.corrected(ctx, rows)
-    out = {"ok": True, "changed": len(rows), "reply": lang.say("edited", names=_names(rows))}
+    said = lang.say("edited", names=_names(rows))
+    if day:
+        said = lang.say("edited_to", names=_names(rows), time=W.said_day(day))
+    out = {"ok": True, "changed": len(rows), "reply": said}
     if len(rows) == 1:
         currency.tell(out, fixed, "", out["reply"] + ": {money}")
     return out
@@ -289,10 +280,10 @@ def log_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
 def _log_pool(args: Dict[str, Any]):
     kind = str(args.get("kind") or "").strip() or None
-    pool = [_entry_row(e) for e in entries.list_entries(kind, exclude=("summary",), limit=MAX_ROWS * 2)]
+    pool = [entry_row(e) for e in entries.list_entries(kind, exclude=("summary",), limit=MAX_ROWS * 2)]
 
     def getter(i):
-        return _entry_row(e) if (e := entries.get(i)) else None
+        return entry_row(e) if (e := entries.get(i)) else None
     return kind, pool, getter
 
 
@@ -309,207 +300,10 @@ def _log_targets(args: Dict[str, Any], ctx: TurnCtx, kind: Optional[str], pool, 
                    reply=lang.say("nothing_logged", kind=_kind_name(kind) or lang.say("something")))
 
 
-def _alias_filters(query: str) -> Tuple[Optional[str], Optional[str], str]:
-    """(log/schedule kind, list, the rest of the query): «شو مهامي» is the tasks list,
-    not the text «مهامي» — matched as text it filtered every task out."""
-    kind = list_name = None
-    rest = []
-    for word in match_key(query).split():
-        hit = None
-        for form in (word, word[2:] if word.startswith("ال") else "", word.rstrip("ي")):
-            hit = hit or (by_alias(form) if form else None)
-        if hit is not None and hit.block == LIST and list_name is None:
-            list_name = hit.name
-        elif hit is not None and hit.block != LIST and kind is None:
-            kind = hit.name
-        else:
-            rest.append(word)
-    return kind, list_name, " ".join(rest)
-
-
-def _route(kind: Optional[str], list_name: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
-    """Put a name in the slot it belongs to: the model sends kind="tasks" as often
-    as list="tasks", and an alias («مهام») as often as the name."""
-    for name in (kind, list_name):
-        if not name:
-            continue
-        row = by_alias(match_key(name))
-        if row is None and not get_kind(LIST, name) and not get_kind(LOG, name) \
-                and not get_kind(SCHEDULE, name):
-            continue
-        if row is None:
-            if get_kind(LIST, name) and not (name == kind and (
-                    get_kind(LOG, name) or get_kind(SCHEDULE, name))):
-                return None, name
-            return name, None
-        return (None, row.name) if row.block == LIST else (row.name, None)
-    return kind, list_name
-
-
-def _recall_filters(args: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], str]:
-    """(kind, list, the words left) a recall reads by."""
-    query = str(args.get("query") or "")
-    kind, list_name = _route(str(args.get("kind") or "") or None, _list_name(args) or None)
-    if kind is None and list_name is None:
-        kind, list_name, query = _alias_filters(query)
-    return kind, list_name, query
-
-
-def log_scope(tool: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """What a task's check watches, to read its events from the log: {kind, list, words,
-    since, until}; None when it watches nothing in particular (it then compares two reads).
-    A summary's is its focus and its period, a recall's its kind or list and its words."""
-    if tool == "summarize":
-        focus = str(args.get("focus") or "").strip()
-        kind, list_name = _route(focus or None, focus or None)
-        words = "" if (kind or list_name) else focus
-        period = str(args.get("period") or "")
-        since, until = W.period_range(period) if period in W.PERIODS else (None, None)
-    elif tool == "recall" and not args.get("rang"):
-        kind, list_name, words = _recall_filters(args)
-        since, until = _bounds(args)
-    else:
-        return None
-    if not (kind or list_name or match_key(words).strip()):
-        return None
-    return {"kind": kind, "list": list_name, "words": words, "since": since, "until": until}
-
-
-def in_scope(scope: Dict[str, Any], event: Dict[str, Any]) -> bool:
-    """Whether an event of the log (its words opened) is of what ``scope`` watches. A table's
-    events never are: a row of «المخزون» is no item of a list (`blocks/tables.py`), nor are a
-    page's (`blocks/boards.py`)."""
-    if event.get("table") or event.get("coll") in (_base.TABLES, _base.TABLE_ROWS, _base.BOARDS):
-        return False
-    if scope["list"] and scope["list"] not in (event.get("list"), event.get("from_list")):
-        return False
-    if scope["kind"] and event.get("kind") != scope["kind"]:
-        return False
-    at = event.get("at")
-    if at is not None and ((scope["since"] and W.aware_utc(at) < scope["since"])
-                           or (scope["until"] and W.aware_utc(at) >= scope["until"])):
-        return False
-    return _matches_query({"text": event.get("label") or ""}, scope["words"])
-
-
-def _bounds(args: Dict[str, Any]) -> Tuple[Optional[datetime], Optional[datetime]]:
-    """A recall's range: a named period by the code (`W.period_range`), else its dates."""
-    period = str(args.get("period") or "")
-    if period in W.PERIODS:
-        return W.period_range(period)
-    return W.parse_bound(args.get("since")), W.parse_bound(args.get("until"), end=True)
-
-
-def _far(*bounds: Optional[datetime]) -> bool:
-    now = W.now_utc()
-    return any(b is not None and abs(b - now) > W.FAR for b in bounds)
-
-
-def recall(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    kind, list_name, query = _recall_filters(args)
-    since, until = _bounds(args)
-    if _far(since, until):
-        return refused("a date more than a year from today: ask him which date he means before "
-                       "reading; for «this month», «last week» send period, never dates")
-    if args.get("rang"):
-        return _rang(since, until, query)
-    # Every read at once, each put where it always stood: one after another they were a round
-    # trip each, ten for «قديش صرفت؟» (20 Dec 2026). Each job hands back its rows.
-    reads: List[Any] = []
-    if not list_name and (kind is None or get_kind(LOG, kind)):
-        # Chat summaries are most of the log; they only come back when asked for.
-        for k in [kind] if kind else [k for k in names(LOG) if k not in ("summary", "fact")]:
-            # Every expense of the period, so the total is the server's, not the model's sum.
-            reads.append(lambda k=k: [_entry_row(e) for e in entries.list_entries(
-                k, since=since, until=until,
-                limit=_base.MAX_LIMIT if k == "expense" else SUMMARY_ROWS)])
-    if not kind:
-        if list_name and args.get("done"):
-            # «شو اشتريت هالشهر؟»: what was done in the period, hidden or not. A period alone
-            # («لحد الجمعة») is the list as he sees it.
-            def listed() -> List[Dict[str, Any]]:
-                return items.list_items(list_name, done=True, done_after=since,
-                                        done_before=until, limit=SUMMARY_ROWS)
-        else:
-            # The list as he sees it; a task's check reads it whole.
-            def listed() -> List[Dict[str, Any]]:
-                return items.list_items(list_name, limit=SUMMARY_ROWS, visible=not ctx.whole)
-        reads.append(lambda: [_item_row(i) for i in sorted(listed(), key=lambda i: bool(i.get("done")))])
-    if not list_name and (kind is None or kind in USER_SCHEDULES):
-        reads.append(lambda: [_schedule_row(s) for s in schedules.list_schedules(
-            kind, status="pending", since=since, until=until, limit=SUMMARY_ROWS)
-            if s.get("kind") in USER_SCHEDULES])
-    spends = not list_name and kind in (None, "expense")
-    if spends:
-        reads.append(lambda: _period_spending(since, until, lambda r: _matches_query(r, query),
-                                              keep_all=bool(kind)))
-    done = [f.result() for f in at_once(*reads)]
-    spent = done.pop() if spends else None
-    rows: List[Dict[str, Any]] = [r for found in done for r in found]
-    narrowed = [r for r in rows if _matches_query(r, query)]
-    # A filter already chose the rows; leftover words ("هالشهر") must not empty them.
-    if narrowed or not (kind or list_name):
-        rows = narrowed
-    if len(rows) > WITH_LINES:
-        rows = _without_lines(rows)
-    out = {"ok": True, "count": len(rows), "rows": rows if ctx.whole else rows[:MAX_ROWS]}
-    if spent:
-        out["spending"] = spent
-    return out
-
-
-def _period_spending(since, until, keep, *, keep_all: bool = False) -> Optional[Dict[str, Any]]:
-    """The spending of every expense in the range, read whole (not the capped rows shown),
-    narrowed by `keep`; with `keep_all`, a filter that matches none leaves them all (the
-    same rule `recall` uses for its rows)."""
-    whole = [_entry_row(e) for e in entries.each_in_range("expense", since=since, until=until)]
-    rows = _without_lines(whole)
-    kept = [r for r in rows if keep(r)]
-    if not kept and any(keep(r) for r in whole):
-        return None  # only a line of a receipt says it: its price is there, the receipt's total is not it
-    money.settle_later()
-    return budget.spent(kept if (kept or not keep_all) else rows, users_store.get_currency(current_user_id() or ""))
-
-
-def _rang(since, until, query: str) -> Dict[str, Any]:
-    """«شو فاتني؟»: reminders that already rang (the last day unless a range is given)."""
-    start = since or W.now_utc() - timedelta(days=1)
-    end = until or W.now_utc()
-    rows = []
-    for s in schedules.list_schedules("reminder", fired_since=start, limit=SUMMARY_ROWS):
-        fired = W.aware_utc(s["fired_at"])
-        if s.get("status") != "cancelled" and fired <= end:
-            rows.append({**_schedule_row(s), "rang_at": W.iso(fired)})
-    rows = [r for r in rows if _matches_query(r, query)]
-    return {"ok": True, "count": len(rows), "rows": rows[:MAX_ROWS]}
-
-
-def summarize(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    period = str(args.get("period") or "today")
-    if period not in W.PERIODS:
-        return refused(f"period must be one of {W.PERIODS}")
-    start, end = W.period_range(period)
-    focus = str(args.get("focus") or "")
-    rows = _without_lines([_entry_row(e) for e in entries.list_entries(since=start, until=end,
-                                                                       limit=SUMMARY_ROWS)])
-    rows += [_item_row(i) for i in items.touched_between(start, end, limit=SUMMARY_ROWS)]
-    rows += [_schedule_row(s) for s in schedules.list_schedules(since=start, until=end,
-                                                                limit=SUMMARY_ROWS)
-             if s.get("kind") in USER_SCHEDULES]
-    def _focused(r: Dict[str, Any]) -> bool:
-        return not focus or (r.get("kind") == focus or r.get("list") == focus
-                             or _matches_query(r, focus))
-    rows = [r for r in rows if _focused(r)]
-    spent = _period_spending(start, end, _focused)
-    return {"ok": True, "period": period, "from": W.iso(start), "to": W.iso(end),
-            "count": len(rows), "rows": rows[:SUMMARY_ROWS], **({"spending": spent} if spent else {}),
-            "instruction": "لخّصي هالصفوف للمستخدم بجمل قصيرة."}
-
-
 # ── lists ────────────────────────────────────────────────────────────────────
 
 def list_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    name, text = _list_name(args), str(args.get("text") or "").strip()
+    name, text = list_name_of(args), str(args.get("text") or "").strip()
     if not text:
         return refused("text is empty")
     if get_kind(LOG, name) and not get_kind(LIST, name):
@@ -521,11 +315,15 @@ def list_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         if due is None:
             return refused("could not read the due time", due=args["due"])
     qty = _number(args.get("qty"))
+    if qty is not None and not 0 < qty < 1e6:
+        return refused("qty is a number above 0")
     same = match_key(text)
     for row in items.match_pool(name, done=False):
         if match_key(row.get("text", "")) == same:
-            return _add_to_existing(row, qty, due)
-    data = {**_known_data(LIST, name, args.get("data")), **({"qty": qty} if qty is not None else {})}
+            return _add_to_existing(row, qty, due, _known_data(LIST, name, args.get("data")).get("notes"))
+    left: List[str] = []
+    given = {**(args.get("data") or {}), **({"qty": qty} if qty is not None else {})}
+    data = _repeat(_known_data(LIST, name, given, left))
     try:
         iid = items.add(name, text, data or None, due=due,
                         priority=str(args.get("priority") or ""))
@@ -533,25 +331,29 @@ def list_add(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused(str(exc))
     if not iid:
         return refused("not saved")
-    return {"ok": True, "id": iid, "reply": lang.say("added", text=text)}
+    return _not_kept({"ok": True, "id": iid, "reply": lang.say("added", text=text)}, left)
 
 
-def _add_to_existing(row: Dict[str, Any], qty: Optional[float], due: Any) -> Dict[str, Any]:
-    """The same open item again: «كمان حليب» adds to its quantity, a new time moves it;
-    with nothing new it is only reported."""
-    if qty is None and due is None:
+def _add_to_existing(row: Dict[str, Any], qty: Optional[float], due: Any, notes: Any) -> Dict[str, Any]:
+    """The same open item again: «كمان حليب» adds to its quantity, a new time moves it, a note is
+    put on it; with nothing new it is only reported."""
+    had = row.get("data") or {}
+    notes = None if notes == had.get("notes") else notes
+    if qty is None and due is None and not notes:
         return {"ok": True, "id": row["id"], "already": True,
                 "reply": lang.say("already_listed", text=row["text"])}
     data = None
     if qty is not None:
-        have = _number((row.get("data") or {}).get("qty")) or 1
-        data = {**(row.get("data") or {}), "qty": have + qty}
+        have = _number(had.get("qty")) or 1
+        data = {**had, "qty": have + qty}
+    if notes:
+        data = {**(data or had), "notes": notes}
     try:
         items.update(row["id"], data=data, due=due if due is not None else items._UNSET)
     except KindError as exc:
         return refused(str(exc))
-    parts = ([lang.say("qty_now", qty=f"{data['qty']:g}")] if data else []) + (
-        [W.local_text(due)] if due else [])
+    parts = ([lang.say("qty_now", qty=f"{data['qty']:g}")] if qty is not None else []) + (
+        [W.said(due)] if due else []) + ([str(notes)] if notes else [])
     return {"ok": True, "id": row["id"], "updated": True,
             "reply": lang.say("existed_updated", text=row["text"], parts=lang.say("sep").join(parts))}
 
@@ -664,20 +466,26 @@ def _number(value: Any) -> Optional[float]:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _check_in(row: Dict[str, Any]) -> Dict[str, Any]:
-    """«خلصت الجيم اليوم»: today is ticked for the habit; the habit itself stays open."""
+def _check_in(row: Dict[str, Any], done: bool) -> str:
+    """«خلصت الجيم اليوم», «لا ما عملتها»: today is ticked for the habit, or its tick taken off; the
+    habit itself stays open."""
     today = datetime.now(USER_TZ).date().isoformat()
-    for e in entries.list_entries("habit", limit=200):
-        data = e.get("data") or {}
-        if data.get("habit_item_id") == row["id"] and data.get("date") == today:
-            return {"ok": True, "already": True,
-                    "reply": lang.say("checked_already", text=row["text"])}
+    ticks = [e["id"] for e in entries.list_entries("habit", since=W.now_utc() - timedelta(days=2), limit=200)
+             if (e.get("data") or {}).get("habit_item_id") == row["id"] and e["data"].get("date") == today]
+    if not done:
+        for tick in ticks:
+            entries.delete(tick)
+        return lang.say("unchecked_today" if ticks else "unchecked_already", text=row["text"])
+    if ticks:
+        return lang.say("checked_already", text=row["text"])
     entries.add("habit", row.get("text", ""), {"habit_item_id": row["id"], "date": today})
-    return {"ok": True, "reply": lang.say("checked_today", text=row["text"])}
+    return lang.say("checked_today", text=row["text"])
 
 
 def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
-    name = _list_name(args) or None
+    name = list_name_of(args) or None
+    if args.get("text") is not None and not str(args["text"]).strip():
+        return refused("text is empty; to remove the item call list_delete")
     if args.get("hide_done"):
         # «فضّي اللي تمّ»: hidden from the list, kept with their date; nothing deleted.
         if not name:
@@ -701,20 +509,22 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         due = W.parse_when(args["due"], due=True)
         if due is None:
             return refused("could not read the due time", due=args["due"])
-    move = _list_name({"list": args.get("move_to"), "project": args.get("move_to_project")}) or None
+    move = list_name_of({"list": args.get("move_to"), "project": args.get("move_to_project")}) or None
     extra = args.get("data") if isinstance(args.get("data"), dict) else {}
     qty = _number(args.get("qty"))
-    replies = []
+    replies: List[str] = []
+    left: List[str] = []
     before = [items.get(r["id"]) for r in rows]
     for r in rows:
-        if args.get("done") and r.get("list") == "habits":
-            replies.append(_check_in(r)["reply"])
+        if args.get("done") is not None and r.get("list") == "habits":
+            replies.append(_check_in(r, bool(args["done"])))
             continue
         data = None
-        if extra or qty is not None:
-            # Merged into what the row has: days, time, qty, repeat, details.
-            data = {**(r.get("data") or {}), **_known_data(LIST, str(r.get("list") or ""), extra),
-                    **({"qty": qty} if qty is not None else {})}
+        if extra or qty is not None or move:
+            # Merged into what the row has: days, time, qty, repeat, details; all of it as the list it
+            # goes to can hold it.
+            data = _repeat(_known_data(LIST, move or str(r.get("list") or ""), {
+                **(r.get("data") or {}), **extra, **({"qty": qty} if qty is not None else {})}, left))
         try:
             items.update(r["id"], text=args.get("text"), done=args.get("done"), due=due, data=data,
                          priority=args.get("priority"), list_name=move, tick=ctx.turn_id)
@@ -728,7 +538,7 @@ def list_update(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if args.get("done"):
         _bought(rows)
     said = lang.say("finished" if args.get("done") else "edited", names=_names(rows))
-    return {"ok": True, "changed": len(rows), "reply": "\n".join([*replies, said])}
+    return _not_kept({"ok": True, "changed": len(rows), "reply": "\n".join([*replies, said])}, left)
 
 
 def _minutes(value: Any) -> Optional[int]:
@@ -741,17 +551,29 @@ def _minutes(value: Any) -> Optional[int]:
         return None
 
 
-def _known_data(block: str, kind: str, data: Any) -> Dict[str, Any]:
-    """The model's ``data`` without the fields the kind does not have («time» on a task):
-    set aside quietly, so a row is never refused for a detail it cannot hold."""
-    row = get_kind(block, kind) if kind else None
-    data = dict(data) if isinstance(data, dict) else {}
-    if row is None:
-        return data
-    dropped = sorted(k for k in data if k not in row.fields)
+def _known_data(block: str, kind: str, data: Any, left: Optional[List[str]] = None) -> Dict[str, Any]:
+    """The model's ``data`` without the fields the kind does not have («time» on a task): a row is
+    never refused for a detail it cannot hold; its name goes in ``left``, for her to say so."""
+    known, dropped = holds(block, kind, data if isinstance(data, dict) else {})
     if dropped:
         logger.info("[brain] %s %s: set aside data fields %s", block, kind, dropped)
-    return {k: v for k, v in data.items() if k in row.fields}
+        if left is not None:
+            left.extend(d for d in dropped if d not in left)
+    return known
+
+
+def _repeat(data: Dict[str, Any]) -> Dict[str, Any]:
+    """A task's repeat by its name, however the model sent it («كل يوم», FREQ=DAILY)."""
+    rule = repeats.recurrence_rule(str(data.get("repeat") or ""))
+    named = next((name for name in items.REPEATS if repeats.NAMED[name] == rule), None)
+    return {**data, "repeat": named} if named else data
+
+
+def _not_kept(out: Dict[str, Any], left: List[str]) -> Dict[str, Any]:
+    if left:
+        out["not_kept"] = left
+        out["tell"] = "these were NOT kept, the list has no place for them: do not say they were"
+    return out
 
 
 # A reminder that rang this recently can still be snoozed («أجّليه ربع ساعة»).
@@ -784,7 +606,7 @@ def _remove(picked: Dict[str, Any], ctx: TurnCtx, ask: str, said: str, remove,
 
 def list_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     """«شيلي الحليب»، «احذفي مهمة الجيم»، «فضّي قائمة التسوق»."""
-    name = _list_name(args) or None
+    name = list_name_of(args) or None
     everything = bool(args.get("everything"))
     if everything and not name:
         return refused("everything needs a list", reply=lang.say("which_list"))
@@ -803,12 +625,15 @@ def log_delete(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         return refused("everything needs a kind", reply=lang.say("what_to_delete"))
     if everything:
         # All of them, not the newest few a name is looked for in; a very long log in several goes.
-        whole = [_entry_row(e) for e in entries.each_in_range(kind)]
+        whole = [entry_row(e) for e in entries.each_in_range(kind)]
         pool, left = whole[:DELETE_AT_ONCE], len(whole[DELETE_AT_ONCE:])
     picked = _held_rows(ctx, getter) or (
         {"rows": pool} if everything else _log_targets(args, ctx, kind, pool, getter))
     picked = takeback.not_corrected("log_delete", picked, ctx)
     out = _remove(picked, ctx, "held_delete", "deleted", entries.delete, everything)
+    if everything and kind == "fact" and out.get("ok") and people_store.listed(1):
+        # Whom he told her of is kept apart from what she knows of him (`features/people_store`).
+        out["reply"] += "\n" + lang.say("people_stay")
     if left and out.get("needs_confirmation"):
         out["summary"] += lang.say("held_delete_left", n=lang.number(left))
     elif left and out.get("ok"):
@@ -834,5 +659,5 @@ def schedule_cancel(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
 
     everything = bool(args.get("everything"))
     picked = _held_rows(ctx, getter) or (
-        {"rows": pool} if everything else _named(args, pool, getter))
+        {"rows": pool} if everything else tools_schedules.picked_of(args, pool, getter))
     return _remove(picked, ctx, "held_cancel", "cancelled_rows", cancel, everything)

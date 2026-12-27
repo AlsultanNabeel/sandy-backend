@@ -6,12 +6,15 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
+from itertools import islice
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from app.blocks import _base
 from app.blocks.kinds import LOG, validate
 from app.integrations import embeddings
+from app.utils.ltm_crypto import SEAL, decrypt_field, encrypt_field
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,9 @@ def embed_text(text: str) -> Optional[List[float]]:
 # Kept without a vector: a habit's day is found by its date, and a tick waited on the embedding
 # call to store 20 KB nobody searches.
 NO_VECTOR = ("habit",)
+# His diary is sealed as it is written, and only its owner's reads open it; it keeps its vector, so
+# what he wrote of still comes back to her.
+SEALED = ("journal",)
 
 
 def add(kind: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
@@ -53,6 +59,10 @@ def add(kind: str, text: str, data: Optional[Mapping[str, Any]] = None, *,
     text = str(text or "").strip()
     if embedding is None and embed and text and kind not in NO_VECTOR:
         embedding = embed_text(text)
+    if kind in SEALED:
+        sealed = encrypt_field(text)
+        clean = {**clean, **({"encrypted": True} if sealed != text else {})}
+        text = sealed
     doc = {
         "_id": doc_id or _base.new_id(),
         "kind": kind,
@@ -83,18 +93,27 @@ def update(entry_id: str, *, text: Optional[str] = None,
     coll = _base.coll(_base.ENTRIES)
     if coll is None or not entry_id:
         return False
-    current = coll.find_one({"_id": entry_id}, {"kind": 1})
+    current = coll.find_one({"_id": entry_id}, {"kind": 1, "data.encrypted": 1})
     if current is None:
         return False
     changes: Dict[str, Any] = {}
+    sealed = bool((current.get("data") or {}).get("encrypted"))
     if text is not None:
         changes["text"] = str(text).strip()
+        if current["kind"] in SEALED:
+            changes["text"], embed = decrypt_field(changes["text"]), True
         # A stale vector would keep matching the old wording.
         changes["embedding"] = embed_text(changes["text"]) if embed else None
+        if current["kind"] in SEALED:
+            changes["text"] = encrypt_field(changes["text"])
+            sealed = changes["text"].startswith(SEAL)
+            if data is None:
+                changes["data.encrypted"] = sealed
     if data is not None and merge:
         changes.update({f"data.{k}": v for k, v in validate(LOG, current["kind"], data).items()})
     elif data is not None:
-        changes["data"] = validate(LOG, current["kind"], data)
+        # That it is sealed is the row's own: a writer that leaves it out does not take it off.
+        changes["data"] = validate(LOG, current["kind"], {**data, **({"encrypted": True} if sealed else {})})
     if at is not None:
         changes["at"] = at
     if changes:
@@ -141,9 +160,14 @@ def list_entries(kind: Optional[str] = None, *, since: Optional[datetime] = None
     if rng:
         query["at"] = rng
     if text:
-        query.update(_base.text_filter(text))
-    cursor = coll.find(query, {"embedding": 0}).sort("at", -1).limit(_base.clamp(limit))
-    return [_base.out(d) for d in cursor]
+        # What is sealed is opened to be looked in: the database cannot.
+        query["$or"] = [_base.text_filter(text), {"text": {"$regex": f"^{SEAL}"}}]
+    cursor = coll.find(query, {"embedding": 0}).sort("at", -1)
+    if not text:
+        return [_base.out(d) for d in cursor.limit(_base.clamp(limit))]
+    says = re.compile(_base.text_pattern(text), re.IGNORECASE)
+    found = (d for d in cursor if not str(d.get("text")).startswith(SEAL) or says.search(decrypt_field(d["text"])))
+    return [_base.out(d) for d in islice(found, _base.clamp(limit))]
 
 
 def of_receipt(marks: List[str]) -> List[Dict[str, Any]]:
@@ -166,6 +190,17 @@ def not_in(currency: str) -> List[Dict[str, Any]]:
         {"data.currency": {"$gt": "", "$ne": currency}},
         {"data.paid_currency": {"$gt": ""}, "data.amount": None}]}, {"embedding": 0})
     return [_base.out(d) for d in rows.sort("at", -1)]
+
+
+def name_currency(currency: str) -> None:
+    """Every expense whose amount names no currency is in ``currency``: said on the row, so it is still
+    known once he counts in another."""
+    coll = _base.coll(_base.ENTRIES)
+    # بلا سقف: every one of them, once, when he changes his currency for the first time.
+    rows = coll.find({"kind": "expense", "data.amount": {"$type": "number"}, "data.currency": {"$in": [None, ""]}},
+                     {"data": 1}) if coll is not None else []
+    for row in list(rows):
+        revalue(row["_id"], row["data"], {"currency": currency}, ("currency",))
 
 
 def revalue(entry_id: str, old: Mapping[str, Any], new: Mapping[str, Any], fields: Iterable[str]) -> bool:

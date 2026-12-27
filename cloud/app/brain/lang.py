@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
-from app.brain import arabizi, lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_small
+from app.brain import arabizi, lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_small, lang_times
 from app.brain.lang_account import ACCOUNT
 
 AR, EN = "ar", "en"
@@ -178,6 +178,7 @@ def clock(hour: int, minute: int) -> str:
 PHRASES = {
     **ACCOUNT,
     **lang_receipts.PHRASES, **lang_small.PHRASES,
+    **lang_times.PHRASES,
     "error": {"ar": "حصل خطأ، حاول مرة ثانية.", "en": "Something went wrong, please try again."},
     "already_answered": {"ar": "وصلني جوابك على هاد قبل شوي، وعم أشتغل عليه.", "en": "I already have your answer on that, and I'm on it."},
     "gave_up": {"ar": "ما قدرت أكمّل هالطلب، جرّب تحكيه بطريقة تانية.", "en": "I couldn't finish that. Try saying it another way."},
@@ -216,8 +217,11 @@ PHRASES = {
     "qty_now": {"ar": "صاروا {qty}", "en": "now {qty}"},
     "existed_updated": {"ar": "«{text}» كانت موجودة، عدّلتها: {parts} ✅",
                         "en": "«{text}» was already there, so I updated it: {parts} ✅"},
+    "unchecked_today": {"ar": "شلت علامة اليوم عن «{text}» ✅", "en": "Unticked «{text}» for today ✅"},
+    "unchecked_already": {"ar": "«{text}» مش معلّمة اليوم أصلاً.", "en": "«{text}» isn't ticked today."},
+    "people_stay": {"ar": "الأشخاص اللي حكيتلي عنهم لسا محفوظين؛ إذا بدك أنساهم كمان قلّي مين.",
+                    "en": "The people you told me about are still saved; tell me who if you want them forgotten too."},
     "edited": {"ar": "عدّلت {names} ✅", "en": "Updated {names} ✅"},
-    "edited_to": {"ar": "عدّلت {names} لـ{time} ✅", "en": "Moved {names} to {time} ✅"},
     "finished": {"ar": "خلّصت {names} ✅", "en": "Marked {names} done ✅"},
     "deleted": {"ar": "حذفت {names} ✅", "en": "Deleted {names} ✅"},
     "bought_reopened": {"ar": "ورجّعت {names} عالقائمة.", "en": "{names} is back on the list."},
@@ -244,9 +248,6 @@ PHRASES = {
     "what_to_delete": {"ar": "شو بدك أحذف بالزبط؟", "en": "What exactly should I delete?"},
     "checked_already": {"ar": "«{text}» مسجّلة اليوم أصلاً ✅", "en": "«{text}» is already checked off today ✅"},
     "checked_today": {"ar": "سجّلت «{text}» لليوم ✅", "en": "Checked off «{text}» for today ✅"},
-    "scheduled": {"ar": "تمام، بذكّرك «{text}» {time} ⏰", "en": "OK, I'll remind you «{text}» at {time} ⏰"},
-    "scheduled_alarm": {"ar": "تمام، حطّيت منبه «{text}» {time} ⏰", "en": "OK, alarm «{text}» set for {time} ⏰"},
-    "scheduled_scene": {"ar": "تمام، بعمل «{text}» {time} ⏰", "en": "OK, I'll do «{text}» at {time} ⏰"},
     "timer_failed": {"ar": "ما قدرت أجدول «{label}» لبعدين، وما غيّرت إشي هلّق.",
                      "en": "I couldn't schedule «{label}» for later, and I didn't change anything now."},
     "undo_nothing": {"ar": "ما في إشي غيّرته بآخر أسبوع لأرجّعه.",

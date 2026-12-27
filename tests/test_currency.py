@@ -140,7 +140,9 @@ def test_a_new_currency_turns_every_expense_over_at_its_own_day(his):
     assert by["e0"] == {"amount": 140, "currency": "EGP", "paid": 10, "paid_currency": "ILS", "rate": 14}
     assert by["e1"]["amount"] == 150 and by["e1"]["paid"] == 10
     assert (by["قهوة"]["amount"], by["قهوة"]["paid"], by["قهوة"]["paid_currency"]) == (1000, 20, "USD")
-    assert (by["own word"]["amount"], by["own word"]["paid"]) == (1200, 20) and by["old"] == {"amount": 595}
+    assert (by["own word"]["amount"], by["own word"]["paid"]) == (1200, 20)
+    # One that named no currency was in the one he had.
+    assert (by["old"]["amount"], by["old"]["paid"], by["old"]["paid_currency"]) == (9520, 595, "ILS")
     # Back again: what was paid in it is what it was, to the cent.
     money.choose("userA", "ILS")
     by = {r["text"]: r["data"] for r in entries.list_entries("expense")}

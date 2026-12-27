@@ -16,10 +16,11 @@ ever. What firing means per kind:
                    phones that did not arm it, with the phone's reminder category and
                    keys so «later» and «done» work on it; the user's robot, when it is
                    on, plays the alert and shows the reminder on its face (only the face
-                   in quiet hours); stale by > 15 min: no push, no ring, still settled.
-  scene            a scene's timed revert (`scene_store.apply_scene` writes it), sent
-                   through `scene_store._actuate`; a miss retries a minute later, up to
-                   MAX_TIMER_TRIES.
+                   in quiet hours, or in a focus session it was not asked to break); late by
+                   > 15 min (the server was away): the push says when it was due, no ring.
+  scene            a scene's timed revert (`scene_store.apply_scene` writes it), or a device's
+                   command he set for later, sent through `scene_store._actuate`; a miss retries
+                   a minute later, up to MAX_TIMER_TRIES, and then he is told by a push.
   daily_nudge,
   summary_nudge    push text only; "failed" when no device took it.
   weekly_summary   his week told (`features/weekly_summary.py`) by email and push; ok when one took
@@ -57,11 +58,13 @@ logger = logging.getLogger(__name__)
 RUNNABLE = ("task", "reminder", "scene", "daily_nudge", "summary_nudge", "weekly_summary")
 # The phone's own reminder category and keys (NotificationManager.reminderCategory & co.).
 REMINDER_CATEGORY = "SANDY_REMINDER"
-# A reminder this late is not pushed: the phone already rang it, or it is stale news.
+# A reminder this late is news of one he missed, not a ring: it says when it was due.
 LOOKBACK_MIN = 15
 MAX_PER_TICK = 50
 # How long a claim holds a row: firing takes seconds; past this the worker is taken as gone.
 CLAIM_LEASE = timedelta(minutes=5)
+# A task asks the model and the web, and can take longer than that.
+TASK_LEASE = timedelta(minutes=20)
 MAX_FIRE_TRIES = 3
 # The reminders' own tick. The minute tick counts from the worker's boot, not the clock, so a
 # reminder at 10:00:00 rang on the robot up to a minute after the phone; this one runs every
@@ -118,7 +121,7 @@ def next_occurrence(recurrence: str, first: datetime, after: datetime,
     `schedules.series_anchor`) strictly after ``after``; None when it ended."""
     # Anchored in local time so "every day at 8" survives DST changes.
     start = first.astimezone(zone)
-    rule = rrulestr(recurrence.removeprefix("RRULE:"), dtstart=start)
+    rule = rrulestr(schedules.month_end_rule(recurrence, start).removeprefix("RRULE:"), dtstart=start)
     nxt = rule.after(after.astimezone(zone), inc=False)
     return nxt.astimezone(timezone.utc) if nxt else None
 
@@ -158,7 +161,7 @@ def _claim(coll, doc: Dict[str, Any], now: datetime) -> Optional[datetime]:
             logger.warning("[schedules] %s %s claimed %d times and never settled; marked failed",
                            doc["kind"], doc["_id"], MAX_FIRE_TRIES)
         return None
-    lease = now + CLAIM_LEASE
+    lease = now + (TASK_LEASE if doc.get("kind") in TASK_ONLY else CLAIM_LEASE)
     res = coll.update_one(held, {"$set": {"claimed_until": lease, "fire_tries": tries}})
     return lease if res.modified_count == 1 else None
 
@@ -262,7 +265,8 @@ def _fire(doc: Dict[str, Any], uid: str, now: datetime) -> Tuple[bool, str]:
         # A reminder still rings on the phone; a push-only nudge reached no one.
         return (True, "") if kind == "reminder" else (False, "apns not configured")
     if kind == "reminder" and late:
-        return True, ""
+        from app.brain import when
+        text = lang.say("reminder_late", text=text, time=when.said(doc["fire_at"]))
     # The user's switches: a kind turned off is settled without a push; quiet hours push silently.
     wanted, silent = notify_prefs.push_rule(uid, kind, now)
     if not wanted:
@@ -316,7 +320,7 @@ def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]
         from app.features import device_store
         from app.integrations import robot_link
         sends = []
-        if not silent:
+        if not silent and not _held_by_focus(doc):
             sends += [(d, "alert") for d in device_store.devices_on_output("buzzer") if d.get("online")]
         note = _face_note(doc, uid, text) if doc else ""
         sends += [(d, _screen_payload(d, text, note))
@@ -334,6 +338,13 @@ def _ring_robot(uid: str, text: str, now: datetime, doc: Optional[Dict[str, Any]
                     _later(now + timedelta(seconds=hold), _face_done, uid, d["name"], payload)
     except (PyMongoError, OSError, RuntimeError) as exc:  # the robot never fails a reminder
         logger.warning("[schedules] robot ring for %s failed: %s", uid, exc)
+
+
+def _held_by_focus(doc: Optional[Dict[str, Any]]) -> bool:
+    """In a focus session only an alarm he let through it makes a sound; the rest show on her face."""
+    from app.features import focus_store
+    session = None if ((doc or {}).get("payload") or {}).get("break_focus") else focus_store.active_focus()
+    return bool(session) and session.get("phase") != "break"
 
 
 def _screen_payload(d: Dict[str, Any], text: str, note: str) -> str:
@@ -415,8 +426,17 @@ def _face_text(text: str, limit: int = 250) -> str:
     return shown
 
 
+def _tell_missed(doc: Dict[str, Any], uid: str, now: datetime) -> None:
+    """A device's command that never reached it: he asked for it, so he is told it was not done."""
+    wanted, silent = notify_prefs.push_rule(uid, "reminder", now)
+    if apns.is_configured() and wanted:
+        _push(push_tokens_store.tokens_for_user(uid), lang.say("timer_missed", text=str(doc.get("text") or "")),
+              {"kind": doc["kind"], "schedule_id": doc["_id"]}, silent=silent)
+
+
 def _settle_failure(coll, doc: Dict[str, Any], lease: datetime, nxt: Optional[datetime],
-                    error: str, now: datetime) -> None:
+                    error: str, now: datetime) -> bool:
+    """Whether that was its last try."""
     # Import here for the same reason as in _fire.
     from app.features.scene_store import MAX_TIMER_TRIES
     most = (MAX_TIMER_TRIES if doc["kind"] == "scene"
@@ -426,10 +446,11 @@ def _settle_failure(coll, doc: Dict[str, Any], lease: datetime, nxt: Optional[da
         if tries < most:
             _settle(coll, doc, lease, {"fire_at": now + timedelta(minutes=1), "fired_at": now,
                                        "payload.tries": tries, "last_error": error})
-            return
+            return False
     # A recurring row stays armed for its next time; the error is kept on it.
     change: Dict[str, Any] = ({"fire_at": nxt} if nxt else {"status": "failed"})
     _settle(coll, doc, lease, {**change, "fired_at": now, "last_error": error})
+    return True
 
 
 def run_due(uid: str, now: Optional[datetime] = None,
@@ -463,7 +484,8 @@ def _run_due(uid: str, now: Optional[datetime], kinds: Tuple[str, ...]) -> Dict[
             _settle_fired(coll, doc, lease, nxt, now)
         else:
             counts["failed"] += 1
-            _settle_failure(coll, doc, lease, nxt, error, now)
+            if _settle_failure(coll, doc, lease, nxt, error, now) and doc["kind"] == "scene":
+                _tell_missed(doc, uid, now)
     return counts
 
 

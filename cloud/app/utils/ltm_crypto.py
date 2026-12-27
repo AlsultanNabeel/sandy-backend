@@ -16,7 +16,7 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-_PREFIX = "enc:"
+SEAL = "enc:"
 _fernet: Optional[object] = None
 _init_attempted = False
 
@@ -66,7 +66,7 @@ def encrypt_field(value: str) -> str:
         return value
     try:
         token = f.encrypt(value.encode("utf-8")).decode("ascii")  # type: ignore[attr-defined]
-        return f"{_PREFIX}{token}"
+        return f"{SEAL}{token}"
     except Exception as exc:
         # Warn, not debug: a failed encrypt means plaintext gets stored.
         logger.warning("[ltm_crypto] encrypt failed, storing plaintext: %s", exc)
@@ -75,13 +75,13 @@ def encrypt_field(value: str) -> str:
 
 def decrypt_field(value: str) -> str:
     """يفك التشفير، أو يرجّع النص زي ما هو لو مش مشفّر."""
-    if not value or not isinstance(value, str) or not value.startswith(_PREFIX):
+    if not value or not isinstance(value, str) or not value.startswith(SEAL):
         return value
     f = _get_fernet()
     if f is None:
         return value
     try:
-        token = value[len(_PREFIX):].encode("ascii")
+        token = value[len(SEAL):].encode("ascii")
         return f.decrypt(token).decode("utf-8")  # type: ignore[attr-defined]
     except Exception as exc:
         # Warn: a wrong/rotated key means ciphertext reaches the prompt.

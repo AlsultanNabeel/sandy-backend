@@ -8,10 +8,9 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional, Set, Tuple
 
-from dateutil.rrule import rrulestr
-
+from app.brain import lang
 from app.utils.arabic_days import (
-    find_day_in_text, has_explicit_time, next_weekday_date, parse_date_from_text,
+    WEEKDAY_TO_AR_NAME, find_day_in_text, has_explicit_time, next_weekday_date, parse_date_from_text,
     resolve_day_name_to_iso,
 )
 from app.utils import calendar_date
@@ -19,14 +18,13 @@ from app.utils.nlp_normalizer import normalize_user_message
 from app.utils.time import USER_TZ
 from app.utils.time_awareness import plausible_future_iso
 from app.utils.nlp_normalizer import LATIN_DIGITS
+from app.utils.spoken_hours import in_digits
 
 logger = logging.getLogger(__name__)
 
 PERIODS = ("today", "yesterday", "week", "last_week", "month", "last_month", "year")
 # A date the model sends further than this from today is asked about, never read.
 FAR = timedelta(days=366)
-RECURRENCES = {"daily": "FREQ=DAILY", "weekly": "FREQ=WEEKLY",
-               "monthly": "FREQ=MONTHLY", "yearly": "FREQ=YEARLY"}
 
 
 _PARSE_SYSTEM = (
@@ -88,6 +86,34 @@ def local_text(dt: Optional[datetime]) -> str:
     return aware_utc(dt).astimezone(USER_TZ).strftime("%Y-%m-%d %H:%M")
 
 
+_DAYS_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def day_name(weekday: int) -> str:
+    return _DAYS_EN[weekday] if lang.current() == lang.EN else WEEKDAY_TO_AR_NAME[weekday]
+
+
+def said_day(day: date, today: Optional[date] = None) -> str:
+    """A day as people say it: «اليوم», «بكرا», «الخميس»; its date too when it is not this near."""
+    today = today or datetime.now(USER_TZ).date()
+    away = (day - today).days
+    near = {-1: "day_yesterday", 0: "day_today", 1: "day_tomorrow"}.get(away)
+    if near:
+        return lang.say(near)
+    shown = f"{lang.number(day.day)} {lang.MONTHS[lang.current()][day.month - 1]}"
+    if day.year != today.year and abs(away) > 60:
+        shown += f" {lang.number(day.year)}"
+    return shown if away < 0 or away > 60 else f"{day_name(day.weekday())} {shown}"
+
+
+def said(dt: Optional[datetime]) -> str:
+    """A moment on his clock as people say it: «بكرا ٩ الصبح», "Thursday 31 Dec at 6 PM"."""
+    if dt is None:
+        return ""
+    at = aware_utc(dt).astimezone(USER_TZ)
+    return lang.say("time_on", day=said_day(at.date()), clock=lang.clock(at.hour, at.minute))
+
+
 _RELATIVE = re.compile(r"بعد|دقيق|دقايق|ساعات|ساعتين|يومين|أيام|ايام|اسبوع|أسبوع|شهر"
                        r"|\bin\s+(?:an?|\d+)\b|\bminutes?\b|\bhours?\b|\bdays?\b|\bweeks?\b")
 # The number after «الساعة»/«عال»/«at» is the hour; a bare number is only when there is none.
@@ -113,6 +139,15 @@ _YESTERDAY = re.compile(r"(?<!\w)(?:امبارح|مبارح|[اأ]مس|البا�
 _BEFORE_YESTERDAY = re.compile(r"(?<!\w)[اأ]ول\s(?:امبارح|مبارح|[اأ]مس)(?!\w)|\b(?:the\s)?day before yesterday\b")
 _PAST = re.compile(r"\blast\s(?=\w+day\b|(?:mon|tue|wed|thu|fri|sat|sun)\b)|(?<!\w)الماضي[ةه]?(?!\w)"
                    r"|(?<!\w)(?:اللي\s)?(?:فات|فاتت|الفايت[ةه]?)(?!\w)")
+# «الخميس الجاي» said on a Thursday is the one after.
+_COMING = re.compile(r"(?<!\w)(?:الجاي[ةه]?|القادم[ةه]?|المقبل[ةه]?)(?!\w)|\bnext\b")
+# «كل يوم 6»: how often it repeats is told apart (`repeats`), and its «يوم» names no day.
+_HOW_OFTEN = re.compile(r"(?<!\w)(?:كل\s+(?:يوم|[اأ]سبوع|شهر|سن[ةه])|يوميا|every\s+(?:day|week|month|year)|daily)(?!\w)")
+# «آخر الشهر»، «نص الشهر الجاي»: the day of the month it is.
+_PART_OF_MONTH = re.compile(r"(?<!\w)(?:ب)?([اأآ]خر|[اأ]ول|نص|end of|start of|beginning of)\s+(?:ال|the\s+)?"
+                            r"(?:شهر|month)(\s+(?:الجاي|القادم|التاني))?(?!\w)")
+# An hour with no part of the day for a wake-up on another day, or every day, is the morning's.
+WAKING = re.compile(r"(?<!\w)(?:صح[يّ]+ني|فيق[يو]*ني|wake)(?!\w)")
 _TOMORROW = {"بكرا", "بكرة", "بكره", "غدا", "غداً", "tomorrow"}
 
 
@@ -159,12 +194,36 @@ def on_the_clock(hour: int, part: str) -> int:
     return hours_said(hour, {part})[0] if part else hour
 
 
+def _part_of_month(m: re.Match, minutes: int, now: datetime) -> Optional[date]:
+    """The day «أول/نص/آخر الشهر» is: this month's while still ahead, else the next one's."""
+    first = now.date().replace(day=1)
+    ahead = [first]
+    for _ in range(2):
+        ahead.append((ahead[-1] + timedelta(days=32)).replace(day=1))
+    for start in ahead[1:2] if m[2] else ahead[:2]:
+        day = (start if m[1].endswith("ول") or m[1].startswith(("start", "beg")) else start.replace(day=15)
+               if m[1] == "نص" else (start + timedelta(days=32)).replace(day=1) - timedelta(days=1))
+        if datetime(day.year, day.month, day.day, tzinfo=USER_TZ) + timedelta(minutes=minutes) > now:
+            return day
+    return None
+
+
 def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
-    """«عالخمسة»، «الساعة ٥ ونص»، «بكرا الساعة ٨ الصبح»، «الجمعة الساعة 5»، «يوم 15 الساعة 5»
-    → the next such moment. With no morning/evening word, the nearest one still ahead
+    return _read_clock(text, now)[1]
+
+
+def _read_clock(text: str, now: Optional[datetime] = None, waking: bool = False,
+                every: bool = False) -> Tuple[bool, Optional[datetime]]:
+    """(whether the words name an hour, the next such moment or None when it is over): «عالخمسة»،
+    «الساعة ٥ ونص»، «بكرا الساعة ٨ الصبح»، «الجمعة الساعة 5»، «يوم 15 الساعة 5». With no morning/evening word, the nearest one still ahead
     (5 → 17:00 after 5am); on another day 1–6 is the afternoon and 7–11 the morning, and a
-    day named keeps the time on that day."""
-    t = _spaced(text)
+    day named keeps the time on that day; a wake-up then, or every day, is in the morning."""
+    t = in_digits(_spaced(text))
+    waking = waking or bool(WAKING.search(t))
+    t, often = _HOW_OFTEN.subn(" ", t)
+    month_part = _PART_OF_MONTH.search(t)
+    if month_part:
+        t = t[:month_part.start()] + " " + t[month_part.end():]
     said = calendar_date.find(t)
     if said is not None:
         t = " " + said.rest + " "
@@ -172,16 +231,16 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     if month_day:
         t = t[:month_day.start()] + " " + t[month_day.end():]
     if _behind(t, now or datetime.now(USER_TZ)):
-        return None
+        return False, None
     t, later = _AFTER_TOMORROW.subn(" ", t)
     if _RELATIVE.search(t):
-        return None
+        return False, None
     part = _PART_FIRST.search(t)
     if part:
         t = t[:part.start()] + "at " + t[part.end():]
     m = _MARKED.search(t) or _BARE.search(t)
     if not m or not 0 <= int(m.group(1)) <= 23:
-        return None
+        return False, None
     hour, minute = int(m.group(1)), int(m.group(2) or 0)
     if part:
         minute += (30 if part[1] == "half" else 15) * (1 if part[2] == "past" else -1)
@@ -191,21 +250,28 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
     hours = hours_said(hour, words)
     now = (now or datetime.now(USER_TZ)).astimezone(USER_TZ)
     weekday = find_day_in_text(" ".join(words))
-    if month_day:
+    if waking and (often or every or later or weekday is not None or month_day or said or words & _TOMORROW) and hour < 12:
+        hours = hours[:1]
+    if month_part:
+        first = _part_of_month(month_part, min(hours) * 60 + minute, now)
+        if first is None:
+            return False, None
+        days = [first]
+    elif month_day:
         first = _month_day(int(month_day.group(1) or month_day.group(2)), min(hours) * 60 + minute, now)
         if first is None:
-            return None
+            return False, None
         days = [first]
     elif said is not None:
         at = timedelta(hours=min(hours), minutes=minute)
         midnight = datetime(now.year, now.month, now.day, tzinfo=USER_TZ)
         first = calendar_date.coming(said, now.date(), passed=midnight + at <= now)
         if first is None:
-            return None
+            return False, None
         days = [first]
     elif weekday is not None:
         # That weekday: today only while the time is still ahead, else next week.
-        first = next_weekday_date(weekday, reference=now.date(), allow_today=True)
+        first = next_weekday_date(weekday, reference=now.date(), allow_today=not _COMING.search(t))
         days = [first, first + timedelta(days=7)]
     else:
         ahead = 2 if later else 1 if words & _TOMORROW else 0
@@ -222,8 +288,8 @@ def _clock(text: str, now: Optional[datetime] = None) -> Optional[datetime]:
         for h in hours:
             at = datetime(d.year, d.month, d.day, tzinfo=USER_TZ) + timedelta(hours=h, minutes=minute)
             if at > now:
-                return at.astimezone(timezone.utc)
-    return None
+                return True, at.astimezone(timezone.utc)
+    return True, None
 
 
 def _behind(t: str, now: datetime) -> Optional[date]:
@@ -263,10 +329,25 @@ def is_now(text: str) -> bool:
     return match_key(str(text or "")) in _NOW
 
 
-def parse_when(text: str, *, due: bool = False) -> Optional[datetime]:
+def _day_of_month(t: str) -> Optional[date]:
+    """The day of «يوم 31» or «آخر الشهر» said with no hour, its nine in the morning still ahead."""
+    t = _HOW_OFTEN.sub(" ", t)
+    if has_explicit_time(t):
+        return None
+    now = datetime.now(USER_TZ)
+    part = _PART_OF_MONTH.search(t)
+    if part:
+        return _part_of_month(part, 9 * 60, now)
+    m = _MONTH_DAY.search(t)
+    return _month_day(int(m[1] or m[2]), 9 * 60, now) if m else None
+
+
+def parse_when(text: str, *, due: bool = False, waking: bool = False,
+               every: bool = False) -> Optional[datetime]:
     """A future moment (UTC) from ISO or words ("بكرا الساعة 5"), else None. A date with no hour
     is nine that morning: a ``due`` of today keeps it though it has gone (it is due that day),
-    a reminder never rings in the past, so it is None and he is asked for the hour."""
+    a reminder never rings in the past, so it is None and he is asked for the hour. ``waking``: it
+    is to wake him, ``every``: it repeats."""
     text = str(text or "").strip()
     if not text:
         return None
@@ -280,9 +361,12 @@ def parse_when(text: str, *, due: bool = False) -> Optional[datetime]:
         # Written out but in the past or over a year away: refused, never handed to the
         # clock words, which read the month and day as an hour.
         return None
-    clock = _clock(text)
-    if clock is not None:
-        return clock if clock <= now_utc() + FAR else None
+    read, clock = _read_clock(text, waking=waking, every=every)
+    if read:
+        return clock if clock is not None and clock <= now_utc() + FAR else None
+    day = _day_of_month(in_digits(_spaced(text)))
+    if day is not None:
+        return datetime(day.year, day.month, day.day, 9, tzinfo=USER_TZ).astimezone(timezone.utc)
     said = calendar_date.find(_spaced(text))
     if said is not None and not said.unsure:
         # A date the code read, with no hour it could: nine on that day, and nothing for one
@@ -341,6 +425,9 @@ def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
         return behind
     if _AFTER_TOMORROW.search(spaced):
         return today + timedelta(days=2)
+    ago = _ago(spaced, today)
+    if ago is not None:
+        return ago
     said = calendar_date.find(spaced)
     if said is not None:
         return calendar_date.nearest(said, today)
@@ -349,6 +436,57 @@ def parse_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
         return clock.astimezone(USER_TZ).date()
     iso = parse_date_from_text(normalize_user_message(raw))
     return datetime.fromisoformat(iso).date() if iso else None
+
+
+# «قبل 3 ايام», «من يومين», "3 days ago"; «قبل يومين من العيد» counts from another day.
+_SAID_COUNT = {"تلات": 3, "ثلاث": 3, "تلت": 3, "اربع": 4, "خمس": 5, "ست": 6, "سبع": 7, "تمان": 8, "تمن": 8,
+               "تسع": 9, "عشر": 10, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+_COUNTED = re.compile(rf"(\d{{1,3}}|{'|'.join(_SAID_COUNT)})ة?\s+").pattern
+_AGO = re.compile(rf"(?<!\w)(?:قبل|من)\s+(?:{_COUNTED})?([اأ]?يام|يوم|يومين|[اأ]سبوع|[اأ]سبوعين|[اأ]سابيع)(?!\w)(?!\s+من(?!\w))"
+                  rf"|\b{_COUNTED}(days?|weeks?)\s+ago\b")
+
+
+def _ago(t: str, today: date) -> Optional[date]:
+    m = _AGO.search(t)
+    if not m:
+        return None
+    count, unit = m[1] or m[3], m[2] or m[4]
+    n = 2 if unit.endswith("ين") else 1 if not count else int(count) if count.isdigit() else _SAID_COUNT[count]
+    return today - timedelta(days=n * (7 if "سب" in unit or "ساب" in unit or unit.startswith("week") else 1))
+
+
+def past_day(text: str, now: Optional[datetime] = None) -> Optional[date]:
+    """The day something that happened was on, today or before: «مبارح», «الخميس», «قبل 3 ايام», «يوم
+    23», «20/12», ISO. None when it is unread, or a day to come."""
+    now = (now or datetime.now(USER_TZ)).astimezone(USER_TZ)
+    today, t = now.date(), _spaced(text)
+    if _is_iso(t.strip()):
+        day = parse_day(text, now)
+        return day if day and day <= today else None
+    behind = _behind(t, now) or _ago(t, today)
+    if behind is not None:
+        return behind
+    said, of_month = calendar_date.find(t), _MONTH_DAY.search(t)
+    if said is None and of_month:
+        said = calendar_date.Said("", int(of_month[1] or of_month[2]))
+    if said is not None:
+        return calendar_date.past(said, today)
+    weekday = find_day_in_text(t)
+    if weekday is not None and not _COMING.search(t):
+        return today - timedelta(days=(today.weekday() - weekday) % 7)
+    return today if set(t.split()) & _TODAY else None
+
+
+def day_told(text: str, now: Optional[datetime] = None) -> Optional[date]:
+    """The one past day a whole line of his is about («مبارح دفعت خمسين»); None when it names none,
+    or another day beside it."""
+    now = (now or datetime.now(USER_TZ)).astimezone(USER_TZ)
+    t = re.sub(r"(?<!\w)و(?=اليوم|[اأ]?مبارح|[اأ]مس|[اأ]ول\s|بكر|قبل\s)", " ", _spaced(text))
+    if _BEFORE_YESTERDAY.search(t) and _YESTERDAY.search(_BEFORE_YESTERDAY.sub(" ", t)):
+        return None
+    if set(re.sub(r"[^\w\s]", " ", t).split()) & (_TODAY | _TOMORROW):
+        return None
+    return _behind(t, now) or _ago(t, now.date())
 
 
 def parse_bound(text: str, *, end: bool = False) -> Optional[datetime]:
@@ -388,46 +526,6 @@ def period_range(period: str, now: Optional[datetime] = None) -> Tuple[datetime,
     else:
         start = day
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
-
-
-def recurrence_rule(value: str) -> Optional[str]:
-    """RRULE for a named repeat or a raw ``FREQ=`` rule; None when unreadable, by the same
-    parser the schedule runner uses, so a rule saved here is one it can repeat."""
-    v = str(value or "").strip()
-    if not v:
-        return ""
-    if v.lower() in RECURRENCES:
-        return RECURRENCES[v.lower()]
-    spoken = _spoken_repeat(v)
-    if spoken:
-        return spoken
-    rule = v.upper()
-    if not rule.startswith("FREQ="):
-        return None
-    try:
-        rrulestr(rule, dtstart=datetime.now(timezone.utc))
-    except (ValueError, TypeError):
-        return None
-    return rule
-
-
-_EVERY = re.compile(r"^(?:every|each|كل)\s+(.+)$", re.IGNORECASE)
-_EVERY_UNIT = {"day": "daily", "يوم": "daily", "week": "weekly", "اسبوع": "weekly",
-               "أسبوع": "weekly", "month": "monthly", "شهر": "monthly", "year": "yearly",
-               "سنة": "yearly", "سنه": "yearly"}
-_BYDAY = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
-
-
-def _spoken_repeat(value: str) -> Optional[str]:
-    """«every Monday» / «كل اتنين» → weekly on that day; «every day» / «كل يوم» → daily."""
-    m = _EVERY.match(value.strip())
-    if not m:
-        return None
-    what = m.group(1).strip().lower()
-    if what in _EVERY_UNIT:
-        return RECURRENCES[_EVERY_UNIT[what]]
-    day = find_day_in_text(what)
-    return f"FREQ=WEEKLY;BYDAY={_BYDAY[day]}" if day is not None else None
 
 
 def iso(dt: Optional[datetime]) -> str:

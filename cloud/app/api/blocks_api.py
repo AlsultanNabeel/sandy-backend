@@ -40,6 +40,7 @@ from app.brain.lang import say
 from app.config import ROUTE_BUDGET_S
 from app.brain.categorize import categorize_later
 from app.brain import when as W
+from app.brain.repeats import recurrence_rule
 from app.features import money, trace_store, users_store
 from app.utils.user_profiles import current_user_id
 
@@ -100,6 +101,11 @@ def _text(value: Any, *, required: bool) -> Optional[str]:
     return value.strip()
 
 
+def _sound(data: Mapping[str, Any]) -> None:
+    if isinstance(data.get("amount"), (int, float)) and not money.sound(data["amount"]):
+        raise _Invalid("invalid_amount")
+
+
 def _priced(data: Optional[Dict[str, Any]], at: Optional[datetime]) -> Optional[Dict[str, Any]]:
     """An expense's data with its money worked out (`features/money`): never saved with no currency."""
     data = {k: v for k, v in (data or {}).items() if k not in ("paid", "paid_currency", "rate")}
@@ -108,6 +114,7 @@ def _priced(data: Optional[Dict[str, Any]], at: Optional[datetime]) -> Optional[
         raise _Invalid("invalid_currency")
     if data.get("amount") is None:
         return data
+    _sound(data)
     uid = current_user_id()
     mine = users_store.get_currency(uid)
     if not mine:
@@ -348,6 +355,8 @@ def register_blocks_api(app):
         # On the trace as her own undo is, so «شو آخر شي عملتيه؟» knows of it (`features/self_state`).
         trace = trace_store.Trace(current_user_id(), "board")
         done = changes.undo(picked)
+        if not done:   # each was changed again since: nothing is back, and none is said to be
+            raise _Invalid("nothing_to_undo", 404)
         trace.add_tool("undo", {}, {"ok": bool(done), "reply": f"{said}: " + "، ".join(n for n in names[:3] if n)})
         trace.finish(reply=said, routed_by="undo")
         return jsonify({"ok": True, "undone": done, "said": said}), 200
@@ -358,7 +367,7 @@ def register_blocks_api(app):
     def api_budget(claims):
         """{amount}: the monthly spending limit; 0 removes it."""
         amount = _body().get("amount")
-        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 0:
+        if not money.sound(amount) and money.number(amount) != 0:
             raise _Invalid("invalid_amount")
         if not users_store.set_budget(current_user_id(), float(amount)):
             raise _Invalid("not_saved", 503)
@@ -390,6 +399,8 @@ def register_blocks_api(app):
             text, embed = _sealed(text)[0], False
         data = _data(LOG, current["kind"], body.get("data"))
         if data is not None and current["kind"] == "expense":
+            if data.get("amount") != (current.get("data") or {}).get("amount"):
+                _sound(data)
             data = _his_value(data, current.get("data") or {}, current.get("at"))
         ok = entries.update(entry_id, text=text, data=data, at=_when(body.get("at")), embed=embed)
         out = _found(ok, entry_id, entries.get, "data")
@@ -485,7 +496,7 @@ def register_blocks_api(app):
     def _rule(value: Any) -> Optional[str]:
         if value is None:
             return None
-        rule = W.recurrence_rule(value if isinstance(value, str) else "?")
+        rule = recurrence_rule(value if isinstance(value, str) else "?")
         if rule is None:
             raise _Invalid("invalid_recurrence")
         return rule

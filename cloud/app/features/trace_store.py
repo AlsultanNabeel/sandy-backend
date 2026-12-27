@@ -72,14 +72,14 @@ def _seal(value: Any) -> Optional[str]:
         return None
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     sealed = ltm_crypto.encrypt_field(text)
-    return sealed if sealed.startswith(ltm_crypto._PREFIX) else None
+    return sealed if sealed.startswith(ltm_crypto.SEAL) else None
 
 
 def _open(value: Optional[str], as_json: bool) -> Any:
     if not value:
         return None
     text = ltm_crypto.decrypt_field(value)
-    if text.startswith(ltm_crypto._PREFIX):
+    if text.startswith(ltm_crypto.SEAL):
         return None
     if not as_json:
         return text
