@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterable, List
 
 # Letters written more than one way, and the marks he may leave out.
 _SPELLINGS = ("اأإآٱ", "وؤ", "يىئ", "هة")
-_MARKS = "[\u064b-\u0652\u0640]*"
+_MARKS = f"[{''.join(map(chr, (*range(0x64B, 0x653), 0x640)))}]*"
 # «بالبحر»، «للسيارة»، «سيارات»: what is written onto a word, before it and after it.
 _BEFORE = re.compile(r"^(?:[وبلفك]?ال|لل)(?=\w{2})")
 _AFTER = re.compile(r"(?<=\w{2})(?:ات|[ةه])$")
@@ -31,6 +31,6 @@ def each_word(fields: Iterable[str], text: str, *, unsaid: Iterable[str] = ()) -
     """A condition for each word of ``text``: that it is in one of ``fields``. ``unsaid`` are the
     words that name what is looked for («صورة»), and say nothing of which one."""
     of_no_use = {_as_written(w) for w in unsaid}
-    asked = [w for w in re.findall(r"[\wً-ْـ]+", str(text or "").lower())]
+    asked = [w for w in re.findall(rf"(?:\w|{_MARKS[:-1]})+", str(text or "").lower())]
     patterns = [p for w in asked for p in [_as_written(w)] if p and not {p, _as_written(w[1:])} & of_no_use]
     return [{"$or": [{f: {"$regex": p, "$options": "i"}} for f in fields]} for p in patterns]

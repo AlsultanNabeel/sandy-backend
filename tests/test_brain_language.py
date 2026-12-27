@@ -583,6 +583,13 @@ def test_a_tools_reply_in_the_wrong_language_is_caught(language, summary):
     assert G.wrong_language(reply, language, names) is True
 
 
+def test_a_search_gives_the_whole_address_behind_each_sites_name():
+    from app.features import research
+    with lang.using("ar"):
+        reply = research._with_sources("الأسعار نزلت.", ["https://www.example.com/news/oil_(2026)?id=7"])
+    assert reply.endswith("(https://www.example.com/news/oil_%282026%29?id=7)")
+
+
 @pytest.mark.parametrize("language, label", [("en", "ضو الصالة"), ("ar", "Desk lamp")])
 def test_the_names_a_phrase_was_filled_with_are_still_names(language, label):
     from app.brain import language_guard as G
