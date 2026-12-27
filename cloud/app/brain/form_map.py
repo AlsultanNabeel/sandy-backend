@@ -30,7 +30,7 @@ from bs4 import BeautifulSoup
 from app.brain import fill_spoken, fill_values
 from app.utils.time import USER_TZ
 
-# Set by the browser on every field and label it does not show (as `web_page.RENDERED_HIDDEN` for words).
+# Set by the browser on every field and label it does not show (as `page_hidden.RENDERED_HIDDEN` for words).
 HIDDEN = "data-sandy-hidden"
 # Each field and label the page does not show, marked: a page that hides its radios and boxes and
 # draws its own shows their labels.

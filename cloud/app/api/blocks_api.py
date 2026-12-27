@@ -35,7 +35,7 @@ from app.api.auth_handlers import require_auth, require_tenant
 from app.api.metering import limit_response, paid_extra_or_error
 from app.blocks import _base, changes, entries, habits, items, schedules, tasks
 from app.blocks.kinds import KINDS, LIST, LOG, SCHEDULE, KindError, get_kind
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain import summary
 from app.brain.lang import say
 from app.config import ROUTE_BUDGET_S

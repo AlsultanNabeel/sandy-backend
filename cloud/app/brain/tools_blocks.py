@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.blocks import _base, changes, entries, items, schedules
 from app.blocks.kinds import LIST, LOG, KindError, get_kind, holds
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain import budget, currency, lang, repeats, takeback
 from app.brain import when as W
 from app.brain.categorize import CATEGORIES, categorize_later

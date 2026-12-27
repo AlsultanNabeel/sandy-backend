@@ -37,7 +37,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app import config
 from app.blocks import _base, tables
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain.matching import match_key, match_rows
 
 logger = logging.getLogger(__name__)

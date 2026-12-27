@@ -38,7 +38,7 @@ from flask import Response, jsonify, request
 
 from app.api._common import flagged
 from app.blocks import table_query, table_versions, tables
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain import lang
 
 _CLIENT_ID = re.compile(r"^[0-9a-f]{32}$")

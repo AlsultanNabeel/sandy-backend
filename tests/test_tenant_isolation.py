@@ -48,10 +48,10 @@ def _blob(items) -> str:
 
 def _table_with_row(mark):
     """A table and a row named ``mark``; with no tenant it is refused, and nothing is written."""
-    from app.blocks import tables
+    from app.blocks import tables, table_fields
     try:
         tables.add_rows(tables.create(mark, [{"name": "name"}]), [[{"field": "name", "value": mark}]])
-    except tables.TableError as refused:
+    except table_fields.TableError as refused:
         assert refused.code == "busy"
 
 

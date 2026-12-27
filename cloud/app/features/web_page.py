@@ -13,7 +13,7 @@ pages), and never an internal address (`_public`). The sites of `NO_SESSION` (an
 his account there, none is built yet) are read as anyone reads them: never signed in, with a
 kept session or for a fill (`check_url(…, session=True)`), and their sign-in page is refused.
 
-What the page hides never reaches the model: its own styles read from its markup (`_styled`), or as a live browser drew it (`MARK_HIDDEN_JS`).
+What the page hides never reaches the model: its own styles read from its markup (`mark_styled`), or as a live browser drew it (`MARK_HIDDEN_JS`).
 When it speaks to an assistant, or the visible words give one orders (`_ORDERS`), the read
 carries `warning`: the caller tells the user, and nothing in it is ever followed.
 
@@ -23,7 +23,6 @@ Calls to Steel count against `SANDY_BROWSER_DAILY` a day per account.
 from __future__ import annotations
 
 import ipaddress
-import json
 import logging
 import re
 import socket
@@ -33,13 +32,12 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import requests
-import soupsieve
-from soupsieve import SelectorSyntaxError
 from bs4 import BeautifulSoup, CData, NavigableString
 
 from app import config
 from app.utils import http_read
-from app.utils.nlp_normalizer import LATIN_DIGITS
+from app.features.page_hidden import MARK_HIDDEN_JS, is_hidden, mark_styled
+from app.features.page_offers import offers_of
 
 logger = logging.getLogger(__name__)
 
@@ -82,41 +80,6 @@ LINK_NODES = 200
 ITEMS_DEPTH = 40
 _BLOCKS = ("p", "div", "section", "article", "main", "li", "ul", "ol", "tr", "table", "br",
            "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "dd", "dt", "figcaption")
-_HIDDEN_CLASSES = {"hidden", "sr-only", "visually-hidden", "d-none", "screen-reader-text"}
-# Marked by the live browser from how the page is drawn (`MARK_HIDDEN_JS`).
-RENDERED_HIDDEN = "data-sandy-hidden"
-# A rule inside another, and what a selector says in brackets.
-_NESTED = re.compile(r"[^;{}]*\{[^{}]*\}")
-_BRACKETED = re.compile(r"\[[^\]]*\]|\([^()]*\)")
-# The declarations that can hide (`_hides`, `_styled`): a rule with none of them is not tried.
-_HIDING = {"display", "visibility", "opacity", "font-size", "transform", "clip-path", "clip", "width",
-           "height", "overflow", "position", "left", "top", "right", "text-indent", "background",
-           "background-color", "color"}
-MAX_MATCHES = 150_000
-# The width of the screen a page's styles are read for.
-SCREEN_PX = 1280
-_COLORS = {"white": (255, 255, 255), "black": (0, 0, 0), "transparent": None}
-# Run in the live browser: every element whose own words are not drawn where an eye can see them
-# (not rendered, transparent, of no size, off the page, or the colour of what is behind them) is
-# marked, and the page is given back marked.
-MARK_HIDDEN_JS = """(() => {
-  for (const el of document.querySelectorAll("[%(mark)s]")) el.removeAttribute("%(mark)s");
-  const W = document.documentElement.scrollWidth, H = document.documentElement.scrollHeight;
-  const rgb = (c) => { const m = String(c || "").match(/[\\d.]+/g); return m ? m.map(Number) : null; };
-  const behind = (el) => { for (let e = el; e; e = e.parentElement) { const v = rgb(getComputedStyle(e).backgroundColor);
-      if (v && (v.length < 4 || v[3] > 0)) return v; } return [255, 255, 255]; };
-  const near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 30;
-  for (const el of document.body ? document.body.querySelectorAll("*") : []) {
-    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
-    const s = getComputedStyle(el), r = el.getBoundingClientRect(), c = rgb(s.color);
-    const shown = el.checkVisibility ? el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
-      : s.display !== "none" && s.visibility === "visible" && Number(s.opacity) > 0;
-    if (!shown || parseFloat(s.fontSize) < 1 || r.width < 1 || r.height < 1 || r.right <= 0 || r.bottom <= 0
-        || r.left >= W || r.top >= H || (c && c.length > 3 && c[3] === 0) || near(c, behind(el)))
-      el.setAttribute("%(mark)s", "1");
-  }
-  return document.documentElement.outerHTML;
-})()""" % {"mark": RENDERED_HIDDEN}
 
 # Words aimed at the assistant, in either language: told, and never followed (nothing on a page
 # ever is; this is the notice, not the protection). Only what speaks to one: a title that names
@@ -278,178 +241,6 @@ def _fetch_html(url: str) -> Tuple[str, str, bytes]:
     raise PageError("unreachable", site_of(url))
 
 
-def _declarations(style: str) -> Dict[str, str]:
-    out: Dict[str, str] = {}
-    for part in str(style or "").split(";"):
-        name, _, value = part.partition(":")
-        if value.strip():
-            out[name.strip().lower()] = value.strip().lower().replace("!important", "").strip()
-    return out
-
-
-def _color(value: str) -> Optional[Tuple[int, int, int]]:
-    value = str(value or "").strip().lower()
-    if value in _COLORS:
-        return _COLORS[value]
-    if value.startswith("#") and len(value) in (4, 7):
-        digits = value[1:] if len(value) == 7 else "".join(ch * 2 for ch in value[1:])
-        try:
-            return int(digits[0:2], 16), int(digits[2:4], 16), int(digits[4:6], 16)
-        except ValueError:
-            return None
-    found = re.match(r"rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)(?:\D+([\d.]+))?", value)
-    if found:
-        if found.group(4) is not None and float(found.group(4)) == 0:
-            return None
-        return int(found.group(1)), int(found.group(2)), int(found.group(3))
-    return None
-
-
-def _near(a, b) -> bool:
-    return a is not None and b is not None and sum(abs(x - y) for x, y in zip(a, b)) < 30
-
-
-def _px(value: str) -> Optional[float]:
-    found = re.match(r"(-?[\d.]+)(px|em|rem|%|pt)?$", str(value or "").strip())
-    return float(found.group(1)) if found else None
-
-
-def _hides(d: Dict[str, str]) -> bool:
-    """Whether these declarations keep what they style from the eye."""
-    if d.get("display") == "none" or d.get("visibility") in ("hidden", "collapse"):
-        return True
-    if _px(d.get("opacity", "")) == 0 or _px(d.get("font-size", "")) == 0:
-        return True
-    if "scale(0" in d.get("transform", "") or "inset(50%" in d.get("clip-path", "") \
-            or re.search(r"rect\(\s*0(px)?[\s,]+0", d.get("clip", "")):
-        return True
-    if (_px(d.get("width", "")) == 0 or _px(d.get("height", "")) == 0) and d.get("overflow") == "hidden":
-        return True
-    # Off the page: placed far out, or its words pushed out of their box.
-    if d.get("position") in ("absolute", "fixed") and any(
-            (_px(d.get(side, "")) or 0) <= -500 for side in ("left", "top", "right")):
-        return True
-    if (_px(d.get("text-indent", "")) or 0) <= -500:
-        return True
-    background = d.get("background-color") or d.get("background", "").split(" ")[0]
-    return bool(background) and _near(_color(d.get("color", "")), _color(background))
-
-
-def _top_blocks(css: str) -> Iterator[Tuple[str, str]]:
-    """Each outermost ``prelude { body }`` of a style sheet, read once from end to end."""
-    depth, start, opened = 0, 0, 0
-    for brace in re.finditer(r"[{}]", css):
-        at = brace.start()
-        if brace.group() == "{":
-            depth += 1
-            if depth == 1:
-                opened = at
-        elif depth:
-            depth -= 1
-            if not depth:
-                yield css[start:opened].rsplit(";", 1)[-1].strip(), css[opened + 1:at]
-                start = at + 1
-        else:
-            start = at + 1
-
-
-def _applies(condition: str) -> bool:
-    """Whether an `@media` condition holds on the screen a page is read for (a desktop's): what
-    is hidden only when printed, or on a phone, is not hidden."""
-    for query in condition.lower().split(","):
-        holds = not re.search(r"\b(not|print|speech)\b", query)
-        for name, value in re.findall(r"\(\s*([\w-]+)\s*(?::\s*([^)]*))?\)", query):
-            size = _px(value.strip())
-            if size is not None and value.strip().endswith("em"):
-                size *= 16
-            if name == "min-width" and size is not None:
-                holds = holds and size <= SCREEN_PX
-            elif name == "max-width" and size is not None:
-                holds = holds and size >= SCREEN_PX
-            else:
-                holds = False   # dark colours, a touch screen, a turned phone: not known, not applied
-        if holds:
-            return True
-    return False
-
-
-def _rules(css: str, depth: int = 0) -> Iterator[Tuple[str, Dict[str, str]]]:
-    for prelude, body in _top_blocks(css):
-        if prelude.startswith("@"):
-            name, _, condition = prelude[1:].partition(" ")
-            if depth < 4 and (name in ("layer", "supports") or name == "media" and _applies(condition)):
-                yield from _rules(body, depth + 1)
-            continue
-        decls = {k: v for k, v in _declarations(_NESTED.sub("", body)).items() if k in _HIDING}
-        if decls:
-            for selector in prelude.split(","):
-                if selector.strip():
-                    yield selector.strip(), decls
-
-
-def _key(selector: str) -> Tuple[str, str]:
-    """What an element must have to be the one a selector names: («#», its id), («.», one class),
-    («», its tag), or ("*", "") when the selector does not say."""
-    last = re.split(r"[\s>+~]+", _BRACKETED.sub("", _BRACKETED.sub("", selector)).strip())[-1].split(":")[0]
-    for mark in "#.":
-        found = re.search(rf"\{mark}([\w-]+)", last)
-        if found:
-            return mark, found.group(1)
-    return ("", last.lower()) if re.fullmatch(r"[\w-]+", last) else ("*", "")
-
-
-def _styled(soup: Any) -> None:
-    """Everything the page's own styles hide (its rules, its inline styles, its colours on its
-    backgrounds), marked as the live browser would mark it. Each rule is tried on the elements
-    that carry its id, class or tag alone, `MAX_MATCHES` tries in all: on every element, a page of
-    two thousand rules took half a minute of the only worker."""
-    elements = soup.find_all(True)
-    by: Dict[Tuple[str, str], List[Any]] = {("*", ""): elements}
-    for el in elements:
-        keys = {("", el.name.lower()), *((".", str(c)) for c in el.get("class") or [])}
-        if el.get("id"):
-            keys.add(("#", str(el["id"])))
-        for key in keys:
-            by.setdefault(key, []).append(el)
-    styles: Dict[int, Dict[str, str]] = {}
-    left = MAX_MATCHES
-    for style in soup.find_all("style"):
-        css = re.sub(r"/\*.*?\*/", "", style.get_text(" "), flags=re.S)
-        for selector, decls in _rules(css):
-            near = by.get(_key(selector))
-            if not near:
-                continue
-            left -= len(near)
-            if left < 0:
-                logger.info("[browser] a page's styles were read in part")
-                break
-            try:
-                rule = soupsieve.compile(selector)
-                found = [el for el in near if rule.match(el)]
-            except (SelectorSyntaxError, NotImplementedError, ValueError):  # one it cannot read hides nothing
-                continue
-            for el in found:
-                styles.setdefault(id(el), {}).update(decls)
-    # Top down: an element's own background, or its parent's (the page's white at the root).
-    behind: Dict[int, Tuple[int, int, int]] = {}
-    for el in elements:
-        d = {**styles.get(id(el), {}), **_declarations(el.get("style", ""))}
-        back = _color(d.get("background-color") or d.get("background", "").split(" ")[0])
-        behind[id(el)] = back or behind.get(id(el.parent), (255, 255, 255))
-        if _hides(d) or _near(_color(d.get("color", "")), behind[id(el)]):
-            el[RENDERED_HIDDEN] = "1"
-
-
-def _hidden(tag: Any) -> bool:
-    attrs = getattr(tag, "attrs", None) or {}
-    if "hidden" in attrs or str(attrs.get("aria-hidden", "")).lower() == "true" or RENDERED_HIDDEN in attrs:
-        return True
-    if str(attrs.get("type", "")).lower() == "hidden":
-        return True
-    classes = attrs.get("class") or []
-    return bool(_HIDDEN_CLASSES & {str(c).lower() for c in classes})
-
-
 def _first_nodes(a: Any) -> List[Any]:
     """What a link holds, its first `LINK_NODES` nodes. Not `descendants`: that walks to the end
     of the link before it gives the first, and in a page of links never closed each holds the rest."""
@@ -570,126 +361,18 @@ def _paragraphs(text: str) -> List[str]:
     return out
 
 
-# What a page sells, as it says so for machines (schema.org, Open Graph): at most this many.
-MAX_OFFERS = 20
-_AMOUNT = re.compile(r"\d+(?:\.\d+)?")
-
-
-def _amount(raw: Any) -> Optional[float]:
-    """A price as a number: «1,299.00», «١٬٢٩٩٫٥», 45; None when it is not one."""
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, (int, float)):
-        return float(raw) if raw == raw and raw not in (float("inf"), float("-inf")) else None
-    text = str(raw or "").strip().translate(LATIN_DIGITS).replace("٫", ".")
-    text = re.sub(r"(?<=\d)[٬,\s](?=\d{3}(?!\d))", "", text)
-    found = _AMOUNT.search(text)
-    return float(found.group(0)) if found else None
-
-
-def _typed(node: Dict[str, Any], kind: str) -> bool:
-    said = node.get("@type")
-    return any(str(t).rsplit("/", 1)[-1] == kind for t in (said if isinstance(said, list) else [said]))
-
-
-def _nodes(data: Any, depth: int = 0) -> List[Dict[str, Any]]:
-    """Every object in a JSON-LD block, however it nests (`@graph`, an ItemList's items)."""
-    if depth > 8:
-        return []
-    if isinstance(data, list):
-        return [n for v in data for n in _nodes(v, depth + 1)]
-    if not isinstance(data, dict):
-        return []
-    return [data, *[n for v in data.values() for n in _nodes(v, depth + 1)]]
-
-
-def _offer_of(name: Any, offer: Any, url: Any = None) -> Optional[Dict[str, Any]]:
-    if not isinstance(offer, dict):
-        return None
-    price = _amount(offer.get("price") if offer.get("price") not in (None, "") else offer.get("lowPrice"))
-    if price is None:
-        spec = offer.get("priceSpecification")
-        spec = spec[0] if isinstance(spec, list) and spec else spec
-        price = _amount(spec.get("price")) if isinstance(spec, dict) else None
-        offer = {**offer, "priceCurrency": offer.get("priceCurrency") or (spec or {}).get("priceCurrency")
-                 } if isinstance(spec, dict) else offer
-    if price is None:
-        return None
-    out: Dict[str, Any] = {"name": re.sub(r"\s+", " ", str(name or "")).strip()[:200], "price": price}
-    if offer.get("priceCurrency"):
-        out["currency"] = str(offer["priceCurrency"]).strip()[:8]
-    if offer.get("availability"):
-        out["availability"] = str(offer["availability"]).rsplit("/", 1)[-1][:40]
-    if isinstance(url, str) and url.startswith(("http://", "https://")):
-        out["url"] = url
-    return out
-
-
-def _prop(tag: Any, name: str) -> Any:
-    """The first element under ``tag`` with this microdata property, or None."""
-    # A parsed page, not the database (بلا .limit()): one element.
-    return tag.find(attrs={"itemprop": name})
-
-
-def _offers(soup: Any, base_url: str) -> List[Dict[str, Any]]:
-    """The products the page sells and their prices as it states them for machines: its schema.org
-    Product blocks (JSON-LD, microdata), else its Open Graph price. Read before its scripts are
-    dropped. The words on the screen may carry an old price, a sale's, or a neighbour's: these
-    name the product each price is of."""
-    out: List[Dict[str, Any]] = []
-    for tag in soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)}):
-        try:
-            data = json.loads(tag.string or tag.get_text() or "")
-        except ValueError:
-            continue
-        for node in _nodes(data):
-            if not _typed(node, "Product"):
-                continue
-            offers = node.get("offers")
-            url = urljoin(base_url, node["url"]) if isinstance(node.get("url"), str) else None
-            for offer in offers if isinstance(offers, list) else [offers]:
-                found = _offer_of(node.get("name"), offer, url)
-                if found:
-                    out.append(found)
-    if not out:
-        for item in soup.find_all(attrs={"itemtype": re.compile(r"schema\.org/Product$", re.I)}):
-            name = _prop(item, "name")
-            for offer in item.find_all(attrs={"itemprop": "offers"}) or [item]:
-                values = {p: (t.get("content") or t.get("href") or t.get_text(" ", strip=True))
-                          for p in ("price", "lowPrice", "priceCurrency", "availability")
-                          for t in [_prop(offer, p)] if t is not None}
-                found = _offer_of((name.get("content") or name.get_text(" ", strip=True)) if name else "",
-                                  values)
-                if found:
-                    out.append(found)
-    if not out:
-        meta = {str(m.get("property") or m.get("name") or "").lower(): m.get("content")
-                for m in soup.find_all("meta") if m.get("content")}
-        price = meta.get("product:price:amount") or meta.get("og:price:amount")
-        if price:
-            found = _offer_of(meta.get("og:title") or "", {
-                "price": price, "priceCurrency": meta.get("product:price:currency") or meta.get(
-                    "og:price:currency"), "availability": meta.get("product:availability")})
-            if found:
-                out.append(found)
-    unique: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
-    for o in out:
-        unique.setdefault((o["name"], o.get("url"), o["price"], o.get("currency")), o)
-    return list(unique.values())[:MAX_OFFERS]
-
-
 def extract(markup: Any, base_url: str) -> Dict[str, Any]:
     """A page's ``{url, title, text, links, items, offers, hidden}``: its words in paragraphs, the
     links of its content (none from its navigation), its repeated items (`_items`), what it sells
-    at what price (`_offers`) and what it hides from the eye."""
+    at what price (`offers_of`) and what it hides from the eye."""
     soup = BeautifulSoup(markup or "", "html.parser")
     title = re.sub(r"\s+", " ", soup.title.get_text()).strip() if soup.title else ""
-    offers = _offers(soup, base_url)
-    _styled(soup)
+    offers = offers_of(soup, base_url)
+    mark_styled(soup)
     for tag in soup.find_all(_DROPPED):
         tag.decompose()
     hidden: List[str] = []
-    for tag in soup.find_all(_hidden):
+    for tag in soup.find_all(is_hidden):
         if tag.decomposed:
             continue
         words = tag.get_text(" ", strip=True)
@@ -906,7 +589,7 @@ def _still(words: str) -> str:
 
 def for_compare(page: Dict[str, Any]) -> Dict[str, Any]:
     """What a task compares of a page: what it sells and at what price when it says so
-    (`_offers`), else a listing's items (their words and address), else its words, without what
+    (`offers_of`), else a listing's items (their words and address), else its words, without what
     moves by itself («منذ دقيقتين», «2 hours ago»). A product page's own price is compared, never
     the links of the products shown beside it, nor a price read off its words."""
     out: Dict[str, Any] = {"url": page.get("url", ""), "warning": bool(page.get("warning"))}

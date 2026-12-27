@@ -330,7 +330,7 @@ async def _watching(job_id: str, user_id: str, stopped: asyncio.Event) -> None:
 
 async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     from app.brain import browser_gate, browser_gate_urls, browser_guard
-    from app.features import browser_sites, web_page
+    from app.features import browser_sites, web_page, page_hidden
     from app.integrations import browser_cdp, driver_link, steel_client
     client, beat = None, asyncio.ensure_future(_beating(row["_id"]))
     driver_link.begin(row["_id"], row["steel_id"])
@@ -375,7 +375,7 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
             outcome = {"status": FAILED, "reason": why}
             return outcome
         # Read as the browser drew it: hidden words that give orders stop the fill before any step.
-        seen = web_page.extract(str(await browser_cdp.evaluate(client, tab, web_page.MARK_HIDDEN_JS) or ""), row["url"])
+        seen = web_page.extract(str(await browser_cdp.evaluate(client, tab, page_hidden.MARK_HIDDEN_JS) or ""), row["url"])
         if web_page.warned(seen):
             _note("browser_orders", {"site": row["site"]}, ok=False)
             outcome = {"status": FAILED, "reason": "orders"}

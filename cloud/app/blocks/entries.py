@@ -166,14 +166,18 @@ def list_entries(kind: Optional[str] = None, *, since: Optional[datetime] = None
     if rng:
         query["at"] = rng
     if text:
-        # What is sealed is opened to be looked in: the database cannot.
-        query["$or"] = [_base.text_filter(text), {"text": {"$regex": f"^{SEAL}"}}]
-    cursor = coll.find(query, {"embedding": 0}).sort("at", -1)
-    if not text:
-        return [_base.out(d) for d in cursor.limit(_base.clamp(limit))]
-    says = re.compile(_base.text_pattern(text), re.IGNORECASE)
+        return saying(coll, query, [text], _base.clamp(limit))
+    return [_base.out(d) for d in coll.find(query, {"embedding": 0}).sort("at", -1).limit(_base.clamp(limit))]
+
+
+def saying(coll, query: Mapping[str, Any], texts: List[str], limit: int) -> List[Dict[str, Any]]:
+    """The newest rows of ``query`` that say one of ``texts``. What is sealed is opened to be looked
+    in: the database cannot."""
+    either = [_base.text_filter(t) for t in texts] + [{"text": {"$regex": f"^{SEAL}"}}]
+    cursor = coll.find({**query, "$or": either}, {"embedding": 0}).sort("at", -1)
+    says = re.compile("|".join(_base.text_pattern(t) for t in texts), re.IGNORECASE)
     found = (d for d in cursor if not str(d.get("text")).startswith(SEAL) or says.search(decrypt_field(d["text"])))
-    return [_base.out(d) for d in islice(found, _base.clamp(limit))]
+    return [_base.out(d) for d in islice(found, limit)]
 
 
 def of_receipt(marks: List[str]) -> List[Dict[str, Any]]:

@@ -13,7 +13,7 @@ from app.blocks import _base, table_query, tables
 from app.blocks.board_spec import buttons
 from app.blocks.board_view import _button_state, _Reads
 from app.blocks.boards import HOLD_S, PRESS_DAYS, PRESSES, ROW, BoardError, _coll, _say, get, version
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 
 # ── pressing a button ────────────────────────────────────────────────────────
 

@@ -1,8 +1,11 @@
 """Tenant isolation through the brain: user A never sees or touches user B's rows."""
 from __future__ import annotations
 
+import pytest
 from brain_fakes import A, B, ScriptedModel, brain_db, call, text_reply, tools_reply  # noqa: F401
+from cryptography.fernet import Fernet
 
+from app.utils import ltm_crypto
 from app.utils.ltm_crypto import encrypt_field
 from app.blocks import entries, items, schedules, vector_index
 from app.brain import context, context_memory, loop, past_turns, tools
@@ -67,12 +70,16 @@ def test_similar_entries_search_the_index_inside_the_tenant(brain_db, monkeypatc
     assert seen["filter"] == {"kind": {"$nin": ["fact", "summary", "habit"]}}
 
 
-def test_similar_entries_fall_back_to_words_without_an_index(brain_db, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("key", [None, Fernet(Fernet.generate_key())])
+def test_similar_entries_fall_back_to_words_without_an_index(brain_db, monkeypatch, key):  # noqa: F811
+    # His diary is sealed on the server: its words are found all the same.
+    monkeypatch.setattr(ltm_crypto, "_init_attempted", True)
+    monkeypatch.setattr(ltm_crypto, "_fernet", key)
     monkeypatch.setattr(entries, "embed_text", lambda text: [0.9, 0.1])
     with active_user_profile_context(A):
         entries.add("journal", "رحت عالبحر مع صحابي", embedding=[1.0, 0.0])
         # mongomock has no $vectorSearch: the words carry the search.
-        assert [e["text"] for e in context_memory.similar_entries("بدي أروح عالبحر بكرا")] == ["رحت عالبحر مع صحابي"]
+        assert [ltm_crypto.decrypt_field(e["text"]) for e in context_memory.similar_entries("بدي أروح عالبحر بكرا")] == ["رحت عالبحر مع صحابي"]
     with active_user_profile_context(B):
         assert context_memory.similar_entries("بدي أروح عالبحر بكرا") == []
 

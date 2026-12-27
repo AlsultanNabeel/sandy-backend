@@ -163,14 +163,14 @@ def facts_block(limit: int = MAX_FACTS) -> str:
 def tables_block() -> str:
     """His tables by name with their fields, so «شو قرب يخلص؟» reads the table that holds it
     (table_query), not his memory; empty when he has none."""
-    from app.blocks import tables
+    from app.blocks import tables, table_fields
 
     found = tables.all_tables()
     if not found:
         return ""
     return lang.say("table_context", tables="\n".join(
         f"- {lang.say('table_list_row', name=t['name'], n=t.get('rows') or 0)}: "
-        f"{tables.describe_fields(t['fields'])}" for t in found))
+        f"{table_fields.describe_fields(t['fields'])}" for t in found))
 
 
 def boards_block() -> str:

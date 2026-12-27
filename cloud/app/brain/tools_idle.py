@@ -17,7 +17,7 @@ from typing import Any, Dict, List
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
 from app.brain.when import local_text
-from app.features import idle_life
+from app.features import idle_life, idle_moves
 from app.utils.time import zone_for
 
 # How far ahead «I'll be home in …» may be.
@@ -51,7 +51,7 @@ SCHEMAS: List[Dict[str, Any]] = [
                                              "play", "try"]},
          "pace": {"type": "string", "enum": list(idle_life.PACES)},
          "minutes": {"type": "integer", "description": f"مع mute: من 1 لـ {idle_life.MUTE_MAX_MIN}"},
-         "move": {"type": "string", "enum": list(idle_life.QUIRKS)},
+         "move": {"type": "string", "enum": list(idle_moves.QUIRKS)},
          "moment": {"type": "string", "enum": list(idle_life.MOMENTS)}},
          "required": ["action"]}},
     {"name": "face_move",

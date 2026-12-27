@@ -140,7 +140,7 @@ package import in a test with no credentials. Do not add import-time side effect
 ### 2.3 The agent, `app/brain/`
 
 One model call with native tools, in a loop, on the blocks. Chat enters at
-`loop.run_turn` (from `api/server.py::_run_authenticated_agent`, shared by
+`loop.run_turn` (from `api/agent_api.py::_run_authenticated_agent`, shared by
 `/api/agent` and `/api/agent/stream`); voice enters at `voice.dispatch` (from
 `api/voice_ws/tools.py::_dispatch_tool`). There is no other agent and no flag.
 
@@ -606,7 +606,7 @@ the tool's answer carries it to be said. Once a page was read in a turn, a call 
 the usage row (`usage_store.take_browser_call`, `SANDY_BROWSER_DAILY`, 100: checked and counted in one write before each call, a read, a signed-in read or a fill, so two at once never both take the last; a count that cannot be read or written refuses, never opens) and are billed on the
 trace. A task's model never has his own data (`tasks.PRIVATE_READS`: recall, summarize, device_state) and a page read in one step (`tasks.step_tools`: a check on his data keeps those and no page, a check on a page or a page among its tools keeps the page and none of them; a call to a tool left out is refused). A task may check a page (`tasks.READ_TOOLS` has `page_read`; only with the switch on,
 `tools_tasks._check_allowed`, and a run with it off fails its check): a page that states what it
-sells for machines (schema.org Product in JSON-LD or microdata, else Open Graph's price; `web_page._offers`,
+sells for machines (schema.org Product in JSON-LD or microdata, else Open Graph's price; `page_offers.offers_of`,
 `offers` `[{name, price, currency, availability, url}]`, 20 at most, read before its scripts are dropped,
 handed to the model by `page_read` too) is compared by those, so a watched price is the product's own and
 never one of the products shown beside it (13 Dec 2026, after the film's price job); else a listing (five items
@@ -1322,8 +1322,8 @@ Tests: `tests/test_connections.py`, `tests/test_services_from_talk.py`, over the
 |---|---|---|
 | Short-term conversation | `brain/stm.py` | `sandy_stm`, one doc per thread (`<thread>:<user>`), up to 24 messages, TTL 30 days; the model sees all of them (`context.RECENT_TURNS` = `stm.MAX_STM_MESSAGES`, chat and the call alike), so nothing older is lost unseen; before them, up to six turns of the other channels (`CROSS_TURNS`). What leaves it waits on the row (`waiting`) until its summary is kept, tried again with a later message after five minutes; every write checks the row is as it was read (`rev`) |
 | What she knows | `brain/context.py` | `fact` entries with their ids (the newest 30 distinct ones of two words or more; anything still ciphertext is left out) and the onboarding profile (`sandy_users.onboarding`: name, interests, notes, daily-question answers) |
-| What is open now | `brain/context.py::state_block` | open items per list (the soonest due and the newest, so a long list hides neither), pending reminders and today's log (not facts, moods, habit ticks or summaries), reminders that rang in the last two hours, with their ids and times in the user's zone, so a vague mention is resolved by the model and edited by id (messages to future self stay out); his running focus session in one line (`_focus_line`: what he focuses on, focus or break, the round, the minutes left, since 16 Dec 2026), so «قديش ضايل؟» and «وقّفي التركيز» are about it |
-| Related past | `brain/context.py::similar_entries` | nothing for a message under three words; else the 8 nearest entries that are not facts, chat summaries or habit ticks, from the Atlas vector index `entries_vector` (tenant in its filter); text search when there is no vector or no hit |
+| What is open now | `brain/context_state.py::state_block` | open items per list (the soonest due and the newest, so a long list hides neither), pending reminders and today's log (not facts, moods, habit ticks or summaries), reminders that rang in the last two hours, with their ids and times in the user's zone, so a vague mention is resolved by the model and edited by id (messages to future self stay out); his running focus session in one line (`_focus_line`: what he focuses on, focus or break, the round, the minutes left, since 16 Dec 2026), so «قديش ضايل؟» and «وقّفي التركيز» are about it |
+| Related past | `brain/context_memory.py::similar_entries` | nothing for a message under three words; else the 8 nearest entries that are not facts, chat summaries or habit ticks, from the Atlas vector index `entries_vector` (tenant in its filter); text search when there is no vector or no hit |
 | Conversation summaries | `brain/stm.py::_summarize` | one `summary` entry (`data.thread_id`) per conversation, in the background: when a message comes after a 30-minute pause, or when a thread passes 24 messages and drops to its newest 12; turns are marked `summarized` so none is summarised twice. The chat prompt carries them (`context_memory.conversation_block`): this thread's newest two, oldest first, and the two other conversations closest to the message (same embedding as the related entries, three words or more) |
 | Held actions | `brain/pending.py` | `sandy_pending_state`, keyed `<chat_id>:<thread_id>`, TTL 10 minutes (`pending.TTL_MINUTES`); the hub lists the live ones (`pending.waiting`) and answers one by its nonce. A yes takes the question first (`pending.claim`, once: chat, call and hub), so two yeses run it once; a turn saves over what it read (`pending.save(…, seen)`), so a question asked meanwhile waits behind it, an answered one never comes back, and a failed read (`UNREAD`) changes nothing |
 | What was changed | `blocks/changes.py` | `sandy_changes`, TTL seven days on `at`: every delete, from anywhere (the app's screens too), keeps the row as it was, so a delete is soft: the row leaves its list at once and waits there, marked deleted, until the TTL takes it; while Sandy's turn runs (`changes.recording(ctx.turn_id)`, chat per reply, a call per Gemini turn) her adds and edits are kept with it. A block's row is written in the same transaction as the change it puts back (`_base.write`; `_base.noted` for rows kept elsewhere). An edit goes back field by field (`set`, `_base._put_fields`): a field changed again since, by him or by a ring, stays. `of_turn` reads a turn whole, however many rows; a task put back, or its words or check put back, starts from now (`tasks.afresh`, as `tasks.edit` does) |
@@ -1677,6 +1677,7 @@ tick has not gone through for `schedule_runner.STALE_AFTER_S` (or never started)
 reach probe takes any status.
 
 All under `/api/*` except `/health`, `/`, `/webhook/revenuecat` and the sockets.
+The chat's two are in `api/agent_api.py`, the pictures' in `api/image_api.py`.
 Registered by explicit `register_*_api(app, …)` calls in `api/server.py`; there
 are no Flask blueprints, so **route discovery means reading `server.py`'s
 registration block**, not grepping for blueprints. Every route is on the contract map
@@ -2273,7 +2274,7 @@ their context so on their clock);
 `/api/daily-nudge` builds the day's nudge from the blocks (open tasks, overdue,
 pending reminders) and the last STM turn ("was up late").
 
-**His tables, the fourth block** (`blocks/tables.py`, phase three, 6 Dec 2026, behind the
+**His tables, the fourth block** (`blocks/tables.py`, their fields and values in `table_fields.py`, phase three, 6 Dec 2026, behind the
 `tables` switch; the table, its fields and rows there, reading in `table_query.py`, versions and a
 step back in `table_versions.py`): `sandy_tables` (one row a table: `name`, `name_key` unique among his live
 tables, `fields` `[{id, name, type, options?, unit?, max?, required?}]`, `key_field`, `pinned`
@@ -2347,6 +2348,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | Module | Holds |
 |---|---|
 | `loop.py` | `run_turn`: held action → fast path → context → model/tool loop → future-self delivery → STM save |
+| `loop_steps.py`, `loop_held.py` | a turn's model and tool steps (at most `MAX_STEPS`); what an answer does with a held question |
 | `model.py` | the model call (Azure via `chat_fn`, then OpenAI direct), streaming, the stream hooks |
 | `tools.py` | the tool table (JSON schemas from `kinds.KINDS`), `declarations()` for Gemini Live, `execute()` |
 | `surfaces.py` | since 20 Dec 2026, one line for each route the server has: the tools that do it from talk (`TOOL`), read without a tool (`STATE`), or why it stays in the app (`APP_ONLY`: the phone's hardware, a typed secret, no undo, a safety line on his own screen, or not his action). `tests/test_every_app_action_has_a_surface.py` fails on a route with no line, a line with no route, and a named tool that is missing or not offered in the chat, on the app's call and on the robot's; `scripts/feature_surfaces.py` writes the readable table |
@@ -2356,6 +2358,8 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `tools_world.py` | `device_control`, `device_state`, `scene_apply`, `scene_save`, `scene_delete`, `room_restore`, `web_search`, `weather`, `image` |
 | `tools_photos.py` | his album (`features/photo_album`): `photos_find` (by words, album, group, or his newest; a group his words name brings its photos), `photo_look` (one photo by id, read by the vision model for her question), `photo_keep` (photos he sent in the chat, or the picture she drew, copied into the album, once each), `photo_group_save` / `photo_group_delete` (a group with his story, chat or album photos, made or changed at once), `photo_change` (since 20 Dec 2026: the viewer's `rename`, `move` to another album or none, and `delete`, which waits for his yes and removes the row and its file through `photo_album.delete_photo`). A chat photo's id is in his turn's text and in memory (`loop._user_content`, `_remembered_line`), so a later turn can keep it while the attachment lives (30 days). Offered to every account while the album store is up. Since 15 Dec 2026: before, the album was the app's alone and the log kind `photo` (removed) was read by `recall` but written by nothing, so a photo he added never reached her |
 | `tools_receipts.py` | `receipt_save` (since 25 Dec 2026, in the `photos` group, so a photo in the message sends it): a receipt he sent as a photo in the chat, one expense on its own day, named by its shop. `features/receipts` reads it in one paid look (`background.call("receipt")`, counted in the turn's trace, `READ_SIDE` 1024 px, `READ_S` 40 s) and the code decides: the model copies every amount at the foot with its label, and the total is the one those bear out (`total_of`: the cash handed over is told by its label and its change, and what does not fit is asked about), three printed numbers are a day by the code (`day`: day first, month first in dollars, only a day of the last year), nothing is summed. What is unclear (`needs`: total, currency, date, one at a time) is asked in our own phrase (`lang_receipts`), and his answer comes back as an argument with the same photo; the reading and what he said are kept on the attachment (`receipt`: `{v, of, reading, said}`, thirty days with it), so no photo is paid for twice. A number, a day or a currency is his only when his line says it, or when it answers what was asked (`said.asked`, `_his_words`): anything else the model adds is dropped. The expense keeps `lines`, `tax`, `discount`, `currency` and `receipt`, the marks that tell it again (`receipts.marks`: the photo's bytes; its total and day with its hour, number or shop): the same receipt, and a bill that shows as unpaid, wait for his yes; a refund is not recorded; a photo that is no receipt is hers to talk about. Every line is asked for (`lines`, 60 at most): a name that cannot be read is empty and its price kept, what is sold by weight or volume has its `unit` (`g`, `kg`, `ml`, `l`) and never reads as a count, and `lines_rest` is what of the total the lines do not show; a small photo is enlarged first (`photo_album.sized`). Its money follows the rules of `currency.py` below, at the rate of the day it was bought; what it came to in his own words is taken over a rate. One that prints no currency is counted in his own, and she says so; one printed but unreadable is asked about. Undone like any expense. Its lines are given back by `recall` for three rows at most, never in a period's rows or sums |
+| `prompt_rules.py`, `prompt_lines.py` | the rules the prompt gives her, one text each; how one row of his is written for the model |
+| `context_state.py`, `context_memory.py` | «وضعه هلأ»: what is on his plate now; what of his memory is close to a message |
 | `context.py` | the system prompt, steady parts first so the provider can cache the prefix: persona, rules, the channel line (chat: written, emoji welcome; voice: heard, no emoji), profile, facts, open state, related entries, the clock, what his tasks found that he has not seen («صباح الخير»: `untold_results`, at most `RESULTS_TOLD`, as data and as a must, after the clock since its greeting rule was read past it; in the chat only, never a call, only with the `tasks` switch; `loop._answer` marks them seen once a reply went out, not after a failed or stopped one), and last the reply language (this message's, Arabic or English, decided in code) |
 | `past_turns.py` | the conversation as the chat's model is given it; what was said before he last changed her dialect comes as one record, not as her own turns |
 | `persona.py` | `build_effective_persona`: tone (custom instructions or `SANDY_PERSONALITY`), dialect preset, then the language, no-promises and anti-injection rules, then `SANDY_IDENTITY_LOCK` last. `dialect_line`: his dialect as the last word on it, at the end of every prompt that writes Arabic for him (the chat's changing part, the call's text after the recent turns, a summary, the morning line, the week, a photo); `spoken_arabic` names it in the prompts written in English (tasks, jobs, listening, the browser). A new writer takes one of the two |
@@ -2397,6 +2401,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `takeback.py` | a call that would take back what the same turn did (3d), refused to the model |
 | `tools_browser.py` | the browser's tools behind its switch: `page_read`, `page_fill`, `page_browse`, the emergency stop (§2.4b), and `browser_logins` (since 20 Dec 2026: the Sites screen's `list`, `sign_out` and `forget_host` from talk, the safe direction only; a level is raised and a sign-in kept only from his own session on the screen, `browser_sites.set_level` refusing any tool) |
 | `browser_guard.py`, `browser_gate.py`, `browser_llm.py` | what stops the browser on a page; the network gate of a fill; the model call browser-use's steps are answered with (§2.4b) |
+| `browser_gate_urls.py`, `browser_gate_js.py` | what the gate reads in an address; what runs in every page before its own scripts |
 | `form_map.py`, `fill_values.py` | a form read once and filled at once; what a fill may write, only his own words (§2.4b) |
 
 The speaker gate (`SANDY_REQUIRE_SPEAKER_AUTH`, §3.2) guards the brain's
@@ -3264,7 +3269,7 @@ small move for her face to play by itself while nothing runs, and a line for the
 brows for `ms` ("" for none, at most `robot_busy.LINE_MAX` characters). The minute runner
 (`schedule_runner._idle_life` → `idle_life.tick`) picks it for each account with the `idle_life`
 switch (`SANDY_FLAGS`, on by default since 20 Dec 2026) and an online robot whose heartbeat says `idle_life` (firmware 0.13.15),
-every `GAP_MIN_S` to `GAP_MAX_S` (90 s to 3 minutes since 16 Dec 2026, 0.13.18; was 4 to 11 minutes) at random: a move from `idle_life.QUIRKS`,
+every `GAP_MIN_S` to `GAP_MAX_S` (90 s to 3 minutes since 16 Dec 2026, 0.13.18; was 4 to 11 minutes) at random: a move from `idle_moves.QUIRKS`,
 weighted by his part of the day, never one of the last `RECENT_KEEP` (8; fewer while she knows few, so three are always left), and only those
 unlocked by the days since his first robot was paired (24 moves: 8 from the first day, the rest by day 14); the first showing of one unlocked after
 the switch came on carries `lang` `idle_learned`. About one beat in three (`GLANCE_SHARE`) is a
@@ -3286,7 +3291,7 @@ ends the wait. Each turn with words from him (`stm.save`) keeps `last_talk`; pas
 same switch, as `birthday` `{month, day}`), in Ramadan, on Eid al-Fitr (1 to 3 Shawwal), on Eid
 al-Adha (10 to 13 Dhu al-Hijja) and on 1 January, about half the beats (`OCCASION_SHARE`) are the
 occasion's: `party` with `idle_birthday` or `idle_new_year`, `crescent` with `idle_ramadan` or
-`idle_eid` (`idle_life.occasion`; the Islamic dates from the tabular calendar, `idle_life.hijri`,
+`idle_eid` (`idle_glances.occasion`; the Islamic dates from the tabular calendar, `idle_glances.hijri`,
 which can be a day off the local sighting); in the week before his birthday a glance counts down
 (`idle_birthday_soon`, `idle_birthday_tomorrow`). None in his quiet hours (`notify_prefs.quiet`),
 in a Focus session or on a call (`calls.live`), looked at again `RETRY_S` later; none to a robot
@@ -3958,7 +3963,7 @@ so folders are organisation only.
   laid out left to right with the columns turned round in Arabic, VoiceOver row by row, sources as
   chips that open; 2 to 4 items, every row one value per item, else the part is dropped; the reply's
   Markdown table is hidden while the card draws it, `[ChatPart].shownText`), and the buttons, 44 pt high. An undo button replaces the «تراجع» bar for that reply
-  (`ChatReply.undoForBar`); a send button sends its words as his message (`ChatStore.act`), a connect button signs him in at the service, then sends its line (`ChatStore+Connect`); a
+  (`ChatReply.undoForBar`); a send button sends its words as his message (`ChatStore.act`, in `ChatStore+Again.swift`), a connect button signs him in at the service, then sends its line (`ChatStore+Connect`); a
   button goes once pressed (a refused undo comes back; one that worked leaves a short line under the
   reply, `ChatMessage.undoneLine`: the server's `said` from `POST /api/undo`, else «رجّعته»). `ChatMessage.parts` is kept in the history
   and the phone's copy without the buttons. `SandyAppTests/ChatPartsTests.swift`.

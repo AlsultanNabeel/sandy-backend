@@ -12,8 +12,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from pymongo.errors import PyMongoError
 
 from app import config
-from app.blocks.tables import (AGGREGATES, OPS, PERIOD_WORDS, READ_MS, ROWS, TableError, _coll, _whole,
-    clean_value, field_of)
+from app.blocks.table_fields import TableError, clean_value, field_of, whole
+from app.blocks.tables import AGGREGATES, OPS, PERIOD_WORDS, READ_MS, ROWS, _coll
 from app.brain.matching import match_key
 
 # ── reading: one function for the tool, the routes, a task's check and a page ─
@@ -197,7 +197,7 @@ def _aggregate(op: str, values: List[Any]) -> Any:
     if not nums:
         return None
     total = math.fsum(nums)
-    return _whole(total if op == "sum" else total / len(nums))
+    return whole(total if op == "sum" else total / len(nums))
 
 
 def select(table: Mapping[str, Any], spec: Optional[Mapping[str, Any]], *,

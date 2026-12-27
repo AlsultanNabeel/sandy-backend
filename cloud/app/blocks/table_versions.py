@@ -7,8 +7,9 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from app import config
 from app.blocks import _base
+from app.blocks.table_fields import TableError
 from app.blocks.tables import (
-    ROWS, TABLES, TableError, _coll, _guarded, _live_name_taken, _now, get, retext,
+    ROWS, TABLES, _coll, _guarded, _live_name_taken, _now, get, retext,
 )
 from app.brain.matching import match_key
 

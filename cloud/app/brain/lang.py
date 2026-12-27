@@ -1685,7 +1685,7 @@ PHRASES.update({
     "idle_bored_3": {"ar": "بدك نسمع راديو؟", "en": "Want some radio?"},
     "idle_bored_4": {"ar": "في شي بقدر أساعدك فيه؟", "en": "Anything I can help with?"},
     "idle_coming_on": {"ar": "تمام، رح أستناك.", "en": "Okay, I'll be waiting."},
-    # Occasions on her face (`idle_life.occasion`): his birthday, Ramadan, the two Eids, New Year.
+    # Occasions on her face (`idle_glances.occasion`): his birthday, Ramadan, the two Eids, New Year.
     "idle_birthday": {"ar": "عيد ميلاد سعيد!", "en": "Happy birthday!"},
     "idle_birthday_soon": {"ar": "باقي {n} أيام لعيد ميلادك", "en": "{n} days to your birthday"},
     "idle_birthday_tomorrow": {"ar": "بكرا عيد ميلادك!", "en": "Your birthday is tomorrow!"},

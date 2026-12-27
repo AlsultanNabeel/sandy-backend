@@ -7,8 +7,8 @@ import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
 from app import config
-from app.blocks import events, table_query, table_versions, tables
-from app.blocks.tables import TableError, clean_value
+from app.blocks import events, table_query, table_versions, tables, table_fields
+from app.blocks.table_fields import TableError, clean_value
 from app.brain import lang
 from app.utils.user_profiles import active_user_profile_context
 
@@ -99,7 +99,7 @@ def test_renaming_a_field_touches_no_row(mine):
     before = list(mine[tables.ROWS].find({}, {"_id": 0}))
     t2 = tables.change(t["id"], rename_fields=[{"field": "الكمية", "name": "الوزن"}])
     assert [f["id"] for f in t2["fields"]] == ["f1", "f2", "f3", "f4"]
-    assert tables.field_of(t2, "الوزن")["id"] == "f2"
+    assert table_fields.field_of(t2, "الوزن")["id"] == "f2"
     assert list(mine[tables.ROWS].find({}, {"_id": 0})) == before
 
 

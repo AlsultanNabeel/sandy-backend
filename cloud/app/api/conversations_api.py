@@ -704,7 +704,7 @@ def register_conversations_api(app, mongo_db=None):
             # as they are. Memory forgets the turn only when it is this line's.
             effects = stm.rewind(cid, uid, msg_id=str(line.get("answered_as") or line.get("client_msg_id") or ""),
                                  text=str(line.get("text") or ""))
-            from app.blocks.tables import TableError
+            from app.blocks.table_fields import TableError
             with active_user_profile_context({"chat_id": uid}):
                 try:
                     undone = blocks_base.undo(effects, mongo_db)

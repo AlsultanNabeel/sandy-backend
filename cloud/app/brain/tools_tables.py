@@ -16,8 +16,8 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
-from app.blocks import table_query, table_versions, tables
-from app.blocks.tables import TableError
+from app.blocks import table_query, table_versions, tables, table_fields
+from app.blocks.table_fields import TableError
 from app.brain import lang, takeback
 from app.brain.ctx import TurnCtx, needs_confirmation, refused
 from app.brain.matching import match_rows
@@ -37,7 +37,7 @@ _WHERE = {"type": "array", "description": (
         "field": _S, "op": {"type": "string", "enum": list(tables.OPS)}, "value": _S,
         "to": _S, "than_field": _S}, "required": ["field", "op"]}}
 _FIELD_SPEC = {"type": "object", "properties": {
-    "name": _S, "type": {"type": "string", "enum": list(tables.TYPES)},
+    "name": _S, "type": {"type": "string", "enum": list(table_fields.TYPES)},
     "options": {"type": "array", "items": _S, "description": "خيارات choice"},
     "unit": {**_S, "description": "وحدة الرقم («كيلو»)"},
     "max": {"type": "integer", "description": "أعلى تقييم (5)"}}, "required": ["name", "type"]}
@@ -167,7 +167,7 @@ def _create(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
         tables.clean_values(shown, r)
     made = tables.create(plan["name"], args.get("fields"), args.get("key_field"), rows=rows,
                          language=lang.current(), pinned=args.get("pinned"))
-    fields = tables.describe_fields(plan["fields"])
+    fields = table_fields.describe_fields(plan["fields"])
     said = (lang.say("table_created_rows", name=made["name"], fields=fields, rows=_row_count(len(rows))) if rows
             else lang.say("table_created", name=made["name"], fields=fields))
     return {"ok": True, "table": made["id"], "changed": 1 + len(rows), "reply": lang.with_undo(said)}
@@ -203,7 +203,7 @@ def _change_said(t: Dict[str, Any], plan: Dict[str, Any], key_changed: bool) -> 
     if plan["name"] != t["name"]:
         what.append(lang.say("table_change_rename", new=plan["name"]))
     if plan["added"]:
-        what.append(lang.say("table_change_add", fields=tables.describe_fields(plan["added"])))
+        what.append(lang.say("table_change_add", fields=table_fields.describe_fields(plan["added"])))
     what += [lang.say("table_change_rename_field", old=o, new=n) for o, n in plan["renamed"]]
     for f in plan["dropped"]:
         users = tables.references(t["id"], f["id"])
@@ -424,7 +424,7 @@ def _step(t: Dict[str, Any], e: Dict[str, Any]) -> str:
     now = (e.get("after") or {}).get("values") or {}
     moved = [k for k in set(was) | set(now) if was.get(k) != now.get(k)]
     if len(moved) == 1:
-        field = tables.field_of(t, moved[0], every=True)
+        field = table_fields.field_of(t, moved[0], every=True)
         return lang.say("table_restore_value", field=field["name"], row=row,
                         now=_said(now.get(moved[0])), was=_said(was.get(moved[0])))
     return lang.say("table_restore_row", row=row)
@@ -467,7 +467,7 @@ def task_check(args: Optional[Dict[str, Any]], ctx: TurnCtx) -> Dict[str, Any]:
     table_query.clean_query(t, spec)
 
     def fid(ref: Any) -> str:
-        return tables.field_of(t, ref)["id"]
+        return table_fields.field_of(t, ref)["id"]
 
     # Fields by their ids; the values as he said them («today» is read again at every run).
     kept: Dict[str, Any] = {"table": t["id"]}

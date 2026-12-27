@@ -4,7 +4,7 @@ The price: a shop's page says its price for machines (schema.org Product, JSON-L
 or Open Graph). Its words also carry an old price, a sale's, and the products shown beside it;
 with six of those side by side, the page was compared as a listing of their links, so the watched
 product's own price was never compared and a neighbour's showing up was told as news. Now what
-the page sells and at what price (`web_page._offers`) is read and compared first.
+the page sells and at what price (`page_offers.offers_of`) is read and compared first.
 
 The total: «the stock's value» is each row's quantity times its price, summed. A stat could only
 sum one field, so the page carried a note instead of a number. Now an aggregate may multiply two

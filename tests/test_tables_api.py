@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
-from app.blocks import tables
+from app.blocks import tables, table_fields
 from app.brain import lang
 from app.utils.user_profiles import active_user_profile_context
 
@@ -225,7 +225,7 @@ def test_the_same_row_or_change_sent_twice_at_once_is_saved_and_says_so(c, monke
         # The other request is written first, so this one meets it and is refused.
         def run(*args, **kw):
             fn(*args, **kw)
-            raise tables.TableError("busy")
+            raise table_fields.TableError("busy")
         return run
 
     monkeypatch.setattr(tables, "add_rows", beaten(real_row))
@@ -235,5 +235,5 @@ def test_the_same_row_or_change_sent_twice_at_once_is_saved_and_says_so(c, monke
     r = c.patch(f"/api/tables/{TID}", json={"rename": "المخزن"}, headers=_h())
     assert r.status_code == 200 and r.get_json()["table"]["name"] == "المخزن"
     # A change that was not made is still refused.
-    monkeypatch.setattr(tables, "change", lambda *a, **k: (_ for _ in ()).throw(tables.TableError("busy")))
+    monkeypatch.setattr(tables, "change", lambda *a, **k: (_ for _ in ()).throw(table_fields.TableError("busy")))
     assert c.patch(f"/api/tables/{TID}", json={"rename": "غيره"}, headers=_h()).status_code == 503

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import pytest
 from brain_fakes import A, brain_db  # noqa: F401
 
-from app.blocks import table_query, tables
+from app.blocks import table_query, tables, table_fields
 from app.utils.time import USER_TZ
 from app.utils.user_profiles import active_user_profile_context
 
@@ -90,5 +90,5 @@ def test_a_bad_query_is_refused_before_reading(brain_db):  # noqa: F811
                      {"where": [{"field": "المبلغ", "op": "like", "value": 1}]},
                      {"where": [{"field": "المبلغ", "op": "gt", "value": "كتير"}]},
                      {"aggregate": {"op": "sum", "field": "الاسم"}}):
-            with pytest.raises(tables.TableError):
+            with pytest.raises(table_fields.TableError):
                 table_query.clean_query(t, spec)

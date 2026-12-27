@@ -17,7 +17,7 @@ from test_idle_life import MINE, NOON, STATION, beats, run, sent  # noqa: F401 (
 
 from app.brain import tools
 from app.brain.ctx import TurnCtx
-from app.features import idle_life, radio_store
+from app.features import idle_life, idle_moves, radio_store
 from app.utils.user_profiles import active_user_profile_context
 
 
@@ -72,7 +72,7 @@ def test_a_move_now_by_name_or_any(sent, brain_db):  # noqa: F811
     assert mine(idle_life.play, "userA", "sneeze") == ("ok", "sneeze")
     assert beats(sent) == [{"move": "sneeze", "line": "", "ms": idle_life.SHOW_MS}]
     status, move = mine(idle_life.play, "userA", None, rng=random.Random(3))
-    assert status == "ok" and move in idle_life.QUIRKS
+    assert status == "ok" and move in idle_moves.QUIRKS
     assert mine(idle_life.play, "userA", "backflip")[0] == "unknown"
     mine(idle_life.configure, on=False)
     assert mine(idle_life.play, "userA", "wink")[0] == "ok"   # he asked: off is for her own moves
@@ -96,7 +96,7 @@ def test_settings_show_every_place_the_same_state(sent, brain_db):  # noqa: F811
     assert got["on"] is True and got["pace"] == "lively" and got["robot"] is True
     assert got["muted_until"] == NOON + timedelta(minutes=30)
     assert got["birthday"] == {"month": 11, "day": 3} and got["coming"] is None
-    assert [m["name"] for m in got["moves"]] == list(idle_life.QUIRKS)
+    assert [m["name"] for m in got["moves"]] == list(idle_moves.QUIRKS)
     assert all(m["unlocked"] for m in got["moves"]) and got["days"] == 30
     first = got["moves"][0]
     assert set(first) == {"name", "day", "unlocked"}
@@ -115,7 +115,7 @@ def test_the_chat_and_the_call_reach_the_same_settings(sent, brain_db):  # noqa:
     assert tool(action="play", move="backflip")["ok"] is False
     status = tool(action="status")
     assert status["ok"] and status["on"] is True and status["pace"] == "calm"
-    assert len(status["moves"]) == len(idle_life.QUIRKS)
+    assert len(status["moves"]) == len(idle_moves.QUIRKS)
 
 
 def test_the_tool_needs_the_switch(sent, brain_db, monkeypatch):  # noqa: F811
@@ -143,7 +143,7 @@ def test_he_can_try_each_of_her_moments_now(sent, brain_db, moment, move):  # no
     if move:
         assert got[0]["move"] == move
     else:
-        assert got[0]["move"] in idle_life.QUIRKS
+        assert got[0]["move"] in idle_moves.QUIRKS
     assert mine(idle_life.settings, "userA")["coming"] is None   # a try changes nothing of his
 
 

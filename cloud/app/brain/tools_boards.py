@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Mapping
 
 from app.blocks import board_spec, boards
 from app.blocks.boards import BoardError
-from app.blocks.tables import TableError
+from app.blocks.table_fields import TableError
 from app.brain import lang
 from app.brain.ctx import TurnCtx, refused
 from app.brain.tools_tables import _WHERE

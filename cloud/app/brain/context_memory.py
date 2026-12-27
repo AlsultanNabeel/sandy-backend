@@ -59,10 +59,7 @@ def similar_entries(message: str, k: int = TOP_ENTRIES, kind: Optional[str] = No
         if docs:
             return [_base.out(d) for d in docs]
     words = _words(message)
-    if not words:
-        return []
-    q = {**base_q, "$or": [_base.text_filter(w) for w in words]}
-    return [_base.out(d) for d in coll.find(q, {"embedding": 0}).sort("at", -1).limit(k)]
+    return entries.saying(coll, base_q, words, k) if words else []
 
 
 def conversation_block(thread_id: str, message: str,

@@ -331,7 +331,7 @@ def _table_check(check: str, args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, An
     {"refused": …} when the table is not his (nor waiting for the same yes)."""
     if check != "table_query":
         return {"args": dict(args.get("check_args") or {})}
-    from app.blocks.tables import TableError
+    from app.blocks.table_fields import TableError
     from app.brain import tools_tables
     try:
         return {"args": tools_tables.task_check(args.get("check_args"), ctx)}

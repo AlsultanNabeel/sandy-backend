@@ -313,7 +313,7 @@ def test_a_pick_runs_and_a_bulk_delete_after_it_waits_for_its_own_yes(brain_db):
 
 def test_a_rewind_whose_undo_would_pass_his_limits_tells_him_the_writes_stay(api, monkeypatch):
     from app.blocks import _base
-    from app.blocks.tables import TableError
+    from app.blocks.table_fields import TableError
     from app.brain import lang, stm
 
     client, headers, _ = api
