@@ -168,11 +168,11 @@ def test_progress_stops_the_moment_the_question_arrives_and_the_question_comes_o
     monkeypatch.setattr(browser_job, "WAIT_S", 0.3)
     monkeypatch.setattr(browser_job, "PROGRESS_S", 0.4)
     _fill("en", thread=C9)
-    _wait_for(lambda: any("Are you sure" in t for t in _chat(brain_db, C9)))
+    _wait_for(lambda: any("Shall I send it?" in t for t in _chat(brain_db, C9)))
     at = len(_chat(brain_db, C9))
     _t.sleep(1.5)
     said = _chat(brain_db, C9)
-    assert len(said) == at and sum("Are you sure" in t for t in said) == 1
+    assert len(said) == at and sum("Shall I send it?" in t for t in said) == 1
 
 
 @pytest.mark.parametrize("language, seen, unseen", [
@@ -230,13 +230,13 @@ def test_required_empty_fields_are_asked_together_before_any_question_to_send(wo
     assert world.pressed == [] and world.released == ["st1"]
 
 
-@pytest.mark.parametrize("language, empty", [("ar", "Notes: فاضي"), ("en", "Notes: empty")])
-def test_optional_empty_fields_are_only_mentioned(world, language, empty):  # noqa: F811
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_optional_empty_fields_are_left_out_of_the_question(world, language):  # noqa: F811
     _level("submit")
     world.filled = [{"field": "Name", "value": "نبيل", "required": True},
                     {"field": "Notes", "value": "", "required": False}]
     out = _fill(language)
-    assert out.get("needs_confirmation") and empty in out["summary"]
+    assert out.get("needs_confirmation") and "• Name: نبيل" in out["summary"] and "Notes" not in out["summary"]
 
 
 def test_she_never_asks_for_the_name_she_has():
@@ -272,7 +272,7 @@ def test_a_technical_page_is_said_in_a_sentence_never_pasted(world, monkeypatch,
     done = _yes(language)
     assert done["ok"] and "✅" in done["reply"] and words in done["reply"]
     assert '"headers"' not in done["reply"] and "httpbin.org" not in done["reply"].replace("forms.example.com", "")
-    assert seen[0][0] == "fill_result" and not _job(_last_job()).get("result")
+    assert "fill_result" in [s[0] for s in seen] and not _job(_last_job()).get("result")
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])

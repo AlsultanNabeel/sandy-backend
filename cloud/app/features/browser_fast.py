@@ -45,7 +45,7 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
     the fields read again for what a choice showed, then the send button asked of him as the
     agent's click is (``asked``: `_hold` asks the required empty fields first, then the question).
     None when the form is not one it takes, or its reading fails: the agent does it."""
-    from app.brain import browser_guard, form_map
+    from app.brain import browser_guard, fill_meaning, form_map
     from app.integrations import browser_cdp
     from app.integrations.browser_cdp import within
     site = row["site"]
@@ -69,6 +69,10 @@ async def _fast(row: Dict[str, Any], gate, client, tab: str, user_id: str, asked
             _note("browser_fast_skip", {"site": site, "why": "model"})
             return None
         plan = form_map.checked(pending, rows, values)
+        if plan["unsaid"]:
+            # Said in another language than the form's: what his own words mean among its options.
+            meant = await _off_loop(fill_meaning.meant, plan["unsaid"], words, user_id)
+            plan = form_map.checked(pending, rows, values, meant) if meant else plan
         for why in plan["refused"]:
             gate.refused.append(why)
             _note("browser_refused", {"site": site, "field": why["field"], "why": why["why"]}, ok=False)

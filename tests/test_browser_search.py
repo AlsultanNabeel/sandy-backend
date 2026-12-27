@@ -106,7 +106,16 @@ def test_a_search_answers_one_item_a_line_and_reads_what_the_list_hides():
     assert "a numbered list, one item a line, its name then its details" in task
     assert "Never put points under an item" in task
     assert "open that item's page on this site, or scroll and read the whole page" in task
-    assert "rather than saying it is not shown" in task
+    assert "Leave out a detail you still could not read" in task
+
+
+@pytest.mark.parametrize("language", ["ar", "en"])
+def test_a_search_adds_no_line_after_a_right_answer_and_never_calls_him_names(language):
+    # 27 Dec 2026: «ما لقيت تفاصيل ناقصة، كل الأسعار واضحة وما في أسعار خاصة للأعضاء» under a
+    # right answer, and «يا زلمة» at the head of a failure with «جرب من جهاز تاني».
+    task = browser_agent._task({"mode": browser_store.BROWSE, "goal": GOAL, "lang": language})
+    assert "otherwise nothing after the answer" in task and "one plain sentence" in task
+    assert "success false" in task and "no way of addressing him, no advice" in task
 
 
 def test_a_search_ends_with_what_it_read_and_no_link(monkeypatch):

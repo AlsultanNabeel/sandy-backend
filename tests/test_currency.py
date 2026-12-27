@@ -209,7 +209,8 @@ def test_a_rate_is_the_days_own_and_anything_else_is_none(monkeypatch):
     assert answers.calls == before + 1 and rates.rate("ILS", "ILS", day) == 1
 
 
-def test_the_app_logs_and_corrects_an_expense_by_the_same_rules(his, no_currency, client_for):
+def test_the_app_logs_and_corrects_an_expense_by_the_same_rules(his, no_currency, client_for, monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "s" * 40)
     app = client_for("userA")
 
     def log(**data):

@@ -18,7 +18,7 @@ his when he said each word that sets it apart from the field's other options («
 until he says those words). A time is his as he said it («3 pm», «الساعة 3 العصر») and is
 written as a time field takes it (`time_of`, HH:MM); a number of his («2 people») picks the
 option «2». What is refused is asked of him (`asked`), and the question before sending shows
-every field and which required one is empty (`summary`).
+what will be sent (`summary`).
 """
 
 from __future__ import annotations
@@ -32,6 +32,9 @@ from app.utils.nlp_normalizer import LATIN_DIGITS
 
 NOT_HIS, A_CHOICE, WRONG_FIELD = "not_his", "a_choice", "wrong_field"
 NAME, EMAIL, PHONE, DATE, TIME, NUMBER, TEXT = "name", "email", "phone", "date", "time", "number", "text"
+
+# A choice's options said to him when none is what he said, at most.
+OPTIONS_SAID = 8
 
 _URL = re.compile(r"https?://\S+|www\.\S+", re.I)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
@@ -345,15 +348,24 @@ def vet_choose(values: List[Dict[str, str]], label: str, checked: bool,
     return None if said and said <= own and alone else NOT_HIS
 
 
-def summary(fields: List[Dict[str, Any]]) -> str:
-    """Every field with its value, an empty one said, and a required empty one said so."""
-    shown = []
+def summary(fields: List[Dict[str, Any]], names: Optional[Dict[str, str]] = None) -> str:
+    """What the form sends, a field a line: its name and its value, a required empty one said so
+    and an optional empty one left out. A field's name and an option picked are said by
+    ``names`` (`fill_meaning.names`, his language); a value he gave is said as he gave it."""
+    names, shown = names or {}, []
     for f in fields:
-        value = str(f.get("value") or "").strip()
-        if not value:
-            value = lang.say("fill_empty_required" if f.get("required") else "fill_empty")
-        shown.append(f"{f.get('field') or '؟'}: {value}")
-    return lang.say("sep").join(shown)
+        value, name = str(f.get("value") or "").strip(), str(f.get("field") or "؟")
+        if value and f.get("options"):
+            value = lang.say("sep").join(names.get(o, o) for o in f["options"])
+        if value or f.get("required"):
+            shown.append(f"• {names.get(name, name)}: {value or lang.say('fill_empty_required')}")
+    return "\n".join(shown)
+
+
+def said_of(fields: Iterable[Dict[str, Any]]) -> List[str]:
+    """The page's own words `summary` shows: the names of the fields it shows and the options picked."""
+    shown = [f for f in fields if str(f.get("value") or "").strip() or f.get("required")]
+    return [w for f in shown for w in (str(f.get("field") or ""), *(f.get("options") or []))]
 
 
 def required_empty(fields: List[Dict[str, Any]]) -> List[str]:
@@ -361,7 +373,17 @@ def required_empty(fields: List[Dict[str, Any]]) -> List[str]:
     return [str(f.get("field") or "؟") for f in fields if f.get("required") and not str(f.get("value") or "").strip()]
 
 
-def asked(refused: List[Dict[str, str]]) -> str:
-    """What she did not write, because he did not give it: asked of him."""
-    names = list(dict.fromkeys(str(r.get("field") or "؟") for r in refused))
-    return lang.say("fill_asked", fields=lang.say("sep").join(f"«{n}»" for n in names))
+def asked(refused: List[Dict[str, Any]], names: Optional[Dict[str, str]] = None) -> str:
+    """What she did not write, asked of him: the fields he gave nothing for in one line, and each
+    choice none of whose options is what he said, with its options."""
+    names, plain, lines = names or {}, [], []
+    for r in {str(r.get("field") or "؟"): r for r in refused}.values():
+        name = names.get(str(r.get("field")), str(r.get("field") or "؟"))
+        if r.get("options"):
+            lines.append(lang.say("fill_asked_option", field=name, options=lang.say("sep").join(
+                names.get(o, o) for o in r["options"][:OPTIONS_SAID])))
+        else:
+            plain.append(f"«{name}»")
+    if plain:
+        lines.insert(0, lang.say("fill_asked", fields=lang.say("sep").join(plain)))
+    return "\n".join(lines)

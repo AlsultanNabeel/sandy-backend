@@ -17,7 +17,7 @@ from contextvars import ContextVar
 from typing import Iterator, List, Optional
 
 from app.brain import (
-    arabizi, lang_allowance, lang_connections, lang_files, lang_hub, lang_receipts, lang_self, lang_small,
+    arabizi, lang_allowance, lang_browser, lang_connections, lang_files, lang_hub, lang_receipts, lang_self, lang_small,
     lang_tasks, lang_times, lang_world,
 )
 from app.brain.lang_account import ACCOUNT
@@ -837,21 +837,8 @@ PHRASES = {
     # A fill (`features/browser_job`, `tools_browser.page_fill`).
     "fill_needs": {"ar": "قبل ما أبعت النموذج على {site}، ناقصني: {fields}. شو أحط فيهم؟",
                    "en": "Before I can send the form on {site}, I still need: {fields}. What should I put?"},
-    "fill_empty": {"ar": "فاضي", "en": "empty"},
-    "fill_empty_required": {"ar": "فاضي وهو مطلوب", "en": "empty, and it is required"},
-    "fill_asked": {"ar": "ما كتبت شي بـ{fields}: ما أعطيتني قيمته. قلّي شو أحط، أو قلّي اتركه.",
-                   "en": "I didn't write anything in {fields}: you didn't give me its value. Tell me what to "
-                         "put, or tell me to leave it."},
-    "fill_summary": {"ar": "أبعت النموذج على {site} بهالمعلومات: {fields}",
-                     "en": "send the form on {site} with these details: {fields}"},
-    "fill_held": {"ar": "عبّيت النموذج على {site}، وبستنى موافقتك.",
-                  "en": "I filled the form on {site}, and I'm waiting for your yes."},
     "fill_done": {"ar": "انبعت النموذج على {site} ✅ والموقع استلمه.",
                   "en": "The form on {site} was sent ✅ and the site accepted it."},
-    "fill_only": {"ar": "عبّيت النموذج على {site} ({fields}) وما بعتته، لأنه مسموحلي أعبّي بس بهالموقع. "
-                        "بتقدر تبعته إنت من «متصفح ساندي».",
-                  "en": "I filled the form on {site} ({fields}) and didn't send it: on this site I may only "
-                        "fill. You can send it yourself from «Sandy's browser»."},
     "fill_level_read": {"ar": "ما عندي إذن أعبّي على {site}: مسموحلي أقرا بس. إذا بدك، غيّر الإذن إنت من "
                               "شاشة المواقع: {link}",
                         "en": "I don't have permission to fill on {site}: I may only read there. If you want, "
@@ -1760,4 +1747,4 @@ PHRASES.update({
     "part_budget_over": {"ar": "تعدّيت ميزانية الشهر: صرفت {spent} من {limit}.",
                          "en": "You're past this month's budget: {spent} of {limit}."},
     "part_yes": {"ar": "اه", "en": "Yes"}, "part_no": {"ar": "لا", "en": "No"}, "part_undo": {"ar": "تراجع", "en": "Undo"},
-    **lang_allowance.PHRASES, **lang_world.PHRASES})
+    **lang_allowance.PHRASES, **lang_browser.PHRASES, **lang_world.PHRASES})

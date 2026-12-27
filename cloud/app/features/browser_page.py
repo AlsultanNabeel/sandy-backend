@@ -26,7 +26,8 @@ _NAME_JS = """(e) => {
   }"""
 # Every field of the page as it is filled, read back from it: its name, its value (the options
 # ticked of a group, the one picked of a list) and whether it is required; never a password or a
-# hidden field, and a file only when the form requires one and has none (``file``).
+# hidden field, and a file only when the form requires one and has none (``file``). ``options`` are
+# the page's own words in a value: what was picked, never what he typed.
 _FILLED_JS = """(() => {
   const name = %(name)s;
   const out = [], groups = {};
@@ -46,14 +47,14 @@ _FILLED_JS = """(() => {
       g.required = g.required || el.required;
       continue;
     }
-    const value = el.tagName.toLowerCase() === "select" ? [...el.selectedOptions].map((o) => o.text.trim()).join(", ")
-      : String(el.value || "");
-    out.push({field: name(el), value: value.slice(0, 200), required: !!el.required});
+    const picked = el.tagName.toLowerCase() === "select" ? [...el.selectedOptions].map((o) => o.text.trim()).filter(Boolean) : [];
+    const value = el.tagName.toLowerCase() === "select" ? picked.join(", ") : String(el.value || "");
+    out.push({field: name(el), value: value.slice(0, 200), required: !!el.required, ...(picked.length ? {options: picked} : {})});
   }
   for (const g of Object.values(groups)) out[g.at] = {
     // With no words of its own it is called by its boxes, never by the page's code name for it.
     field: g.field || g.all.slice(0, 3).join(" / "), value: g.field || g.all.length > 1 ? g.value.join(", ") : g.value.length ? "✓" : "",
-    required: g.required};
+    required: g.required, ...((g.field || g.all.length > 1) && g.value.length ? {options: g.value} : {})};
   return out.filter(Boolean);
 })()""" % {"name": _NAME_JS}
 # The field an action is on (a label's own control), and every choice the page offers: what
@@ -65,10 +66,18 @@ _FIELD_JS = """function () {
     if (label && label.control) el = label.control;
   }
   const name = %(name)s;
+  // The options beside this one, and what their group is called: what a choice is one of.
+  const own = el.tagName === "OPTION" ? el.closest("select") : el;
+  const group = own && own.tagName === "SELECT" ? [...own.options].filter((o) => o.value !== "").map((o) => o.text.trim())
+    : ["radio", "checkbox"].includes(el.type) && el.name ? [...(el.form || document).querySelectorAll("input")]
+      .filter((e) => e.name === el.name && e.type === el.type).map(name) : [];
+  const legend = el.closest("fieldset") && el.closest("fieldset").querySelector("legend");
+  const title = own !== el ? name(own) : (legend && legend.innerText.trim()) || "";
   const choices = [...document.querySelectorAll("input[type=radio], input[type=checkbox]")].map(name)
     .concat([...document.querySelectorAll("option")].map((o) => o.text.trim()));
   return {tag: el.tagName.toLowerCase(), type: (el.type || "").toLowerCase(), label: name(el), name: el.name || "",
-          id: el.id || "", autocomplete: el.autocomplete || "", checked: !!el.checked, choices};
+          id: el.id || "", autocomplete: el.autocomplete || "", checked: !!el.checked, choices, group, title,
+          multiple: el.type === "checkbox" || !!(own && own.multiple)};
 }""" % {"name": _NAME_JS}
 # What a click on this element does: «send» (one that names a send, or anything that submits a
 # form whatever its words: an input submit or image, a button in a form that is not type button
@@ -248,8 +257,9 @@ async def _sending(name: str, params: Dict[str, Any], browser_session, gate, cli
 
 async def _vetted(name: str, params: Dict[str, Any], browser_session, gate, client,
                   values: List[Dict[str, str]], picked: Optional[Dict[str, Any]] = None,
-                  browsing: bool = False) -> Optional[Dict[str, str]]:
-    """Why the agent's value or choice is not his (``{field, why}``), read from the element it
+                  browsing: bool = False) -> Optional[Dict[str, Any]]:
+    """Why the agent's value or choice is not his (``{field, why}``, a choice's with the ``option``
+    and the ``options`` it is one of), read from the element it
     is on (`_FIELD_JS`; for a click by place, the one under the point): a value typed, a box
     ticked, an option picked (`fill_values`). A search (``browsing``) types and picks the words of
     his request, never a value of his: only a password or a card field stops it."""
@@ -276,15 +286,21 @@ async def _vetted(name: str, params: Dict[str, Any], browser_session, gate, clie
                 "stop": browser_guard.secret(field)}
     if browsing:
         return None
+    called = str(field.get("label") or field.get("name") or "؟")
     if name == "input":
         why = fill_values.vet_type(values, str(params.get("text") or ""), field)
-    elif name == "select_dropdown":
-        why = fill_values.vet_choose(values, str(params.get("text") or ""), checked=False)
+        return {"field": called, "why": why} if why else None
+    if name == "select_dropdown":
+        option, checked = str(params.get("text") or ""), False
     elif field.get("type") in ("radio", "checkbox") or field.get("tag") == "option":
-        why = fill_values.vet_choose(values, str(field.get("label") or ""), checked=bool(field.get("checked")))
+        option, checked = str(field.get("label") or ""), bool(field.get("checked"))
+        called = str(field.get("title") or called)
     else:
         return None                       # a click on what is no choice: the gate watches it
-    return {"field": str(field.get("label") or field.get("name") or "؟"), "why": why} if why else None
+    why = fill_values.vet_choose(values, option, checked=checked)
+    group = list(field.get("group") or [])
+    return {"field": called, "why": why, "option": option, "multiple": bool(field.get("multiple")),
+            **({"options": group} if len(group) > 1 else {})} if why else None
 
 
 async def _commits(picked: Dict[str, Any], client, asks: str) -> bool:

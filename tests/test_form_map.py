@@ -108,7 +108,8 @@ def test_a_value_he_never_gave_is_refused_and_never_typed(language_said):
 def test_a_choice_that_is_no_option_of_its_field_is_refused():
     fields = _read("httpbin.html")["fields"]
     out = form_map.checked(fields, [{"field": "size", "value": "Huge"}], _his("size huge"))
-    assert out["ops"] == [] and out["refused"] == [{"field": "Pizza Size", "why": fill_values.NOT_HIS}]
+    assert out["ops"] == [] and out["refused"] == [
+        {"field": "Pizza Size", "why": fill_values.NOT_HIS, "options": ["Small", "Medium", "Large"]}]
 
 
 def test_a_choice_named_in_the_other_script_is_his_option():

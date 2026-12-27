@@ -12,6 +12,7 @@ from pymongo.errors import PyMongoError
 
 from app import config
 from app.db import get_db
+from app.features import browser_door
 from app.features.browser_agent import MAX_STEPS, NUDGES, STEP_S
 from app.features.browser_ask import HOLD_S
 from app.features.browser_job import (
@@ -61,6 +62,14 @@ def _tell_as(user_id: str, job_id: str) -> None:
                 logger.warning("[browser] a fill's end was not told", exc_info=True)
 
 
+def asked(row: Dict[str, Any]) -> str:
+    """A held fill's question as his chat and the live view both say it: what she did, then what
+    will be sent and whether to send it."""
+    from app.brain import confirm, lang
+    did = [lang.say("fill_held", site=row.get("site", ""))] if row.get("summary") else []
+    return "\n".join([*did, confirm.question(question(row))])
+
+
 def _tell(row: Dict[str, Any]) -> None:
     """A detached fill tells him what came of it in the chat he asked from (its question there,
     which his next message answers, or its result), in what she remembers of that chat, and on
@@ -84,7 +93,7 @@ def _tell(row: Dict[str, Any]) -> None:
             summary = question(row)
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, summary, ids=[row["id"]])
             pending.save(thread, uid, get_db(), held, None)
-            body = confirm.ask(held)
+            body = asked(row)
         elif row.get("reason") == TRUST and row.get("hosts"):
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, trust_question(row),
                                      ids=[TRUST_ID + str(row["id"])], destructive=False)
@@ -137,6 +146,12 @@ def _told_search(row: Dict[str, Any]) -> str:
         return lang.say("fill_handed", site=site)
     if reason in (browser_guard.PASSWORD, browser_guard.CARD, browser_guard.CAPTCHA, browser_guard.PAYMENT):
         return browser_guard.told(reason, site)
+    if reason in browser_door.WHY:
+        return lang.say(reason, site=site)
+    if reason == "not_found":
+        why = answer({"result": row.get("why")})
+        # «ما لقيت» alone is no reason: it is what the sentence already says.
+        return lang.say("browse_not_found", site=site, why=why) if len(why.split()) > 3 else lang.say("browse_none", site=site)
     if reason in _GATE_STOPS:
         return lang.say(f"browse_{reason}", site=site, host=row.get("host") or lang.say("another_site"))
     if reason == "orders":
@@ -250,6 +265,8 @@ def told(row: Dict[str, Any]) -> str:
     reason = row.get("reason") or ""
     if reason == "needs" and row.get("asked"):
         return row["asked"]
+    if reason in browser_door.WHY:
+        return lang.say(reason, site=site)
     if reason == "site_refused":
         if row.get("why"):
             return lang.say("fill_site_said", site=site, why=row["why"])

@@ -9,10 +9,11 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from pymongo.errors import PyMongoError
 
+from app.features import browser_said
 from app.features.browser_fast import READ_S, _READING_ERRORS, _off_loop, _put
 from app.features.browser_page import LOAD_S, _CHANGED_JS, _FILLED_JS, _filled_now, _spot
 from app.features.browser_sessions import _release, _session_left
@@ -78,7 +79,7 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
         # Her yes could not send here: no question, the page is his (a held request went nowhere,
         # answered with nothing, and the page stays as it was, filled).
         if not _save(row["_id"], was=RUNNING, status=HANDED,
-                     summary=_summary(_every_page(gate, filled), gate.refused)):
+                     summary=await browser_said.summed(gate, _every_page(gate, filled), user_id)):
             return {"status": _state(row["_id"]).get("status") or STOPPED}
         now = get(row["_id"]) or {}
         if now.get("detached"):
@@ -89,13 +90,13 @@ async def _hold(row, gate, client, tab: str, asked: Dict[str, Any], stopped: asy
     if files:
         # She has no file of his to put there: said before he is asked to send what cannot go.
         return {"status": FAILED, "reason": "needs", "asked": lang.say(
-            "fill_file", site=row["site"], fields=lang.say("sep").join(f"«{f}»" for f in files))}
+            "fill_file", site=row["site"], fields=await browser_said.listed(gate, files, user_id))}
     missing = fill_values.required_empty(filled)
     if missing:
         # All at once, before any question to send: his answer starts it again with them.
         return {"status": FAILED, "reason": "needs", "asked": lang.say(
-            "fill_needs", site=row["site"], fields=lang.say("sep").join(f"«{m}»" for m in missing))}
-    if not _save(row["_id"], was=RUNNING, status=HELD, summary=_summary(_every_page(gate, filled), gate.refused),
+            "fill_needs", site=row["site"], fields=await browser_said.listed(gate, missing, user_id))}
+    if not _save(row["_id"], was=RUNNING, status=HELD, summary=await browser_said.summed(gate, _every_page(gate, filled), user_id),
                  action=asked.get("label", ""), beat_at=_now()):
         # Stopped, or taken over, as she came to her question: that stands.
         return {"status": _state(row["_id"]).get("status") or STOPPED}
@@ -117,9 +118,10 @@ async def _asked_again(row, gate, asked: Dict[str, Any], before: List[Dict[str, 
         return
     filled = asked.get("filled") or before
     for f in his:
-        filled = _with_value(filled, str(f.get("field")), str(f.get("value") or ""))
+        filled = _with_value(filled, str(f.get("field")), str(f.get("value") or ""), f.get("options"))
     asked["filled"] = filled
-    if _save(row["_id"], was=HELD, summary=_summary(_every_page(gate, filled), gate.refused), told=None):
+    user_id = row.get("user_id")
+    if _save(row["_id"], was=HELD, summary=await browser_said.summed(gate, _every_page(gate, filled), user_id), told=None):
         await _off_loop(browser_told._tell, get(row["_id"]) or {})
 
 
@@ -137,7 +139,6 @@ async def _answer(row, gate, client, session: str, asked: Dict[str, Any], stoppe
             filled = asked.get("filled") or await _filled_now(client, session)
             filled = await _changed(row, gate, client, session, filled)
             asked["filled"] = filled
-            _save(row["_id"], summary=_summary(_every_page(gate, filled), gate.refused))
         if answer != APPROVED:
             return {"status": answer or STOPPED, **({} if answer else {"reason": "expired"})}
         return await _act(row, gate, client, session, asked, user_id)
@@ -209,7 +210,7 @@ async def _changed(row: Dict[str, Any], gate, client, session: str,
     path fills a field (`_put`, the gate told first): each value his (`form_map.checked`), each
     field one the page shows (`form_map.field_named`); ``filled`` as it is after them. What came of each
     is written back (`changed`)."""
-    from app.brain import fill_values, form_map
+    from app.brain import fill_meaning, fill_values, form_map
     from app.integrations import browser_cdp
     from app.integrations.browser_cdp import within
     from app.utils.ltm_crypto import decrypt_field
@@ -233,9 +234,16 @@ async def _changed(row: Dict[str, Any], gate, client, session: str,
     for one in asked:
         values += [v for v in fill_values.his_values(one["said"]) if v not in values]
         said += [m for m in one["said"] if m not in said]
-        found = form_map.field_named(forms, one["field"])
+        found = form_map.field_named(forms, browser_said.page_name(gate, one["field"]))
         field = found.get("field")
-        plan = form_map.checked([field], [{"field": field["key"], "value": one["value"]}], values) if field else {}
+        rows = [{"field": field["key"], "value": one["value"]}] if field else []
+        plan = form_map.checked([field], rows, values) if field else {}
+        if plan.get("unsaid"):
+            # Said in another language than the form's: the words of this change alone, never what
+            # he had asked for before it.
+            meant = await _off_loop(fill_meaning.meant, plan["unsaid"], fill_meaning.of_change(one["value"], one["said"]),
+                                    row.get("user_id"))
+            plan = form_map.checked([field], rows, values, meant) if meant else plan
         why = ("no_field" if not field else plan["refused"][0]["why"] if plan["refused"]
                else "" if plan["ops"] else "no_field")
         label = (field or {}).get("label") or (field or {}).get("key") or one["field"]
@@ -244,13 +252,17 @@ async def _changed(row: Dict[str, Any], gate, client, session: str,
                 "expression": form_map.form_js(found["form"])}, session_id=session))).get("result") or {}).get("objectId")
             if the_form:
                 await _put(client, session, gate, the_form, plan["ops"][0], label)
-                filled = _with_value(filled, label, form_map.said(plan["ops"][0]))
+                filled = _with_value(filled, label, *_now_said(filled, label, plan["ops"][0]))
                 gate.refused[:] = [r for r in gate.refused if fill_values._norm(r.get("field")) != fill_values._norm(label)]
             else:
                 why = "no_field"
         _note("browser_change", {"site": row["site"], "field": label, "why": why}, ok=not why)
-        results.append({"id": one["id"], "ok": not why, "field": label, "why": why})
-    _save(row["_id"], values=json.dumps(values, ensure_ascii=False), said=json.dumps(said, ensure_ascii=False))
+        results.append({"id": one["id"], "ok": not why, "field": gate.names.get(label, label), "why": why})
+    # The question as it stands now is on the row before the change is said made: he is shown it
+    # the moment it is (`tools_browser.fill_change`).
+    asks = {"summary": await browser_said.summed(gate, _every_page(gate, filled), row.get("user_id"))} \
+        if now.get("status") == HELD else {}
+    _save(row["_id"], values=json.dumps(values, ensure_ascii=False), said=json.dumps(said, ensure_ascii=False), **asks)
     try:
         coll.update_one({"_id": str(row["_id"])}, {"$push": {"changed": {"$each": results}}})
     except PyMongoError:
@@ -258,14 +270,28 @@ async def _changed(row: Dict[str, Any], gate, client, session: str,
     return filled
 
 
-def _with_value(filled: List[Dict[str, Any]], label: str, value: str) -> List[Dict[str, Any]]:
-    """``filled`` with the field ``label`` now ``value`` (added when the page's read-back missed it)."""
+def _now_said(filled: List[Dict[str, Any]], label: str, op: Dict[str, Any]) -> Tuple[str, Optional[List[str]]]:
+    """A changed field's value and the options in it: a box ticked is one more beside those ticked before."""
+    from app.brain import fill_values, form_map
+    options = op.get("labels")
+    if op.get("kind") == "checkbox":
+        had = [o for f in filled if fill_values._norm(f.get("field")) == fill_values._norm(label)
+               for o in f.get("options") or []]
+        options = list(dict.fromkeys([*had, *options]))
+    return (", ".join(options) if options else form_map.said(op)), options
+
+
+def _with_value(filled: List[Dict[str, Any]], label: str, value: str,
+                options: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """``filled`` with the field ``label`` now ``value`` (added when the page's read-back missed it),
+    ``options`` the ones picked when it is a choice."""
+    now = {"value": value, **({"options": options} if options else {})}
     from app.brain import fill_values
     def same(f: Dict[str, Any]) -> bool:
         return fill_values._norm(f.get("field")) == fill_values._norm(label)
     if not any(same(f) for f in filled):
-        return [*filled, {"field": label, "value": value}]
-    return [dict(f, value=value) if same(f) else f for f in filled]
+        return [*filled, {"field": label, **now}]
+    return [{**{k: v for k, v in f.items() if k != "options"}, **now} if same(f) else f for f in filled]
 
 
 def _expired(job_id: str, waited_s: float = HOLD_S) -> Optional[Dict[str, Any]]:
@@ -449,14 +475,6 @@ def _every_page(gate, filled: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         out.pop(str(f.get("field")), None)
         out[str(f.get("field"))] = f
     return list(out.values())
-
-
-def _summary(filled: List[Dict[str, Any]], refused: Optional[List[Dict[str, str]]] = None) -> str:
-    """Every field with its value, a required empty one said so; and what she did not write
-    because he did not give it, asked of him."""
-    from app.brain import fill_values
-    said = fill_values.summary(filled)
-    return f"{said}\n{fill_values.asked(refused)}" if refused else said
 
 
 def _breach(gate) -> Dict[str, Any]:

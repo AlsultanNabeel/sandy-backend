@@ -304,9 +304,9 @@ def test_a_slow_fill_goes_on_in_the_background_and_asks_in_his_chat(world, monke
     assert held["steps"][0]["tool"] == "page_fill" and held["steps"][0]["ids"] == [out["job"]]
     chat = {"messages": chat_lines(brain_db, C9)}
     assert chat["messages"][-1]["role"] == "sandy"
-    assert "Are you sure you want to send the form" in chat["messages"][-1]["text"]
+    assert "Shall I send it? (yes/no)" in chat["messages"][-1]["text"]
     _wait_for(lambda: pushed)                  # the push goes after the question is kept
-    assert "send the form" in pushed[0]
+    assert "I filled the form" in pushed[0]
     assert brain_db["sandy_task_results"].count_documents({}) == 0 and world.sent_notes == []
 
 

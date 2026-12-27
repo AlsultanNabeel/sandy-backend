@@ -133,9 +133,9 @@ def test_a_fill_only_begun_is_said_begun_in_the_codes_words(on, monkeypatch, lan
 
 
 @pytest.mark.parametrize("language, preface, words", [
-    ("ar", "ما قدرت أعبّي النموذج لأنه النظام مستنّي تأكيدك.", "عبّيت النموذج على httpbin.org، وبستنى موافقتك."),
+    ("ar", "ما قدرت أعبّي النموذج لأنه النظام مستنّي تأكيدك.", "عبّيت النموذج على httpbin.org."),
     ("en", "I couldn't fill the form because the system is waiting for your confirmation.",
-     "I filled the form on httpbin.org, and I'm waiting for your yes.")])
+     "I filled the form on httpbin.org.")])
 def test_a_held_fill_is_said_filled_in_the_codes_words_before_its_question(on, monkeypatch, language, preface, words):
     # 6 Dec: «ما قدرت أعبّي النموذج لأنه النظام مستنّي تأكيدك» before the question of a form it had filled.
     def fill(args, ctx):
@@ -148,7 +148,7 @@ def test_a_held_fill_is_said_filled_in_the_codes_words_before_its_question(on, m
                                 text_reply(preface)), "عبّيلي النموذج" if language == "ar" else "fill the form")
     said = state["final_response"]
     assert preface not in said and said.startswith(words), said
-    assert "Nabeel" in said.split("\n")[-1]
+    assert "Nabeel" in said and said.split("\n")[-1] == ("أبعته؟ (اه/لأ)" if language == "ar" else "Shall I send it? (yes/no)")
 
 
 @pytest.mark.parametrize("language, claim, real", [
@@ -161,12 +161,13 @@ def test_a_fill_said_done_while_its_tool_reads_it_running_is_replaced(on, langua
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
-def test_a_fills_question_is_one_sentence_last_with_its_note_before_it(language):
+def test_a_fills_question_is_short_and_last_with_what_goes_and_its_note_before_it(language):
     # 12 Nov: «…قلّي شو أحط، أو قلّي اتركه.؟ (اه/لأ)».
     from app.brain import confirm, fill_values
     with lang.using(language):
         note = fill_values.asked([{"field": "Telephone"}])
-        q = confirm.question(lang.say("fill_summary", site="httpbin.org", fields="Customer name: Nabeel") + "\n" + note)
-    first, last = q.split("\n")
-    assert first == note and last.endswith("(اه/لأ)" if language == "ar" else "(yes/no)")
-    assert ".؟" not in q and ".?" not in q and "Nabeel" in last
+        q = confirm.question(lang.say("fill_summary", site="httpbin.org", fields="• Customer name: Nabeel\n" + note))
+    head, field, left, last = q.split("\n")
+    assert field == "• Customer name: Nabeel" and left == note
+    assert last == ("أبعته؟ (اه/لأ)" if language == "ar" else "Shall I send it? (yes/no)")
+    assert head == ("هاد اللي رح ينبعت:" if language == "ar" else "This is what will be sent:")

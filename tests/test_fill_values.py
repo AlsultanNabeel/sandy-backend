@@ -121,13 +121,24 @@ FIELDS = [{"field": "Customer name", "value": "نبيل", "required": True},
           {"field": "Pizza Size", "value": "Large", "required": False}]
 
 
-@pytest.mark.parametrize("language, empty, required", [("ar", "فاضي", "فاضي وهو مطلوب"),
-                                                        ("en", "empty", "empty, and it is required")])
-def test_the_question_shows_every_field_and_which_required_one_is_empty(language, empty, required):
+@pytest.mark.parametrize("language, required", [("ar", "فاضي وهو مطلوب"), ("en", "empty, and it is required")])
+def test_the_question_shows_what_goes_a_field_a_line_and_a_required_one_that_is_empty(language, required):
     with lang.using(language):
         said = FV.summary(FIELDS)
-    assert "Customer name: نبيل" in said and "Pizza Size: Large" in said
-    assert f"Telephone: {required}" in said and f"E-mail address: {empty}" in said
+    assert said.split("\n") == ["• Customer name: نبيل", f"• Telephone: {required}", "• Pizza Size: Large"]
+
+
+def test_a_picked_option_is_said_in_his_language_and_what_he_typed_as_he_gave_it():
+    names = {"Pizza Size": "حجم البيتزا", "Large": "كبير", "Customer name": "الاسم"}
+    fields = [{"field": "Customer name", "value": "Large"},
+              {"field": "Pizza Size", "value": "Large", "options": ["Large"]}]
+    assert FV.summary(fields, names) == "• الاسم: Large\n• حجم البيتزا: كبير"
+
+
+@pytest.mark.parametrize("language, words", [("ar", "الموجود: Small، Large"), ("en", "it has: Small, Large")])
+def test_a_choice_with_no_option_of_his_is_asked_with_its_options(language, words):
+    with lang.using(language):
+        assert words in FV.asked([{"field": "Size", "why": FV.NOT_HIS, "options": ["Small", "Large"]}])
 
 
 @pytest.mark.parametrize("language, words", [("ar", "ما كتبت"), ("en", "I didn't write")])

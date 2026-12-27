@@ -56,7 +56,7 @@ def test_a_held_fill_changes_the_field_asks_the_same_question_and_his_yes_sends_
     [job] = _fill(language)["ids"]
     holder = _page(world)
     out = _change(message, "الإيميل" if language == "ar" else "Email", "x@example.com", language)
-    assert out["ok"] and words in out["reply"] and "x@example.com" in out["reply"].split("\n")[-1]
+    assert out["ok"] and words in out["reply"] and "• Email: x@example.com" in out["reply"]
     assert _set(holder) == [{"key": "email", "kind": "email", "text": "x@example.com"}]
     row = _job(job)
     assert row["status"] == browser_store.HELD and "Email: x@example.com" in row["summary"]

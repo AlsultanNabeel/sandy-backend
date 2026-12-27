@@ -151,7 +151,8 @@ class Gate:
         # What he filled, read before the agent's last click or key (a held page cannot be read).
         self.filled: List[Dict[str, Any]] = []
         # What the agent tried to write or pick that he never gave (`fill_values`): asked of him.
-        self.refused: List[Dict[str, str]] = []
+        self.refused: List[Dict[str, Any]] = []
+        self.names: Dict[str, str] = {}      # the page's words in his language (`browser_said`)
         # The field the agent's last action was on, and the last one it wrote in (`state_line`).
         self.last_field = ""
         self.at = ""

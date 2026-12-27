@@ -113,14 +113,14 @@ def view(job_id: str) -> Optional[Dict[str, Any]]:
     and the question it waits on, word for word as the chat asked it (``ask``: its question to
     send, or the fields it needs), in his language; None when it is not his."""
     from app.features import browser_told
-    from app.brain import confirm, lang
+    from app.brain import lang
     row = get(job_id)
     if not row:
         return None
     ask = None
     with lang.using(row.get("lang") or lang.AR):
         if row.get("status") == HELD and not row.get("closed_at"):
-            ask = {"kind": "confirm", "text": confirm.question(browser_told.question(row))}
+            ask = {"kind": "confirm", "text": browser_told.asked(row)}
         elif row.get("reason") == "needs" and row.get("asked"):
             ask = {"kind": "needs", "text": row["asked"]}
         is_open = row.get("status") in OPEN and not row.get("closed_at")

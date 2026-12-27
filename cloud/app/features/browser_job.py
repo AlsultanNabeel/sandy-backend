@@ -328,9 +328,13 @@ async def _watching(job_id: str, user_id: str, stopped: asyncio.Event) -> None:
             stopped.set()
 
 
+# A search's ends that say it read nothing he asked for.
+NOTHING_READ = ("not_found", "unfinished")
+
+
 async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
     from app.brain import browser_gate, browser_gate_urls, browser_guard
-    from app.features import browser_sites, web_page, page_hidden
+    from app.features import browser_door, browser_sites, web_page, page_hidden
     from app.integrations import browser_cdp, driver_link, steel_client
     client, beat = None, asyncio.ensure_future(_beating(row["_id"]))
     driver_link.begin(row["_id"], row["steel_id"])
@@ -373,6 +377,10 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
         if why:
             _note("browser_forbidden", {"site": row["site"], "why": why}, ok=False)
             outcome = {"status": FAILED, "reason": why}
+            return outcome
+        shut = await browser_door.closed(row, gate, client, tab)
+        if shut:
+            outcome = shut
             return outcome
         # Read as the browser drew it: hidden words that give orders stop the fill before any step.
         seen = web_page.extract(str(await browser_cdp.evaluate(client, tab, page_hidden.MARK_HIDDEN_JS) or ""), row["url"])
@@ -463,6 +471,9 @@ async def _drive(row: Dict[str, Any], user_id: str) -> Dict[str, Any]:
                 asked.clear()
                 stopped.clear()
                 continue
+            if outcome.get("reason") in NOTHING_READ and browsing:
+                # The page it ended on may be a refusal that came after the first page.
+                outcome = await browser_door.closed(row, gate, client, tab, wait_s=0) or outcome
             if outcome.get("status") != RUNNING:
                 # A search is never begun again as a fill: it is not asked about other hosts.
                 return outcome if browsing else _trusting(row, gate, outcome)

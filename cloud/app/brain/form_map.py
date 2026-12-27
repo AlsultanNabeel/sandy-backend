@@ -23,7 +23,7 @@ import hashlib
 import json
 import re
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from bs4 import BeautifulSoup
 
@@ -269,15 +269,20 @@ def table(text: str) -> List[Dict[str, str]]:
             for r in rows or [] if isinstance(r, dict)]
 
 
-def checked(fields: List[Dict[str, Any]], rows: List[Dict[str, str]],
-            values: List[Dict[str, str]]) -> Dict[str, Any]:
+def checked(fields: List[Dict[str, Any]], rows: List[Dict[str, str]], values: List[Dict[str, str]],
+            meant: Optional[Dict[str, Dict[str, str]]] = None) -> Dict[str, Any]:
     """The table as the code lets it go: ``ops`` (each field once: its text, or the option values
     chosen), ``refused`` (a value or choice not his, or no option of that field: ``{field,
-    why}``), and ``missing`` (the labels of required fields left empty)."""
+    why}``, a choice's with its ``options``), ``unsaid`` (the choice fields refused, for
+    `fill_meaning.meant`) and ``missing`` (the labels of required fields left empty). ``meant``
+    is the options his words name by meaning (`{key: {option: his words}}`), taken as his."""
     by_key = {f["key"]: f for f in fields}
     every_choice = [o for f in fields for o in f.get("options") or []]
     ops: Dict[str, Dict[str, Any]] = {}
-    refused: List[Dict[str, str]] = []
+    refused: List[Dict[str, Any]] = []
+    unsaid: Dict[str, Dict[str, Any]] = {}
+    meant = meant or {}
+    rows = [*rows, *({"field": k, "value": o} for k, options in meant.items() for o in options)]
     for row in rows:
         field = by_key.get(row["field"])
         value = row["value"].strip()
@@ -292,12 +297,15 @@ def checked(fields: List[Dict[str, Any]], rows: List[Dict[str, str]],
         label = field["label"] or field["key"]
         if field["kind"] in CHOICES:
             at = next((i for i, o in enumerate(field["options"]) if fill_values._same(o, value)), None)
-            if at is None:
-                refused.append({"field": label, "why": fill_values.NOT_HIS})
-                continue
-            why = fill_values.vet_choose(values, field["options"][at], checked=False, options=field["options"])
-            if why:
-                refused.append({"field": label, "why": why})
+            his = meant.get(field["key"]) or {}
+            if at is None and any(fill_values._same(value, words) for words in his.values()):
+                continue                      # his own words, and the option they name is taken
+            if at is None or (field["options"][at] not in his and fill_values.vet_choose(
+                    values, field["options"][at], checked=False, options=field["options"])):
+                if at is not None and his:
+                    continue                  # another option was his
+                refused.append({"field": label, "why": fill_values.NOT_HIS, "options": field["options"]})
+                unsaid[field["key"]] = field
                 continue
             op = ops.setdefault(field["key"], {"key": field["key"], "kind": field["kind"], "values": [],
                                                "labels": []})
@@ -323,7 +331,7 @@ def checked(fields: List[Dict[str, Any]], rows: List[Dict[str, str]],
             continue
         ops[field["key"]] = {"key": field["key"], "kind": field["kind"], "text": text}
     missing = [f["label"] or f["key"] for f in fields if f.get("required") and f["key"] not in ops]
-    return {"ops": list(ops.values()), "refused": refused, "missing": missing}
+    return {"ops": list(ops.values()), "refused": refused, "missing": missing, "unsaid": list(unsaid.values())}
 
 
 def new_fields(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

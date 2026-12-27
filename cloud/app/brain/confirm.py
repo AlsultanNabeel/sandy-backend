@@ -59,10 +59,17 @@ def with_step(held: Optional[Dict[str, Any]], name: str, args: Dict[str, Any],
     return out
 
 
+# How a question of ours ends, in either language.
+_ANSWERS = ("(اه/لأ)", "(yes/no)")
+
+
 def question(summary: str) -> str:
     """«متأكد إنك بدك …؟ (اه/لأ)» of the summary's first line; its other lines (a fill's «I left
-    this empty, tell me what to put») said before it, so the question is one sentence and last."""
+    this empty, tell me what to put») said before it, so the question is one sentence and last.
+    A summary that ends with a question of its own is said as it is, but its first line."""
     first, *notes = [line for line in str(summary).split("\n") if line.strip()] or [""]
+    if notes and notes[-1].rstrip().endswith(_ANSWERS):
+        return "\n".join(notes)             # it asks in its own words (`lang` «fill_summary»)
     asked = lang.say("confirm_question", summary=first.strip().rstrip(".،,;:!؟? "))
     return "\n".join([*notes, asked])
 
