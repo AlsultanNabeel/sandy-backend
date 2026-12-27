@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from pymongo.errors import PyMongoError
 
@@ -520,15 +520,24 @@ def _corrects(message: str) -> bool:
     return any(f" {confirm._norm_answer(w)} " in said for w in S.CORRECTION)
 
 
-def before_turn(ctx: TurnCtx) -> None:
+def trials(user_id: str, thread_id: str) -> List[Dict[str, Any]]:
+    """The drafts on trial that his next message in this conversation counts (`before_turn`)."""
+    if not thread_id or not offered(user_id):
+        return []
+    try:
+        return S.trials_in(thread_id)
+    except PyMongoError:  # a trial is never worth a failed turn
+        logger.warning("[skills] the trials could not be read", exc_info=True)
+        return []
+
+
+def before_turn(ctx: TurnCtx, waiting: Iterable[Dict[str, Any]]) -> None:
     """The next message after a draft's trial in this conversation counts it: a correction fails
     it, anything else is a success; the second success turns it on when he allowed it, and the
     reply says so in the code's words."""
-    if not ctx.thread_id or not offered(ctx.user_id):
-        return
     corrected = _corrects(ctx.message)
     try:
-        for row in S.trials_in(ctx.thread_id):
+        for row in waiting:
             if S.settle_trial(row, corrected=corrected, user_id=ctx.user_id):
                 ctx.artifacts.setdefault("notices", []).append(
                     lang.say("skill_auto_activated", name=row.get("name", "")))

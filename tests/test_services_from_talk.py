@@ -372,7 +372,7 @@ def test_on_a_call_the_offer_waits_in_the_app(net):
     assert "Services screen" in run("services", t, action="offer", service="Notion")["note"]
     assert "connect" not in t.artifacts and [r["key"] for r in C.left()] == ["notion"]
     with lang.using("ar"):
-        waiting = [i for i in hub._waiting("userA") if i["kind"] == "connect"]
+        waiting = [i for i in hub.read("userA")["waiting"] if i["kind"] == "connect"]
     assert [(i["id"], i["actions"]) for i in waiting] == [("notion", ["open", "refuse"])]
 
 

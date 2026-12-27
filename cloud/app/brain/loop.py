@@ -361,17 +361,25 @@ def _fast(message: str, ctx: TurnCtx) -> Optional[Dict[str, Any]]:
             "tools": [fc["name"]], "fast": True}
 
 
+def first_reads(message: str, user_id: str, thread_id: str, attachments=None) -> Tuple[Callable, Callable]:
+    """What a turn waits on before anything else, to be read at once: the drafts on trial here
+    (`run_turn`'s ``trials``) and its model step (``complete``)."""
+    return (lambda: tools_skills.trials(user_id, thread_id),
+            lambda: router.for_user(user_id, "" if attachments else message))
+
+
 def run_turn(message: str, user_id: str, chat_id: str, *,
              pending_state: Optional[Dict[str, Any]] = None,
              conversation_id: Optional[str] = None,
              attachments: Optional[List[Dict[str, Any]]] = None,
              complete: Optional[Callable] = None, client_msg_id: str = "",
              answer: str = "", history: Optional[List[Dict[str, Any]]] = None,
+             trials: Optional[List[Dict[str, Any]]] = None,
              deferred: bool = False, claim: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
     """One turn. ``answer`` (yes | no) is his answer to the held question given from the hub's
     button, taken as it is, never read from the words (`features/hub.answer`). ``history`` is
     what the prompt sees of the conversation (`stm.history`'s second part) when the caller
-    read it already, side by side with the held confirmation. ``claim`` takes the held question
+    read it already, side by side with the held confirmation and `first_reads`. ``claim`` takes the held question
     by its nonce before a yes runs it, False when another turn already did (`pending.claim`); the
     hub claims it itself.
 
@@ -384,9 +392,12 @@ def run_turn(message: str, user_id: str, chat_id: str, *,
     with turn_scope(), trace_store.using(trace), lang.using(lang.of(message)), \
             lang.naming(), events.using_source("chat"):
         try:
+            if trials is None or complete is None:
+                mine, step = first_reads(message, user_id, str(conversation_id or chat_id), attachments)
+                trials, complete = (f.result() for f in at_once(mine, (lambda: complete) if complete else step))
             state = _run_turn(message, user_id, chat_id, pending_state=pending_state,
                               conversation_id=conversation_id, attachments=attachments or [],
-                              complete=complete or router.for_user(user_id, "" if attachments else message),
+                              complete=complete, trials=trials,
                               client_msg_id=client_msg_id, history=history,
                               turn_id=trace.id, answer=answer, claim=claim)
         finally:
@@ -433,7 +444,7 @@ def _joined(body: str, question: str) -> str:
 
 def _run_turn(message, user_id, chat_id, *, pending_state,
               conversation_id, attachments, complete, client_msg_id, history,
-              turn_id, answer="", claim=None) -> Dict[str, Any]:
+              turn_id, answer="", claim=None, trials=()) -> Dict[str, Any]:
     t0 = time.perf_counter()
     began = datetime.now(timezone.utc)
     thread_id = str(conversation_id or chat_id)
@@ -449,7 +460,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
         # A message with no letters («2», «👍») answers in the language the conversation is in.
         lang.settle(lang.of(message, fallback=lang.of(said_with.last_user_line(history))))
         # A draft's trial in this conversation is counted by this message (`tools_skills`).
-        tools_skills.before_turn(ctx)
+        tools_skills.before_turn(ctx, trials)
     # Everything the turn writes is journaled, a confirmed «yes» included, so a rewritten
     # or edited reply can take it all back.
     with blocks_base.journal() as effects, changes.recording(ctx.turn_id):
@@ -708,11 +719,9 @@ def _with_suggestion(outcome: Dict[str, Any], ctx: TurnCtx, message: str,
     return outcome
 
 
-def _brief(message: str, ctx: TurnCtx) -> Optional[Dict[str, Any]]:
-    """His day's brief, when this chat message greets her and the switch is on (`day_brief`);
-    None when there is nothing new to tell, and she only answers the greeting."""
-    if ctx.source != "chat" or not day_brief.greets(message) or not day_brief.offered(ctx.user_id):
-        return None
+def _brief(ctx: TurnCtx) -> Optional[Dict[str, Any]]:
+    """His day's brief, for a message that greets her (`day_brief`); None when there is nothing
+    new to tell, and she only answers the greeting."""
     t0 = time.perf_counter()
     try:
         brief = day_brief.compose(ctx.user_id)
@@ -774,15 +783,18 @@ def _answer(outcome, message, ctx, user_id, thread_id, history, complete,
             outcome = _fast(message, ctx)
     if outcome is None:
         try:
+            # On a greeting, his day's brief is read beside the prompt's own reads.
             with turn_timing.step("brief"):
-                brief = _brief(message, ctx)
+                greeted = day_brief.greets(message) and day_brief.offered(ctx.user_id)
+                briefing = at_once(lambda: _brief(ctx))[0] if greeted else None
             told: List[Dict[str, Any]] = []
             memory: List[str] = []
             with turn_timing.step("prompt"):
                 steady, changing = context.build_system(user_id, message, history,
                                                         thread_id=thread_id,
                                                         told=told, memory=memory,
-                                                        brief=day_brief.brief_block(brief))
+                                                        brief=(lambda: day_brief.brief_block(briefing.result())) if greeted else None)
+                brief = briefing.result() if greeted else None
                 past = past_turns.messages(history, users_store.dialect_changed_at(user_id))
                 tools_browser.remembered(ctx, [*memory, *(m["content"] for m in past)])
                 live = "" if attachments else self_answer.reading(message, ctx)

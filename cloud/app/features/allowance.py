@@ -151,36 +151,39 @@ def month(user_id: str) -> Dict[str, Any]:
             "by": {k: float((row.get("by") or {}).get(k) or 0) for k in KINDS}}
 
 
-def over(user_id: str) -> bool:
-    """Whether his allowance is used up; False when it cannot be read."""
+def state(user_id: str) -> str:
+    """Where he is in this month's allowance; UNLIMITED when it cannot be read."""
     if not user_id or get_db() is None:
-        return False
+        return UNLIMITED
     try:
-        limit = limit_for(user_id)
-        return limit > 0 and float(_row(user_id).get("usd") or 0) >= limit
+        return month(user_id)["state"]
     except PyMongoError:
         logger.warning("[allowance] not read for %s: not limited", user_id, exc_info=True)
-        return False
+        return UNLIMITED
 
 
-def notice(user_id: str, where: str) -> Optional[Dict[str, str]]:
+def over(user_id: str) -> bool:
+    """Whether his allowance is used up; False when it cannot be read."""
+    return state(user_id) == OVER
+
+
+def notice(user_id: str, where: str, now: str = "") -> Optional[Dict[str, str]]:
     """That he is near the end of it, or that he reached it, once a month each in the chat and on
     a call (``where``: chat | voice): {state, text}, or None. In the chat it is the app's line
-    under the reply, apart from her words, which may be about anything."""
+    under the reply, apart from her words, which may be about anything. ``now``: his `state` when
+    the caller has read it."""
     from app.brain import lang
-    if not user_id or get_db() is None:
+    now = now or state(user_id)
+    if now not in (NEARLY, OVER):
         return None
     try:
-        state = month(user_id)["state"]
-        if state not in (NEARLY, OVER):
-            return None
         told = get_db()[COLLECTION].update_one(
-            {"_id": _key(user_id), f"told.{state}_{where}": {"$exists": False}},
-            {"$set": {f"told.{state}_{where}": _now()}})
+            {"_id": _key(user_id), f"told.{now}_{where}": {"$exists": False}},
+            {"$set": {f"told.{now}_{where}": _now()}})
     except PyMongoError:
         logger.warning("[allowance] the notice was not read for %s", user_id, exc_info=True)
         return None
-    return {"state": state, "text": lang.say(f"allowance_{state}")} if told.modified_count else None
+    return {"state": now, "text": lang.say(f"allowance_{now}")} if told.modified_count else None
 
 
 def for_user(user_id: str) -> Dict[str, Any]:

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from pymongo.errors import PyMongoError
 
@@ -752,7 +752,8 @@ def reply_language(message: str) -> str:
 def build_system(user_id: str, message: str,
                  history: Optional[List[Dict[str, Any]]] = None, *,
                  thread_id: str = "", told: Optional[List[Dict[str, Any]]] = None,
-                 memory: Optional[List[str]] = None, brief: str = "") -> Tuple[str, str]:
+                 memory: Optional[List[str]] = None,
+                 brief: Optional[Callable[[], str]] = None) -> Tuple[str, str]:
     """(the steady part, the changing part) of the prompt. The steady part (the persona, the
     rules, the channel line, his skills, his rules, the profile and the facts) changes only
     when he changes one of them; the changing part (what is open now, his tables and pages,
@@ -763,8 +764,7 @@ def build_system(user_id: str, message: str,
     The channel line comes after the persona, so it wins over a persona written for voice.
     ``told`` is given what his tasks found that he had not seen and this prompt tells him
     (`untold_results`); ``memory`` what of his memory went in (`tools_browser.remembered`).
-    ``brief``, his day's brief on a greeting (`features/day_brief.brief_block`), takes the
-    results' place: it holds them, so with it none are read here.
+    ``brief`` gives his day's brief on a greeting, read beside this with what his tasks found.
 
     Every block is read at once (`thread_pool.at_once`) and put where it always stood; as
     before, the first block that fails leaves it and the blocks after it out."""
@@ -839,7 +839,7 @@ def build_system(user_id: str, message: str,
         memory.extend(parts[remembered:] + changing)
     changing.append(time_awareness_block(history))
     # Last but the language: the clock's greeting rule before it would win otherwise.
-    changing.append(brief or results_block(list(results)))
+    changing.append(brief() if brief else results_block(list(results)))
     if lang.of(message, fallback=lang.current()) != lang.EN:
         changing.append(dialect_line(user_id))
     changing.append(reply_language(message))

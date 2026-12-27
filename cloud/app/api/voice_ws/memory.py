@@ -10,6 +10,7 @@ from app.api.voice_ws._config import logger
 from app.brain import essentials, stm
 from app.brain.context import RECENT_TURNS
 from app.features import allowance
+from app.utils import request_cache
 
 # Session identity, channel (robot vs app call) and speaker name live in context
 # variables: per async task, safe across concurrent sessions. They don't reach
@@ -190,8 +191,9 @@ def _allowance_lines(who: str) -> str:
     """This month's allowance used: she has few tools on this call (`essentials.NOTE`). Near its
     end or just reached, she tells him once, never when he is upset. A call is never refused
     for it nor cut: its minutes a day bound it as always."""
-    told = allowance.notice(who, "voice")
-    lines = [essentials.NOTE] if allowance.over(who) else []
+    state = allowance.state(who)
+    told = allowance.notice(who, "voice", state)
+    lines = [essentials.NOTE] if state == allowance.OVER else []
     if told is not None:
         lines.append(f"[خبّريه مرة وحدة بهالمكالمة، لما يكون الوقت مناسب وبلطف: «{told['text']}». "
                      "إذا متضايق، ولا كلمة عنه.]")
@@ -220,7 +222,8 @@ def session_context_for(user_id: str, channel: str, label: str,
     set_voice_identity(user_id)
     set_voice_channel(channel)
     set_voice_speaker_label(label)
-    with active_user_profile_context(as_user(user_id) if user_id else None):
+    # His account row, which most of these reads start from, is read once for them all.
+    with request_cache.scope(), active_user_profile_context(as_user(user_id) if user_id else None):
         return session_context(history, live)
 
 
