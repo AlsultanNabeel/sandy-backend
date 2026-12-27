@@ -20,6 +20,18 @@ PHRASES = {
                     "en": "I'm still in the browser on what you asked for before. I can start this one when it's done, or tell me to stop that."},
     "fault_timeout": {"ar": "الصفحة طوّلت وما ردّت", "en": "the page took too long to answer"},
     "fault_browser": {"ar": "انقطع المتصفح", "en": "the browser dropped"},
+    "fault_no_browser": {"ar": "المتصفح ما اشتغل", "en": "the browser did not start"},
+    "skill_needs_name": {"ar": "المهارة بدها اسم. شو نسمّيها؟", "en": "The skill needs a name. What shall we call it?"},
+    "skill_needs_description": {"ar": "المهارة بدها وصف بجملة: شو بتعمل؟", "en": "The skill needs a line that says what it does. What is it?"},
+    "skill_needs_steps": {"ar": "المهارة بدها خطوة وحدة عالأقل. شو أعمل فيها بالترتيب؟",
+                          "en": "The skill needs at least one step. What should I do in it, in order?"},
+    "skill_long_name": {"ar": "اسم المهارة طويل، أكتر إشي {most} حرف. شو اسم أقصر؟",
+                        "en": "The skill's name is too long: {most} letters at most. What's a shorter one?"},
+    "skill_long_description": {"ar": "وصف المهارة طويل، أكتر إشي {most} حرف. احكيه بجملة أقصر؟",
+                               "en": "The skill's description is too long: {most} letters at most. Can you say it shorter?"},
+    "skill_long_steps": {"ar": "المهارة بتوسع {most} خطوة. بقسمها لمهارتين؟",
+                         "en": "A skill holds {most} steps. Shall I split it into two?"},
+    "skill_no_version": {"ar": "ما في نسخة {v}. الحالية هي نسخة {current}.", "en": "There's no version {v}. The current one is {current}."},
 }
 
 # One, two, a few (3 to 10), many (from 11 on), as Arabic counts; one and more, as English does.

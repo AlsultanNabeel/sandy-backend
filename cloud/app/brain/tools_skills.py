@@ -181,10 +181,9 @@ def _one(args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _failed(exc: S.SkillError) -> Dict[str, Any]:
-    slots = {k: v for k, v in exc.slots.items() if k != "field"}
-    key = f"skill_{exc.code}" if exc.code != "empty" else "skill_not_saved"
+    slots = {k: lang.number(v) if isinstance(v, int) else v for k, v in exc.slots.items() if k != "field"}
     return refused(f"not written: {exc.code} {exc.slots.get('field', '')}".strip(),
-                   reply=lang.say(key, **slots))
+                   reply=lang.say(exc.phrase(), **slots))
 
 
 # ── the tools ──────────────────────────────────────────────────────────────

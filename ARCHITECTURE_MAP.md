@@ -879,6 +879,8 @@ Behind the `rules` switch (`rules_store.SWITCH`), on the chat and the call alike
   through `matching.match_rows`; a near spelling is only named (`rule_closest`), never acted on.
 The honesty check counts them as the add, edit and delete they are (`honesty.BACKED_BY`).
 
+A rule that asks for no emoji holds for her fixed sentences too (`rules_store.without_emoji`, in the loop).
+
 **Where they go** (`rules_store.rules_block(user_id)`, his active rules newest first with their
 `#id`, under `RULES_HEAD`: they win over her style, his request in this message wins over them,
 safety, language and confirmation are never theirs; `RULES_TAIL`: both languages alike): every
@@ -1708,7 +1710,7 @@ Who calls what:
   people's words, how many steps are `blocked` here, and his `auto` permission), `GET /<id>` (its
   words, each step's tool and `blocked`, and its versions), `GET /<id>/versions/<n>` (read only),
   `POST /<id>/activate` (his button is his yes, `activated_by: screen`), `/pause`, `/resume`,
-  `/rollback {version}` (a new version copied from it; the current one or past it is refused, `skill_is_current`, in `skill_store.restore` itself), `DELETE /<id>`, `PUT /settings {auto}`;
+  `/rollback {version}` (a new version copied from it; the current one is refused, `skill_is_current`, and one past it, `skill_no_version`, in `skill_store.restore` itself), `DELETE /<id>`, `PUT /settings {auto}`;
   the words are edited by talk only for now),
   the Rules and Suggestions screens (`api/learning_api.py`, each behind its own switch, 404
   without it, §2.4c/§2.4d): `/api/rules` get (`max` 20) / post (`{text}`, 201, the same words
@@ -2352,6 +2354,10 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `responses.py` | the chat on Azure's Responses API, behind `responses_api`; chat completions when it fails |
 | `router.py` | which model takes each chat step: the light deployment for small talk (`small_talk.py`), the big model for everything else |
 | `essentials.py` | the chat's step and a call's tools once the month's allowance is used: the light model, the few tools that matter, and the note that says so |
+| `arabizi.py` | Arabic written in English letters, known and answered in Arabic |
+| `said_with.py` | the pictures and files a message came with, and what is remembered of them |
+| `sources.py` | the sources under an answer: only pages that were read |
+| `lang_small.py` | more of `lang.py`'s sentences, and things counted in Arabic |
 | `hard_talk.py` | a message that plainly says he does not want to live, and what its reply always says |
 | `refusals.py` | a turn a content filter lets no model read: asked again without the conversation before it, else answered in words of ours |
 | `task_diff.py` | what changed between two reads of a task's check, computed by code, the same for any source: rows by id (else link, device, name, title; a search result's snippet is no change), paragraphs, numbers before and after (a row count is the rows' own news); `template` tells a simple list's change with no model («انضاف «رمان» لـ«قائمة التسوق»», ««بطيخ» صار تم»), the list by the name he sees in his language (`list_name`: the kinds' label, a project by its own name, never «shopping»); `faithful` holds back a message the model wrote that names a row that did not change (one the code wrote tells only the difference, and a list or a site may be called as one of its rows is). Since 30 Oct: the model once named what only entered a thirty-row window («انضاف ليمون» when «رمان» was added) |

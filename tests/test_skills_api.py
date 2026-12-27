@@ -87,7 +87,8 @@ def test_going_back_to_the_current_version_or_past_it_is_refused(c, asked):
         S.edit(sid, {"description": "أهم تلات"})
     out = c.post(f"/api/skills/{sid}/rollback", json={"version": asked}, headers=_h())
     assert out.status_code == 400
-    assert out.get_json()["message"] == lang.PHRASES["skill_is_current"]["ar"].format(v=lang.number(2))
+    assert out.get_json()["message"] == (
+        "نسخة ٢ هي الحالية أصلاً." if asked == 2 else "ما في نسخة ٥. الحالية هي نسخة ٢.")
     with active_user_profile_context(A):
         assert S.get(sid)["current"] == 2
 

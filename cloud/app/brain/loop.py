@@ -27,7 +27,7 @@ from app.brain import (confirm, context, future, hard_talk, honesty, lang, langu
                        tools_skills)
 from app.brain.fast_path import try_fast_route
 from app.brain.ctx import TurnCtx
-from app.features import day_brief, jobs, trace_store, users_store
+from app.features import day_brief, jobs, rules_store, trace_store, users_store
 from app.utils.tenant_version import turn_scope
 from app.utils import turn_timing
 from app.utils.thread_pool import at_once
@@ -494,6 +494,7 @@ def _run_turn(message, user_id, chat_id, *, pending_state,
     # The fill he can watch is the app's own button (`live`): a link the model wrote is taken out.
     outcome = {**outcome, "text": self_answer.greeting(sources.only_read(
         _unlinked(outcome.get("text") or ""), ctx.results, [message, *(m.get("content") or "" for m in history)]), message)}
+    outcome = {**outcome, "text": rules_store.without_emoji(outcome["text"], user_id)}
     if outcome.get("hard"):
         outcome = {**outcome, "text": hard_talk.complete(outcome["text"])}
     shown = None

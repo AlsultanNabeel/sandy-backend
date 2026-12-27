@@ -105,3 +105,13 @@ def test_a_conversations_name_is_his(monkeypatch):
     monkeypatch.setattr("app.brain.background.call", lambda *a, **k: Title)
     api._generate_title(db.conversations, cid, "u1", "بدي أتعلم أسبح", "يلا")       # came late: his name stays
     assert db.conversations.find_one({"_id": cid})["title"] == "اسمي أنا"
+
+
+@pytest.mark.parametrize("rule, said", [("بلا إيموجي بالردود", "ضفت خبز"), ("ما تستعملي إيموجي", "ضفت خبز"), ("no emojis please", "ضفت خبز"),
+                                        ("ردي بنقاط", "ضفت خبز ✅ ⏰")])
+def test_a_rule_against_emoji_holds_for_her_own_sentences_too(me, monkeypatch, rule, said):
+    from app.features import rules_store
+    monkeypatch.setattr(rules_store, "offered", lambda uid: True)
+    rules_store.add(rule, language="ar")
+    assert rules_store.without_emoji("ضفت خبز ✅ ⏰", "userA") == said
+    assert rules_store.without_emoji("• نقطة", "userA") == "• نقطة"
