@@ -7,6 +7,12 @@ extension ChatView {
         VStack(spacing: Theme.Spacing.xs) {
             if store.editingLast { editBanner }
             if !composer.items.isEmpty { AttachmentStrip(composer: composer) }
+            if !composer.notice.isEmpty {
+                Text(composer.notice)
+                    .font(Theme.Typography.caption)
+                    .foregroundColor(Theme.Colors.warn)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             RobotVoiceNotice()
             inputRow
         }

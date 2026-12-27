@@ -23,6 +23,9 @@ final class AttachmentComposer: ObservableObject {
     }
 
     @Published private(set) var items: [Pending] = []
+    /// What was picked and did not get in, said over the field: past the four a message takes, or
+    /// a picture that could not be read.
+    @Published private(set) var notice = ""
     private var uploads: [UUID: Task<Void, Never>] = [:]
 
     /// Uploaded and ready to go with the message.
@@ -48,22 +51,33 @@ final class AttachmentComposer: ObservableObject {
     }
     var isFull: Bool { items.count >= Self.maxItems }
 
+    /// Room for one more; with none, says so.
+    private func hasRoom() -> Bool {
+        if isFull { say("chat.attachFull") } else { notice = "" }
+        return !isFull
+    }
+
+    private func say(_ key: String) {
+        notice = LanguageManager.shared.s(key)
+        Announce.say(notice)
+    }
+
     static let maxItems = 4
     /// Longest side of a photo sent to Sandy, in pixels: plenty to see, a fraction of the bytes.
     nonisolated static let maxSide: CGFloat = 1600
 
     /// A photo from the library, made small from its file bytes, off the main thread.
     func addPhoto(_ data: Data, api: APIClient) {
-        guard !isFull else { return }
+        guard hasRoom() else { return }
         Task {
             let jpeg = await Task.detached(priority: .userInitiated) { Self.jpeg(from: data) }.value
-            if let jpeg { add(jpeg, api: api) }
+            if let jpeg { add(jpeg, api: api) } else { say("chat.fileUnreadable") }
         }
     }
 
     /// A photo from the camera, made small off the main thread.
     func addImage(_ image: UIImage, api: APIClient) {
-        guard !isFull else { return }
+        guard hasRoom() else { return }
         Task {
             let jpeg = await Task.detached(priority: .userInitiated) { Self.jpeg(image) }.value
             if let jpeg { add(jpeg, api: api) }
@@ -71,23 +85,28 @@ final class AttachmentComposer: ObservableObject {
     }
 
     private func add(_ jpeg: Data, api: APIClient) {
-        guard !isFull else { return }
+        guard hasRoom() else { return }
         start(Pending(name: "photo.jpg", isImage: true, preview: UIImage(data: jpeg)),
               data: jpeg, mime: "image/jpeg", api: api)
     }
 
     func addFile(at url: URL, api: APIClient) {
-        guard !isFull else { return }
-        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        guard hasRoom() else { return }
+        let type = UTType(filenameExtension: url.pathExtension)
+        // A picture goes as one, made small like those from the library.
+        if type?.conforms(to: .image) == true {
+            Task {
+                let data = await Task.detached(priority: .userInitiated) { Self.bytes(of: url) }.value
+                if let data { addPhoto(data, api: api) } else { say("chat.fileUnreadable") }
+            }
+            return
+        }
+        let mime = type?.preferredMIMEType ?? "application/octet-stream"
         let item = Pending(name: url.lastPathComponent, isImage: false, preview: nil)
         items.append(item)
         // Off the main thread: a big file, or one iCloud has yet to bring down, takes its time.
         uploads[item.id] = Task {
-            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                return try? Data(contentsOf: url)
-            }.value
+            let data = await Task.detached(priority: .userInitiated) { Self.bytes(of: url) }.value
             guard !Task.isCancelled else { return }
             if let data {
                 upload(item, data: data, mime: mime, api: api)
@@ -97,6 +116,12 @@ final class AttachmentComposer: ObservableObject {
                 Announce.say(line)
             }
         }
+    }
+
+    nonisolated private static func bytes(of url: URL) -> Data? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return try? Data(contentsOf: url)
     }
 
     private func start(_ item: Pending, data: Data, mime: String, api: APIClient) {
@@ -135,6 +160,7 @@ final class AttachmentComposer: ObservableObject {
     }
 
     func remove(_ id: UUID) {
+        notice = ""
         uploads.removeValue(forKey: id)?.cancel()
         items.removeAll { $0.id == id }
     }
@@ -144,6 +170,7 @@ final class AttachmentComposer: ObservableObject {
         uploads.values.forEach { $0.cancel() }
         uploads = [:]
         items = []
+        notice = ""
     }
 
     /// At most `maxSide` pixels on the long side, decoding only what that size needs.
@@ -178,7 +205,7 @@ struct AttachButton: View {
     @State private var showCamera = false
     @State private var showFiles = false
 
-    static let fileTypes: [UTType] = [.pdf, .plainText, .commaSeparatedText, .json, .html,
+    static let fileTypes: [UTType] = [.image, .pdf, .plainText, .commaSeparatedText, .json, .html,
                                       UTType("net.daringfireball.markdown") ?? .plainText,
                                       UTType("org.openxmlformats.wordprocessingml.document") ?? .data]
 

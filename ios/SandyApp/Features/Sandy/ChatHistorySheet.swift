@@ -10,6 +10,8 @@ struct ChatHistorySheet: View {
 
     @State private var query = ""
     @State private var hits: [ConversationHit] = []
+    /// The words `hits` answers: with nothing found for them, the sheet says so.
+    @State private var searched = ""
     @State private var searchTask: Task<Void, Never>?
     /// The chat being renamed, in a bubble.
     @State private var renameTarget: ConversationMeta?
@@ -69,9 +71,11 @@ struct ChatHistorySheet: View {
         renameTarget = c
     }
 
+    private var typed: String { query.trimmingCharacters(in: .whitespaces) }
+
     @ViewBuilder
     private var content: some View {
-        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+        if typed.isEmpty {
             if store.conversations.isEmpty {
                 emptyView
             } else {
@@ -113,6 +117,11 @@ struct ChatHistorySheet: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
             }
+        } else if searched == typed, hits.isEmpty {
+            Text(lang.s("chat.searchEmpty"))
+                .font(Theme.Typography.subheadline)
+                .foregroundColor(Theme.Colors.secondaryText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
                 ForEach(hits) { h in
@@ -164,13 +173,16 @@ struct ChatHistorySheet: View {
 
     private func scheduleSearch() {
         searchTask?.cancel()
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { hits = []; return }
+        let q = typed
+        guard !q.isEmpty else { hits = []; searched = ""; return }
         searchTask = Task {
             // مهلة صغيرة (debounce) حتى ما نبحث كل حرف.
             try? await Task.sleep(nanoseconds: 250_000_000)
             if Task.isCancelled { return }
-            if let r = try? await state.api.searchConversations(q: q) { hits = r }
+            if let r = try? await state.api.searchConversations(q: q), !Task.isCancelled {
+                hits = r
+                searched = q
+            }
         }
     }
 
