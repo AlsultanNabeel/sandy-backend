@@ -165,7 +165,7 @@
 #define HEALTH_STACK_EDGE          512
 
 // Said as the control link opens. Bump with each flash.
-#define SANDY_FW_VERSION "0.13.25"
+#define SANDY_FW_VERSION "0.13.26"
 
 // The flash script checks this against the board before sending a binary, so one
 // built for another board is never written here.
