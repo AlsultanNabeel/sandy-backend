@@ -147,9 +147,10 @@ final class LiveCallErrorTests: XCTestCase {
     }
 }
 
-private final class SilentAudio: LiveAudio, @unchecked Sendable {
+/// A call's sound that makes none; it counts its starts.
+final class SilentAudio: LiveAudio, @unchecked Sendable {
     var send: ((Data) -> Void)?
-    var onMouth: ((CGFloat) -> Void)?
+    var onLoudness: ((Double) -> Void)?
     var onSpeaking: ((Bool) -> Void)?
     var onLost: (() -> Void)?
     var starts = 0

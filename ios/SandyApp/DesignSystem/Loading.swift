@@ -111,19 +111,17 @@ struct LoadingDots: View {
 
 // MARK: - A long wait
 
-/// Sandy waiting with you: she blinks and tilts as if thinking, while a short line
+/// Sandy waiting with you: she thinks, while a short line
 /// changes every few seconds.
 struct SandyWaiting: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var size: CGFloat = 72
     var compact = false
     /// Off where her face is already beside it (the ask bar's answer).
     var showsFace = true
 
     @State private var line = ""
-    @State private var tilt = false
 
     private var name: String {
         let n = state.onboarding.preferredName.isEmpty ? state.onboarding.name : state.onboarding.preferredName
@@ -134,12 +132,7 @@ struct SandyWaiting: View {
         let layout = compact ? AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
                              : AnyLayout(VStackLayout(spacing: Theme.Spacing.md))
         layout {
-            if showsFace {
-            SandyRobot(size: size * (110.0 / 172.0), blink: false, happy: true, animated: true)
-                .frame(width: size, height: size)
-                .rotationEffect(.degrees(reduceMotion ? 0 : (tilt ? -7 : 5)))
-                .accessibilityHidden(true)
-            }
+            if showsFace { SandyAvatar(size: size, mood: "thinking") }
             Text(line)
                 .font(compact ? Theme.Typography.caption : Theme.Typography.callout)
                 .foregroundColor(Theme.Colors.secondaryText)
@@ -159,9 +152,6 @@ struct SandyWaiting: View {
         let lines = lang.list("loading.lines")
         guard !lines.isEmpty else { return }
         var last = -1
-        if !reduceMotion {
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { tilt = true }
-        }
         while !Task.isCancelled {
             var pick = Int.random(in: 0..<lines.count)
             if lines.count > 1 && pick == last { pick = (pick + 1) % lines.count }

@@ -82,9 +82,12 @@ struct RobotView: View {
     /// Her face, her neck, her voice: one card each, dimmed and closed while she is off.
     private var controls: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            if store.face != nil || part(RobotPart.screen) != nil {
+            if store.face != nil || part(RobotPart.screen) != nil || part(RobotPart.newLook) != nil {
                 section("robot.control.face") {
                     if store.face != nil { RobotMoods(store: store, enabled: enabled) }
+                    if let look = part(RobotPart.newLook) {
+                        RobotLookSwitch(store: devices, device: look, enabled: enabled)
+                    }
                     if let screen = part(RobotPart.screen) {
                         RobotScreenControls(store: devices, device: screen, enabled: enabled)
                     }
@@ -115,7 +118,7 @@ struct RobotView: View {
 
     private var noRobot: some View {
         VStack(spacing: Theme.Spacing.md) {
-            SandyRobot(size: 56, animated: false, mood: "sleepy")
+            SandyFigure(size: 88, mood: "sleepy")
                 .accessibilityHidden(true)
             Text(lang.s("robot.live.noRobot"))
                 .font(Theme.Typography.subheadline)

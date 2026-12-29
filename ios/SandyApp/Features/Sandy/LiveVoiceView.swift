@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// شاشة المكالمة الصوتية الحيّة مع ساندي — جيميني لايف الحقيقي (صوت لصوت لحظي،
-/// زي الروبوت/الويب). تحكي وهي تسمع، تردّ بصوتها الفعلي، وفمها يتحرّك على موجة
-/// صوتها. بدون كيبورد وبدون نص.
+/// زي الروبوت/الويب). تحكي وهي تسمع، تردّ بصوتها الفعلي، والنور اللي
+/// بيطلع منها بيمشي على صوتها. بدون كيبورد وبدون نص.
 ///
 /// كل الصوت بـ `GeminiLiveManager`: ويب-سوكت `/voice` ← بثّ المايك ← ردّها اللحظي.
 struct LiveVoiceView: View {
@@ -12,9 +12,6 @@ struct LiveVoiceView: View {
 
     @ObservedObject private var live = GeminiLiveManager.shared
     @ObservedObject private var robotVoice = RobotVoice.shared
-
-    /// نبضة الهالة المستمرة.
-    @State private var pulse = false
 
     var body: some View {
         ZStack {
@@ -35,7 +32,7 @@ struct LiveVoiceView: View {
                     RobotVoiceButton()
                 }
                 Spacer()
-                sandyOrb
+                sandy
                 statusLabel
                 captions
                 Spacer()
@@ -50,35 +47,28 @@ struct LiveVoiceView: View {
         // She hung up when he asked, her goodbye played: the screen goes, nothing dials again.
         .onChange(of: live.saidGoodbye) { _, gone in if gone { dismiss() } }
         .onAppear {
-            pulse = true
             if !live.inCall { live.start(baseURL: state.api.baseURL, token: state.api.token ?? "") }
         }
     }
 
-    // MARK: - ساندي + الهالة (تتفاعل مع الطور)
+    // MARK: - Her, in her home
 
-    private var sandyOrb: some View {
-        ZStack {
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [Theme.Colors.accent.opacity(glow), .clear],
-                        center: .center, startRadius: 8, endRadius: 170)
-                )
-                .frame(width: 320, height: 320)
-                .scaleEffect(pulse ? pulseHigh : pulseLow)
-                .animation(Animation.easeInOut(duration: pulseSpeed).repeatForever(autoreverses: true).reduced,
-                           value: pulse)
+    private var sandy: some View {
+        SandyFigure(size: 320, look: .home, mood: mood, play: live.scene, loudness: { live.loudness })
+            .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 36, style: .continuous)
+                .stroke(Theme.Colors.hairline, lineWidth: 1))
+    }
 
-            SandyRobot(size: 168,
-                       blink: false,
-                       happy: true,
-                       animated: true,
-                       mouthOpen: live.mouthOpen)
-                .scaleEffect(live.phase == .speaking ? 1.04 : 1.0)
-                .animation(Animation.easeInOut(duration: 0.3).reduced, value: live.phase)
+    /// What she does now: she listens, works on it, or talks.
+    private var mood: String {
+        if live.permissionDenied || !live.errorText.isEmpty { return "worried" }
+        switch live.phase {
+        case .idle, .connecting: return "hopeful"
+        case .listening where live.working: return "thinking"
+        case .listening: return live.moodAfter ?? (live.muted ? "idle" : "listening")
+        case .speaking: return "speaking"
         }
-        .frame(height: 320)
     }
 
     // MARK: - جملة الحالة
@@ -209,18 +199,6 @@ struct LiveVoiceView: View {
         case .speaking:          return lang.s("chat.liveSpeaking")
         }
     }
-
-    private var glow: Double {
-        switch live.phase {
-        case .listening:         return 0.40
-        case .speaking:          return 0.55
-        case .connecting, .idle: return 0.20
-        }
-    }
-
-    private var pulseLow: CGFloat { live.phase == .connecting ? 0.92 : 0.85 }
-    private var pulseHigh: CGFloat { live.phase == .speaking ? 1.12 : 1.02 }
-    private var pulseSpeed: Double { live.phase == .speaking ? 0.7 : 1.8 }
 }
 
 /// The call going on while its screen is closed: tap to go back to it, or hang up.

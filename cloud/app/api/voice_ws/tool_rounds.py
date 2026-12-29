@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from websockets.exceptions import WebSocketException
 
+from app.api.voice_ws import scenes
 from app.api.voice_ws._config import TOOL_TIMEOUT_S, _ROBOT_CHANNEL, logger
 from app.api.voice_ws.carried import _Carried
 from app.api.voice_ws.listen import _is_listening
@@ -44,14 +45,17 @@ async def _keep_saying_working(send_msg, every: float = _WORKING_EVERY_S,
 
 
 def working_frame(user_id: str, calls: List[Any], language: str) -> Dict[str, Any]:
-    """The working frame of a tool round: with the live lines on (`step_lines`), what she does,
-    in the turn's language; the board ignores the line."""
+    """The working frame of a tool round: the scene of a search (`scenes`), and with the live
+    lines on (`step_lines`), what she does, in the turn's language; the board ignores both."""
     from app.brain import step_lines
-    if not step_lines.offered(user_id):
-        return {"type": "working"}
-    with lang.using(language):
-        line = step_lines.joined([(fc.name, dict(fc.args or {})) for fc in calls])
-    return {"type": "working", "line": line}
+    frame = {"type": "working"}
+    scene = scenes.while_working(fc.name for fc in calls)
+    if scene:
+        frame["scene"] = scene
+    if step_lines.offered(user_id):
+        with lang.using(language):
+            frame["line"] = step_lines.joined([(fc.name, dict(fc.args or {})) for fc in calls])
+    return frame
 
 
 class _ToolRounds:
@@ -77,6 +81,8 @@ class _ToolRounds:
         self.cancelled: set = set()
         # What each call that worked answered, by its id, until its round is over.
         self.ran: Dict[str, str] = {}
+        # The scene of what this turn's tools did, for its `end_turn`.
+        self.scene = ""
 
     def her_answer(self, said: str) -> "tuple[str, bool]":
         """At a turn's end: what she answered so far, and whether the turn held a tool call. A
@@ -184,6 +190,7 @@ class _ToolRounds:
             # What she reads she did before backs saying it (`honesty.with_past`).
             self.turn_worked.extend([fc.name, *(result.get("did") or [])])
             self.ran[fc.id] = str(result.get("reply") or "")
+            self.scene = scenes.of_done(fc.name, dict(fc.args or {})) or self.scene
             if result.get("radio"):
                 await self.radio_to_device(result["radio"])
         return result

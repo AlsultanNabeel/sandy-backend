@@ -72,9 +72,7 @@ struct RobotMoods: View {
         let moods = store.moods
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(spacing: Theme.Spacing.md) {
-                SandyRobot(size: 58, animated: enabled, mood: store.displayMood)
-                    .frame(width: 64, height: 84)
-                    .animation(Animation.spring(response: 0.4, dampingFraction: 0.75).reduced, value: store.displayMood)
+                SandyFigure(size: 84, mood: store.displayMood, moves: enabled)
                     .accessibilityHidden(true)
                 Text(String(format: lang.s("robot.live.currentMood"), Self.label("mood", store.displayMood, lang)))
                     .font(Theme.Typography.headline)
@@ -97,8 +95,7 @@ struct RobotMoods: View {
             Task { await store.show(mood: mood, api: state.api) }
         } label: {
             VStack(spacing: Theme.Spacing.xs) {
-                SandyRobot(size: 24, animated: false, mood: mood)
-                    .frame(height: 40)
+                SandyFigure(size: 44, look: .portrait, mood: mood, moves: false)
                 Text(Self.label("mood", mood, lang))
                     .scaledFont(11, weight: .medium, design: .rounded)
                     .foregroundColor(selected ? Theme.Colors.primaryText : Theme.Colors.secondaryText)

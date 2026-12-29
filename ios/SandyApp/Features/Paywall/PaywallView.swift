@@ -41,7 +41,7 @@ struct PaywallView: View {
 
     private var header: some View {
         VStack(spacing: Theme.Spacing.sm) {
-            SandyRobot(size: 88, happy: true, animated: true)
+            SandyFigure(size: 120, mood: "happy")
             Text(lang.s("paywall.title"))
                 .font(Theme.Typography.title)
                 .foregroundColor(Theme.Colors.primaryText)

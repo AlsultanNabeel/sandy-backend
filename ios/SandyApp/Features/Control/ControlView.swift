@@ -220,7 +220,7 @@ struct ControlView: View {
     /// The empty screen: what a new device is and the one coloured button to teach one.
     private var teachCard: some View {
         VStack(spacing: Theme.Spacing.md) {
-            SandyAvatar(size: 64, mood: .happy)
+            SandyAvatar(size: 88, mood: "curious")
             Text(lang.s("control.teach.title"))
                 .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
                 .foregroundColor(Theme.Colors.primaryText)

@@ -331,7 +331,7 @@ private struct SandyOrb: View {
                     selected || listening ? Theme.Colors.accent : Theme.Colors.accent.opacity(0.45),
                     lineWidth: selected ? 3 : 2))
                 .sandyGlow(listening)
-            SandyAvatar(size: 38, mood: .happy)
+            SandyAvatar(size: 46, mood: listening ? "listening" : "idle")
         }
         .frame(width: 80)
         .contentShape(Circle())
