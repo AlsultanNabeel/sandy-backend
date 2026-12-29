@@ -7,7 +7,7 @@ extension OnboardingView {
     // ٤ — الأذونات
     var permissionsPage: some View {
         pageScroll {
-            SandyAvatar(size: 64, mood: .happy)
+            SandyAvatar(size: 88, mood: "hopeful")
                 .accessibilityHidden(true)
             header("onboarding.permsTitle", "onboarding.permsBody")
             VStack(spacing: Theme.Spacing.md) {

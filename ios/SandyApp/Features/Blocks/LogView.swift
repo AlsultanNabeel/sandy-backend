@@ -337,7 +337,7 @@ private struct SummarySheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 HStack(spacing: Theme.Spacing.sm) {
-                    SandyAvatar(size: 36, mood: .happy)
+                    SandyAvatar(size: 36, mood: "focused")
                     Text(lang.s("blocks.summaryTitle"))
                         .font(Theme.Typography.headline)
                         .foregroundColor(Theme.Colors.secondaryText)

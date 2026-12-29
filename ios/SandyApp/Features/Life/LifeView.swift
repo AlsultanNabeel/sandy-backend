@@ -201,15 +201,10 @@ struct TablesIndexView: View {
 /// تطفو بنعومة لتعطي إحساس بالحياة.
 struct LivelyEmptyState: View {
     let line: String
-    var mood: SandyAvatar.Mood = .happy
-
-    @State private var bob = false
 
     var body: some View {
         VStack(spacing: Theme.Spacing.md) {
-            SandyAvatar(size: 64, mood: mood)
-                .offset(y: bob ? -6 : 0)
-                .animation(Animation.easeInOut(duration: 2.2).repeatForever(autoreverses: true).reduced, value: bob)
+            SandyAvatar(size: 64, mood: "calm")
             Text(line)
                 .font(Theme.Typography.subheadline)
                 .foregroundColor(Theme.Colors.secondaryText)

@@ -115,7 +115,7 @@ struct RobotView: View {
 
     private var noRobot: some View {
         VStack(spacing: Theme.Spacing.md) {
-            SandyRobot(size: 56, animated: false, mood: "sleepy")
+            SandyFigure(size: 88, mood: "sleepy")
                 .accessibilityHidden(true)
             Text(lang.s("robot.live.noRobot"))
                 .font(Theme.Typography.subheadline)

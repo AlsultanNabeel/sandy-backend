@@ -170,14 +170,8 @@ struct OnboardingView: View {
     private var welcomePage: some View {
         pageScroll {
             Spacer(minLength: Theme.Spacing.lg)
-            ZStack {
-                TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { ctx in
-                    let t = ctx.date.timeIntervalSinceReferenceDate
-                    SandyRobot(size: 120, happy: true)
-                        .offset(y: reduceMotion ? 0 : CGFloat(sin(t * 1.4)) * 6)
-                }
-            }
-            .accessibilityHidden(true)
+            SandyFigure(size: 200, mood: "happy")
+                .accessibilityHidden(true)
 
             VStack(spacing: Theme.Spacing.md) {
                 Text(lang.s("onboarding.welcomeTitle"))
@@ -197,7 +191,7 @@ struct OnboardingView: View {
     // ٢ — شو بتعمل
     private var featuresPage: some View {
         pageScroll {
-            SandyAvatar(size: 64, mood: .happy)
+            SandyAvatar(size: 88, mood: "excited")
                 .accessibilityHidden(true)
             header("onboarding.featuresTitle", nil)
             VStack(spacing: Theme.Spacing.md) {
@@ -256,7 +250,7 @@ struct OnboardingView: View {
 
     private var aboutPage: some View {
         pageScroll {
-            SandyAvatar(size: 64, mood: .happy)
+            SandyAvatar(size: 88, mood: "curious")
                 .accessibilityHidden(true)
             header("onboarding.title", nil)
 
