@@ -59,6 +59,20 @@ final class SandyFigureTests: XCTestCase {
         }
     }
 
+    func testShePlaysASmallMoveNowAndThenOnlyWhileSheRests() {
+        for name in SandyLife.moves { XCTAssertNotNil(poses.moves[name], "no small move \(name)") }
+        var life = SandyLife(), played: [String] = [], time = 0.0
+        while played.count < 40, time < 40 * SandyLife.every.upperBound + 40 {
+            if let move = life.move(at: time, act: poses.idle) { played.append(move) }
+            time += 1
+        }
+        XCTAssertEqual(played.count, 40)
+        XCTAssertFalse(zip(played, played.dropFirst()).contains(where: ==), "the same one twice running")
+        for second in 0..<300 {
+            XCTAssertNil(life.move(at: time + Double(second), act: poses.mood("listening")))
+        }
+    }
+
     // MARK: Her voice
 
     func testHerVoiceIsHerLightOnlyWhileSheTalks() {
