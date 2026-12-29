@@ -13,9 +13,34 @@ enum RobotPart {
     static let micLeftGain  = "sandy_mic_left_gain"
     static let micRightGain = "sandy_mic_right_gain"
     static let speakerTest = "sandy_speaker_test"
+    static let newLook     = "sandy_new_look"
 
-    /// What the robot screen itself shows: the face (moods and screen), the neck and the voice.
-    static let onScreen: Set<String> = [SandyMood.Device.face, head, screen, volume]
+    /// What the robot screen itself shows: the face (moods, look and screen), the neck and the voice.
+    static let onScreen: Set<String> = [SandyMood.Device.face, newLook, head, screen, volume]
+}
+
+/// Which of her two looks the robot's screen shows; off, the one she always had. Only a robot that
+/// has both declares it.
+struct RobotLookSwitch: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject var store: DevicesStore
+    let device: DeviceItem
+    let enabled: Bool
+
+    var body: some View {
+        Toggle(lang.s("robot.control.newLook"), isOn: Binding(
+            get: { device.state == "on" },
+            set: { on in
+                Haptics.play(.selection)
+                store.control(api: state.api, device: device, action: on ? "on" : "off")
+            }))
+            .font(Theme.Typography.callout)
+            .foregroundColor(Theme.Colors.primaryText)
+            .tint(Theme.Colors.accent)
+            .frame(minHeight: 44)
+            .disabled(!enabled)
+    }
 }
 
 /// Words or a picture on her face, and the button that gives her face back.

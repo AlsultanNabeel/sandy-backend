@@ -356,7 +356,7 @@ struct BlockDetailCard: View {
             dismiss()
         } label: {
             HStack(spacing: Theme.Spacing.sm) {
-                SandyAvatar(size: 26, mood: .happy)
+                SandyAvatar(size: 26)
                 Text(lang.s("blocks.detail.talk"))
                     .font(Theme.Typography.callout)
                     .foregroundColor(Theme.Colors.primaryText)

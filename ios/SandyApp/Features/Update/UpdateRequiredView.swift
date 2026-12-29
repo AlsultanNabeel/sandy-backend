@@ -12,7 +12,7 @@ struct UpdateRequiredView: View {
         ZStack {
             SandyBackground()
             VStack(spacing: Theme.Spacing.lg) {
-                SandyAvatar(size: 104, mood: .soft)
+                SandyAvatar(size: 140, mood: "hopeful")
                 Text(lang.s("update.title"))
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .foregroundColor(Theme.Colors.primaryText)

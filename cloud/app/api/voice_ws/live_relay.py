@@ -268,9 +268,12 @@ async def _live_to_device(ws, session, recent: "_RecentAudio",
                 # A turn she understood: what keeps the call from ending as idle.
                 live_state["understood_at"] = time.monotonic()
             done: Dict[str, Any] = {"type": "end_turn"}
-            if get_voice_channel() == _ROBOT_CHANNEL and sandy_text:
-                # The face she keeps for a moment after the reply, then back to listening.
+            if sandy_text:
+                # The face she keeps for a moment after the reply, then back to listening; or, in
+                # the app, the scene of what she did.
                 done["mood"] = face.mood_of(sandy_text) or face.AFTER_DEFAULT
+                if tools.scene:
+                    done["scene"], tools.scene = tools.scene, ""
             play.face["mood"] = ""
             await play.send_msg(done)
             await play.robot_route()

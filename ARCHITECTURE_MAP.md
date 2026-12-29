@@ -2539,16 +2539,25 @@ robot mic (I2S)
   → audio back → speaker + amplitude-driven lip-sync
 ```
 
-**Her face follows what she says, on the robot only** (`voice_ws/face.py`). As her
-transcript streams in, `face.mood_of` reads its mood from words (no model call) and the
-server sends `{"type":"mood","mood":"<name>"}` whenever it changes; `end_turn` carries
+**Her face follows what she says** (`voice_ws/face.py`). As her
+transcript streams in, `face.mood_of` reads its mood from words (no model call) and on the
+robot's call the server sends `{"type":"mood","mood":"<name>"}` whenever it changes; on every call
+`end_turn` carries
 the mood of the whole reply (`"mood"`, `happy` when nothing stands out) for the face she
 keeps a moment after speaking. The names are the firmware's `MOOD_MAP`
 (`sandy_face.c::face_mood_by_name`, shared with the control link's `mood` command;
 `tests/test_voice_face.py` pins that). The board (0.11.6 on) talks with the latest
 `mood` frame's face (happy until one comes), and once playback ends holds the
 `end_turn` face for `AFTER_FACE_MS` (2.5 s) before listening again; a barge-in drops
-both. Firmware that predates it ignores both frames.
+both. Firmware that predates it ignores both frames. The app (since 29 Dec 2026) keeps the
+`end_turn` mood for four seconds once the reply has played (`GeminiLiveManager.moodAfter`).
+
+**A scene of real work** (`voice_ws/scenes.py`, 29 Dec 2026): `working` carries
+`"scene":"searching"` while a search runs, and `end_turn` carries `"scene":"reminder_added"` or
+`"reminder_done"` when a tool of the turn did that and worked. The app's call screen plays it: the
+search at once, the other two once her reply has played (`GeminiLiveManager.scene`), so a scene never
+delays or covers an answer; her next words end it. The names are the pose table's
+(`tests/test_voice_relay.py` pins that). The robot and older apps ignore the field.
 
 **While a tool runs** (a search, a picture), the server sends `{"type":"working"}` to the
 device at once and every `_WORKING_EVERY_S` (3 s) until the tool calls return: the app shows a
@@ -2870,7 +2879,7 @@ otherwise it loads on first use (since 13 Dec 2026, to save memory while it is p
 | `sandy_voice_radio.c` | the radio's socket, its buffer and its volume under her voice |
 | `sandy_voice_key.c` | this board's own voice key, and the hello it signs |
 | `sandy_face.c` | her mood (25 of them, by name in `MOOD_MAP`), when she dozes off, and the calls the rest of the robot makes. Its parts are the seven files under it; what they share with each other, and her sizes and colours, are in `sandy_face_priv.h` |
-| `sandy_face_look.c` | what each mood does to her eyes, brows and mouth, and the blink, drift, breathing and lip sync. Since 13 Dec 2026 her face is the app's and the film's Sandy (`SandyRobot.swift`, its head scaled 2.6 times to the 240×240 screen): dark sockets with a cyan ring and glow, a cyan iris that stays put (moods still tint it), a dark pupil that looks around under two fixed glints, thin pale brows, a thin cyan mouth, a dark pill with a cyan rim while she speaks, and the head's cyan outline on the screen's edge; `tests/test_firmware_face_matches_app.py` holds it to the app's numbers. |
+| `sandy_face_look.c` | what each mood does to her eyes, brows and mouth, and the blink, drift, breathing and lip sync. Since 13 Dec 2026 it is the film's Sandy, from a drawing whose head was scaled 2.6 times to the 240×240 screen (the app drew the same until 29 Dec 2026; its new Sandy, `SandyFigure`, is not on the robot yet): dark sockets with a cyan ring and glow, a cyan iris that stays put (moods still tint it), a dark pupil that looks around under two fixed glints, thin pale brows, a thin cyan mouth, a dark pill with a cyan rim while she speaks, and the head's cyan outline on the screen's edge; `tests/test_firmware_face_look.py` holds it to that drawing's numbers. |
 | `sandy_face_focus.c` | Since 16 Dec 2026 (0.13.13) her real face stays on the screen all through a focus session: the countdown is a thin ring on the screen's edge, drawn behind her face, and the time is small under her mouth, both orange in a focus and green on a break, the ring's track her dark cyan; every 20 to 40 seconds she glances at the ring's moving end; over her resting face her look follows the time (focused, a bit tired in the last fifth of a focus, happy on a break, existing looks), and she never dozes off in a session; under the time a dot for each round he planned, hollow cyan, filled green as each is finished (`rounds`, `rounds_done`; none from a server that sends neither); and what he typed in the app as what he is focusing on, one line above her brows in the 16 px Arabic font, right to left, wrapped whole since 0.13.18 (`label`, `face_set_focus_label`) (`tests/test_firmware_focus_screen.py`). |
 | `sandy_face_lines.c` | the status banner and the busy pill. Since 16 Dec 2026 (0.13.14) what she is busy with (`busy`, §4.5) shows in a dark pill with her cyan rim above her brows, one line at a time, the next every 4 s, under a focus label when one shows (`face_set_busy`, `tests/test_firmware_busy_line.py`). |
 | `sandy_face_life.c` | which small move plays, and when. Since 16 Dec 2026 (0.13.15) she plays small moves between tasks by herself, a frame every 40 ms (`idle`, §4.5: 24 of her own, looking around, a wink, a yawn, a stretch, thinking, a startle, shyness, a side-eye, humming, a sigh, peekaboo, a sneeze, a shiver, hiccups, nodding off, crossed eyes, chasing a fly, blowing a bubble, a giggle, a dance, a staring contest, dizzy eyes, wonder and a nod; and a peek at a line, a look to the door, a welcome hop, a bounce, confetti, a crescent and a star on her cheek), and a move's line shows in the busy pill while no busy line needs it (`face_idle_beat`, `life_timer_cb`, `tests/test_firmware_idle_life.py`). Since 16 Dec 2026 (0.13.16) she hums all through the radio: a hum lasts its beat's `ms`, the minute's next one only lengthens it, she blinks inside it, only her pupils sway, and `still` ends it (`tests/test_firmware_radio_hum.py`). Since 16 Dec 2026 (0.13.18) a beat can be a scene of moves, a move lasts its `ms`, `blanket` and `sleep` are new, a `talk` move plays over a call, and no text is cut with dots (`tests/test_firmware_idle_scenes.py`, `tests/test_firmware_text_whole.py`) |
@@ -4103,7 +4112,7 @@ so folders are organisation only.
   (`SandyBackground`, no gradients), one card level (`cardSurface`: the card colour and a
   hairline, no blur, no shadow; `sandyCard` and `SandyCard` use it), buttons flat
   (`SandyButton`), no glow anywhere but Sandy herself while she listens (the tab orb lights and
-  breathes only while a call is on, `GeminiLiveManager.inCall`; the call screen's own orb).
+  breathes only while a call is on, `GeminiLiveManager.inCall`; her own light is part of how she is drawn).
   Cyan is the screen's one main action, selection and Sandy; the system accent
   (`AccentColor`) is the same cyan; kind colours only on small icons; no emoji in the app's own
   words (notifications aside). `DesignSystem/Accessibility.swift` gives list rows one screen-reader element with
@@ -4164,7 +4173,7 @@ so folders are organisation only.
   An attachment the server no longer has (404, past its thirty days) shows «الصورة انتهت مدتها»
   (`AttachmentImages.load` → `.expired`) instead of a loading placeholder.
   Loading (`DesignSystem/Loading.swift`): skeleton rows with a shine on first loads,
-  `LoadingDots` inside buttons, and `SandyWaiting` (her face tilting and changing lines with
+  `LoadingDots` inside buttons, and `SandyWaiting` (she thinks, over changing lines with
   the user's name) for long waits; nothing moves under Reduce Motion.
   Notifications
   (`Features/Profile/SettingsViews.swift`): a switch per kind (reminders, the daily
@@ -4194,9 +4203,11 @@ so folders are organisation only.
   (`RobotStatusLine`: «متّصل» with the Wi-Fi in a word, or «مفصول من ٣ ساعات» from the last
   heartbeat, `AppLocale.span`, with «شو أعمل؟» opening `DiagnoseView`), the heartbeat's call
   faults and weak power under it (`RobotFaultLines`, `robot.fault.*`, only while online), then
-  three cards: her face (`RobotMoods`: the mood now and the moods in one row, sent through
-  `RobotStore`; `RobotScreenControls`: words, a picture, «رجّعي الوش» which sends `dismiss`), her
-  neck (`NeckDial`: a half circle drawn left to right in both languages, low angles on the left,
+  three cards: her face (`RobotMoods`: the mood now and the moods in one row, drawn as the app's own
+  Sandy (the robot's screen still has its older face for the same mood names), sent through
+  `RobotStore`; `RobotLookSwitch`: the device `sandy_new_look`, output `new_look`, which of her two
+  looks the robot's screen shows, there only when her board declares it; `RobotScreenControls`:
+  words, a picture, «رجّعي الوش» which sends `dismiss`), her neck (`NeckDial`: a half circle drawn left to right in both languages, low angles on the left,
   chips at a quarter in from each end and the middle, from `meta` min/max) and her voice
   (`RobotVolume`, a percent). While the pulse says she is off, the three cards are dimmed and
   take no taps. Under them one list: the body test (`RobotTestView`: mics with their meters, the
@@ -4305,6 +4316,23 @@ so folders are organisation only.
   to the front (`FocusLiveActivity.refresh`), is marked stale at its phase's end, and every change
   of phase to the session's end (`FocusPlan`, from `phase_ends_at_ms`) rings as a local
   notification (`focus.` ids), so a locked phone hears the break, the next round and the end.
+- `Features/Sandy/Figure/` is Sandy herself, since 29 Dec 2026: a being of light in a dark home,
+  the approved design. `SandyFigure` is the one view of her: `portrait` (a round window into her
+  home, beside words), `whole` (all of her on the app's own screen, light or dark) and `home` (the
+  call screen). `SandyAvatar` picks one of the first two by size. A mood is a name in the one table,
+  `Resources/sandy_poses.json`: every mood, small move and scene as poses, beats and small waves
+  (27, 32 and 5 of them), the same names the server and the robot use
+  (`tests/test_sandy_poses.py`); a name it does not have is her resting pose. `SandyPoses` reads
+  it, `SandyRig` moves her (every control a spring, so a change of mood is a movement; 120 steps a
+  second), `SandyPicture` writes a frame as the shader's rows, and `SandyShader.metal` with its
+  headers draws her (`SandyBody.h` her body, face and colours, `SandyHeld.h` what she holds,
+  `SandySigns.h` the signs beside her head and the hats, `SandyShapes.h` the uniforms and the shapes
+  they share). Her home is a still picture behind her (`SandyHome`). `SandyPainter` draws with one
+  pipeline for all: into a `SandyStageView` that moves (60 frames a second when large, 30 when
+  small, at most 780 pixels across, fewer when the phone is slow, none off the screen), or once into
+  a picture that is kept, for lists: in the chat only the newest line's Sandy moves. Her voice is
+  `GeminiLiveManager.loudness`, asked for each frame: she has no mouth, the light where it would be
+  follows it. While she rests (`idle`) she plays a small move every 18 to 45 seconds (`SandyLife`). Under Reduce Motion she is a still picture and only that light moves.
 - `Services/`: `GeminiLiveManager` (in-app live voice; one shared call that outlives its screen: `CallBar` over the tabs brings it back, the end button, the Live Activity or sign-out end it; a call whose sound does not start is
   ended whole, socket and bar and mic taps, so the next call starts clean; a phone call or Siri
   quiets her and sends nothing until it ends, then the call goes on, or ends with a line when

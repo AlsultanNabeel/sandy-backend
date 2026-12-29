@@ -27,7 +27,7 @@ struct AuthView: View {
 
                     VStack(spacing: Theme.Spacing.sm) {
                         ZStack {
-                            SandyAvatar(size: 104, mood: .happy)
+                            SandyAvatar(size: 140, mood: "happy")
                         }
                         .frame(height: 150)
                         .accessibilityHidden(true)

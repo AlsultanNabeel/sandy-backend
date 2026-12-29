@@ -132,7 +132,7 @@ struct AskBar: View {
 
     private var answer: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            SandyAvatar(size: 28, mood: thinking ? .soft : .happy)
+            SandyAvatar(size: 28, mood: thinking ? "thinking" : "idle")
             if thinking && reply.isEmpty {
                 // What she is doing when a tool runs; otherwise her waiting lines.
                 if activity.isEmpty {

@@ -401,7 +401,7 @@ extension TodayView {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(alignment: .top, spacing: 0) {
                 HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                    SandyAvatar(size: 30, mood: .happy)
+                    SandyAvatar(size: 30)
                     Text(nudge.isVisible ? (nudge.nudge?.text ?? briefing) : briefing)
                         .scaledFont(18, weight: .medium, design: .rounded, relativeTo: .title3)
                         .foregroundColor(Theme.Colors.primaryText)
