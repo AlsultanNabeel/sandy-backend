@@ -737,7 +737,7 @@ def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] 
         # بلا سقف: every online robot that plays her moves gets its beat; one small row each.
         rows = list(mongo_db["sandy_nodes"].find(
             {"online": True, "capabilities": CAPABILITY},
-            {"node_id": 1, "user_id": 1, "paired_at": 1}))
+            {"node_id": 1, "user_id": 1, "paired_at": 1, "telemetry.new_look_on": 1}))
     except PyMongoError as exc:
         logger.warning("[idle] the robots could not be read: %s", exc)
         return 0
