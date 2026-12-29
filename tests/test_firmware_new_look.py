@@ -23,7 +23,7 @@ HEADERS = {
         int nvs_open(const char *ns, int mode, nvs_handle_t *h);
         int nvs_get_i32(nvs_handle_t h, const char *key, int32_t *v); void nvs_close(nvs_handle_t h);""",
     "esp_err.h": "#pragma once\ntypedef int esp_err_t; enum { ESP_OK };",
-    "esp_log.h": "#define ESP_LOGI(tag, ...) ((void)(tag))",
+    "esp_log.h": "#define ESP_LOGI(tag, ...) ((void)(tag))\n#define ESP_LOGW ESP_LOGI",
     "esp_timer.h": "#pragma once\n#include <stdint.h>\nint64_t esp_timer_get_time(void);",
     "freertos/FreeRTOS.h": "",
     "freertos/semphr.h": """#pragma once
@@ -62,7 +62,11 @@ void nvs_save_deferred(const char *ns, const char *key, nvs_val_kind_t kind, int
     (void)ns; (void)kind;
     if (!strcmp(key, "new_look")) kept = v;
 }
+void nvs_flush_deferred(void) {}
 int voice_output_level(void) { return level; }
+static int crashed;
+int health_crashes(void) { return crashed; }
+void crashes(int n) { crashed = n; }
 void lv_timer_pause(lv_timer_t *t) { (void)t; resting++; }
 void lv_timer_resume(lv_timer_t *t) { (void)t; resting--; }
 void focus_place(bool new_look) { (void)new_look; }
@@ -184,6 +188,22 @@ def test_with_no_memory_for_it_the_old_look_stays_and_she_says_so(her):
     run(3000)
     assert not her.is_on() and her.old_resting() == 0
     assert her.times_opened() == 1 and not her.wanted()   # tried once, not every moment
+
+
+def test_after_two_crashes_in_a_row_she_is_back_in_the_old_look_by_herself(her):
+    run = getattr(her, "pass")
+    her.crashes(1)
+    her.boot(1, 1)
+    assert her.is_on()                       # one can be anything
+    her.crashes(2)
+    her.boot(1, 1)
+    run(120)
+    assert not her.is_on() and not her.wanted() and her.times_opened() == 0
+    assert her.saved() == 0                  # and at her next start, until he turns it on again
+    her.turn(1)
+    run(120)
+    assert her.is_on() and her.saved() == 1
+    her.crashes(0)
 
 
 # ─── What her mood is in the new look ───

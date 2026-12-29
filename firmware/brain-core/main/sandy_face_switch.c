@@ -4,6 +4,7 @@
 // her mood means for the new one, and what changes places as the switch turns.
 
 #include "sandy_face_priv.h"
+#include "sandy_health.h"
 #include "sandy_home.h"
 #include "sandy_home_rig.h"
 #include "sandy_nvs.h"
@@ -22,6 +23,7 @@ static const char *TAG = "face";
 
 #define LOOK_NS  "sandy"
 #define LOOK_KEY "new_look"
+#define CRASHES_TO_OLD  2          // this many in a row and she is back in the old look, before safe mode
 #define SPEAKS_FOR_MS   900        // quiet for less than this she is still speaking
 #define ASLEEP_AFTER_MS 8000       // sleepy for this long she goes to sleep, night cap and all
 #define SLEEP_MS        3600000
@@ -53,6 +55,11 @@ void look_init(void) {
         nvs_close(h);
     }
     atomic_store(&s_wanted, on != 0);
+    if (on && health_crashes() >= CRASHES_TO_OLD) {
+        ESP_LOGW(TAG, "%d crashes in a row: back to the old look", health_crashes());
+        face_set_new_look(false);
+        nvs_flush_deferred();   // now: a third crash may come before it is saved
+    }
     look_switch();   // the look he left her with, from her first picture on
 }
 
