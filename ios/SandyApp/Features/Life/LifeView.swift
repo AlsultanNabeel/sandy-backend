@@ -198,7 +198,6 @@ struct TablesIndexView: View {
 // MARK: - حالة فاضية حيّة (مشتركة)
 
 /// حالة فاضية ودودة: أفاتار ساندي + سطر تشجيع عربي — بدل أيقونة باهتة.
-/// تطفو بنعومة لتعطي إحساس بالحياة.
 struct LivelyEmptyState: View {
     let line: String
 
@@ -213,7 +212,6 @@ struct LivelyEmptyState: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Theme.Spacing.xl)
-        .onAppear { bob = true }
     }
 }
 
