@@ -119,7 +119,8 @@ idf_component_get_property(tcp_transport_dir tcp_transport COMPONENT_DIR)
 target_include_directories(${COMPONENT_LIB} PRIVATE "${tcp_transport_dir}/private_include")
 
 # LVGL lays out each line of text through sandy_screen_bidi.c, which keeps 7:45 in its order.
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=_lv_bidi_process_paragraph")
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=_lv_bidi_process_paragraph"
+                      "-u __wrap__lv_bidi_process_paragraph")
 
 # The sale build is the default: no LAN upload or log server (ENABLE_REMOTE), and the
 # placeholder secrets.example.h, never a robot's own secrets.h. The owner's dev build is

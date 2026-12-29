@@ -172,3 +172,5 @@ def test_which_letter_stands_where_is_still_told(libs):
 def test_the_build_puts_it_over_lvgl():
     cmake = (MAIN / "CMakeLists.txt").read_text(encoding="utf-8")
     assert '"sandy_screen_bidi.c"' in cmake and '"-Wl,--wrap=_lv_bidi_process_paragraph"' in cmake
+    # LVGL comes before main in the link: unasked for, the file is left out and it fails.
+    assert '"-u __wrap__lv_bidi_process_paragraph"' in cmake
