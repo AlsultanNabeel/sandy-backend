@@ -263,21 +263,22 @@ void build_face(void) {
 
     apply_look(MOOD_IDLE);
 
-    // Blink, eye drift, dozing.
-    lv_timer_create(blink_timer_cb, 3000, NULL);
-    lv_timer_create(drift_timer_cb, 600, NULL);
+    // Blink, eye drift, dozing. Those of the old look alone rest while the new one is on.
+    old_look_timer(lv_timer_create(blink_timer_cb, 3000, NULL));
+    old_look_timer(lv_timer_create(drift_timer_cb, 600, NULL));
     lv_timer_create(mood_timer_cb, 60, NULL);
     lv_timer_create(sleep_timer_cb, 10000, NULL);
     lv_timer_create(focus_timer_cb, 250, NULL);
     lv_timer_create(banner_timer_cb, 200, NULL);
     lv_timer_create(busy_timer_cb, 250, NULL);
     lv_timer_create(life_timer_cb, LIFE_TICK_MS, NULL);
-    lv_timer_create(breathe_timer_cb, 120, NULL);
-    lv_timer_create(lipsync_timer_cb, 50, NULL);
+    old_look_timer(lv_timer_create(breathe_timer_cb, 120, NULL));
+    old_look_timer(lv_timer_create(lipsync_timer_cb, 50, NULL));
 
     // Owner's text/picture panel, ticked from this loop so all LVGL calls stay on one task.
     screen_lvgl_build(lv_scr_act());
     lv_obj_move_foreground(s_banner);   // above the picture panel too
     lv_timer_create(screen_timer_cb, 100, NULL);
     lv_timer_create(stuck_face_timer_cb, 500, NULL);
+    look_init();
 }

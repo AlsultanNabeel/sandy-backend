@@ -125,6 +125,12 @@ PART_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "control_type": "switch",
     },
 
+    # Which of her two looks her screen shows; off, the one she always had (`sandy_face_switch.c`).
+    "new_look": {
+        "name": "sandy_new_look", "label": "شكل ساندي الجديد", "label_en": "Sandy's new look",
+        "control_type": "switch", "part_of": "screen",
+    },
+
     "ir": {
         "name": "sandy_ir", "label": "ريموت ساندي", "label_en": "Sandy's remote", "control_type": "ir",
         # بلا `meta` بالقصد: الأزرار بيتعلّمها المالك، وميتا الكتالوج بتندمج بكل
@@ -236,7 +242,8 @@ def _refresh_from_catalogue(name: str, existing: Dict[str, Any],
 
 def board_states(telemetry: Dict[str, Any]) -> Dict[str, str]:
     """The brain's heartbeat read as its outputs' states: the volume and the mics' gain as
-    levels, a mic as on unless muted, the distance sensor's switch. Only what the heartbeat carries."""
+    levels, a mic as on unless muted, the switches of the distance sensor and of her look. Only
+    what the heartbeat carries."""
     tel = telemetry if isinstance(telemetry, dict) else {}
     states: Dict[str, str] = {}
     for key in ("volume", "mic_l_gain", "mic_r_gain"):
@@ -245,8 +252,9 @@ def board_states(telemetry: Dict[str, Any]) -> Dict[str, str]:
     for mic in ("mic_l", "mic_r"):
         if isinstance(tel.get(f"{mic}_muted"), bool):
             states[mic] = "off" if tel[f"{mic}_muted"] else "on"
-    if isinstance(tel.get("near_on"), bool):
-        states["near"] = "on" if tel["near_on"] else "off"
+    for part in ("near", "new_look"):
+        if isinstance(tel.get(f"{part}_on"), bool):
+            states[part] = "on" if tel[f"{part}_on"] else "off"
     return states
 
 
