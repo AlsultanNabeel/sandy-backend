@@ -45,6 +45,17 @@ chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
 
 ---
 
+## How she looks in the app
+
+Sandy is a being of light. Beside words she is a small round window into her home; on a page of her
+own she stands there herself, on a light or a dark screen; on a call you see all of her home. She
+has a pose for each of her moods (the robot's 25, and listening and speaking), and she moves from
+one to the next by herself. At rest she plays a small move now and then: a wink, a yawn, a
+stretch, a bubble. With the phone's Reduce Motion on she stays still. The robot's screen
+still has her older face.
+
+---
+
 ## Chat and call
 
 **Chat.** Type to her in the Sandy tab, or in the ask bar on Today. Her reply streams in as she
@@ -61,7 +72,10 @@ words. Reading her replies aloud is a switch in the history.
 
 **Call.** Hold the orb in the app, or say "Hi Andy" to the robot. It's a live voice
 conversation: she hears you, answers in her own voice, and you can talk over her to stop her.
-She does everything on a call that she does in chat. A few things to know:
+She does everything on a call that she does in chat. On the app's call screen she stands in her
+home: she listens with a hand to her ear, thinks while she works, and talks with a light that
+follows her voice. After a reply she keeps its feeling for a moment, and when she made a reminder
+or ticked something off, she draws it on her wall. A few things to know:
 
 - Calls end on their own after 90 seconds of nothing, or after 20 minutes.
 - Voice has a daily allowance: 10 minutes free, 60 for subscribers.
@@ -558,7 +572,8 @@ in the app once.
   main buttons, the robot's parts as rows that open the robot screen, and your boards. With none
   yet, «علّمني جهاز جديد» is the whole screen. «+» at the top adds one.
 - The robot screen shows one line on top: connected, or how long she's been off with «شو أعمل؟»
-  for the check. Under it her face (moods, words or a picture on her screen, «رجّعي الوش»), her
+  for the check. Under it her face (moods, words or a picture on her screen, «رجّعي الوش», and
+  «شكلها الجديد» to switch between her two looks, on a robot that has both), her
   neck as a half circle with left, middle and right, and her voice in percent. While she's off
   all of it is dimmed and does nothing. The mics, the speaker sweep, gestures, tunes and her
   light are on the body test.

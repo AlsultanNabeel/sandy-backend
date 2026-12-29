@@ -110,7 +110,7 @@ struct SandyNotice: View {
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.sm) {
             // زينة بحتة؛ بلا إخفائها قارئ الشاشة بيعلن «صورة» قبل كل رسالة.
-            SandyAvatar(size: 28, mood: kind == .gentleWarning ? .soft : .happy)
+            SandyAvatar(size: 28, mood: kind == .gentleWarning ? "worried" : "idle")
                 .accessibilityHidden(true)
             Text(message)
                 .font(Theme.Typography.subheadline)
@@ -148,21 +148,15 @@ struct SandyNotice: View {
 
 // MARK: - SandyAvatar
 
-/// روبوت ساندي داخل إطار مربّع؛ `size` هو القطر.
+/// Sandy beside words or over them; `size` is how wide she is. Beside a line she is a round window
+/// into her home, larger she stands there herself.
 struct SandyAvatar: View {
-    enum Mood { case happy, soft }
-
     var size: CGFloat = 40
-    var mood: Mood = .happy
-    var animated = true
+    var mood = "idle"
+    var moves = true
 
     var body: some View {
-        // الروبوت أطول من عرضه (172/110): نقيس عرضه حتى طوله يدخل ضمن `size`.
-        SandyRobot(size: size * (110.0 / 172.0),
-                   blink: false,
-                   happy: mood == .happy,
-                   animated: animated)
-            .frame(width: size, height: size)
+        SandyFigure(size: size, look: size < 50 ? .portrait : .whole, mood: mood, moves: moves)
             // Her face is decoration; the button or message around it says what it is.
             .accessibilityHidden(true)
     }

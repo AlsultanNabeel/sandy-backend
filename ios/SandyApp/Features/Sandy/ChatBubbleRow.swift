@@ -36,7 +36,7 @@ struct ChatBubbleRow: View, Equatable {
         } else {
             // Sandy's reply has no bubble: the whole width, so tables and code have room.
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                SandyAvatar(size: ChatMetrics.avatar, mood: .happy, animated: newest)
+                SandyAvatar(size: ChatMetrics.avatar, moves: newest)
                 content.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -166,7 +166,7 @@ struct TypingIndicator: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
-            SandyAvatar(size: ChatMetrics.avatar, mood: .happy)
+            SandyAvatar(size: ChatMetrics.avatar, mood: "thinking")
             HStack(spacing: 5) {
                 if !activity.isEmpty {
                     LoadingDots()

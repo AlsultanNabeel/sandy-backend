@@ -9,7 +9,7 @@ final class LiveCallAudioTests: XCTestCase {
     /// Touched only on the main actor by these tests.
     private final class FakeAudio: LiveAudio, @unchecked Sendable {
         var send: ((Data) -> Void)?
-        var onMouth: ((CGFloat) -> Void)?
+        var onLoudness: ((Double) -> Void)?
         var onSpeaking: ((Bool) -> Void)?
         var onLost: (() -> Void)?
         var fails = false

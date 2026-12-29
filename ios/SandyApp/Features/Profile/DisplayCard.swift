@@ -76,7 +76,7 @@ struct DisplayCard: View {
     /// What a row of the app looks like with these settings.
     private var preview: some View {
         HStack(spacing: Theme.Spacing.md) {
-            SandyAvatar(size: 34 * display.elementScale, mood: .happy)
+            SandyAvatar(size: 34 * display.elementScale)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(lang.s("profile.display.previewTitle"))

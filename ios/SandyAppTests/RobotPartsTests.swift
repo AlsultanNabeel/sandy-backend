@@ -18,4 +18,14 @@ final class RobotPartsTests: XCTestCase {
         let body = try JSONSerialization.jsonObject(with: StubNetwork.body(of: patch)) as? [String: Any]
         XCTAssertEqual(body?["label"] as? String, "راسها")
     }
+
+    /// Her look has its switch on the robot screen, so the body test does not list it again; a part
+    /// no screen knows still shows there.
+    func testHerLookHasOnePlaceAndAnUnknownPartIsNotLost() {
+        let parts = [RobotPart.newLook, RobotPart.volume, "sandy_near"].map {
+            DeviceItem(name: $0, label: $0, room: "", controlType: "switch", transport: DeviceTransport.from([:]),
+                       meta: [:], state: "off", online: true, lastSeen: "")
+        }
+        XCTAssertEqual(RobotTestView.unplaced(parts).map(\.name), ["sandy_near"])
+    }
 }

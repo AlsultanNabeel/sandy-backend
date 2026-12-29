@@ -178,10 +178,15 @@ struct RobotTestView: View {
         }
     }
 
-    /// A part a newer firmware declared that no place here knows yet: shown, not lost.
+    /// Parts a newer firmware declared that neither this screen nor the robot screen has a place for.
+    static func unplaced(_ parts: [DeviceItem]) -> [DeviceItem] {
+        parts.filter { !Part.placed.contains($0.name) && !RobotPart.onScreen.contains($0.name) }
+    }
+
+    /// A part a newer firmware declared that no place knows yet: shown, not lost.
     @ViewBuilder
     private var otherSection: some View {
-        let rest = store.robotDevices.filter { !Part.placed.contains($0.name) }
+        let rest = Self.unplaced(store.robotDevices)
         if !rest.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 SectionHeader(title: lang.s("robot.control.other"))
