@@ -3726,7 +3726,8 @@ partition (`encrypted` in `partitions.csv`, which a board without flash encrypti
 - *First use.* The lock has been run on an emulated chip only: do it on a spare board, and update
   that one over the air, before the first robot that is sold.
 
-Tests: `tests/test_board_first_key.py`, `tests/test_board_preparation.py`.
+Tests: `tests/test_board_first_key.py`, `tests/test_board_preparation.py`,
+`tests/test_firmware_settings_update.py` (a robot in use keeps its settings through an update and back).
 
 ---
 
