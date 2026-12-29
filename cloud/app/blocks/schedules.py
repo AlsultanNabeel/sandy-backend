@@ -105,7 +105,7 @@ def add(kind: str, text: str, fire_at: datetime, payload: Optional[Mapping[str, 
         doc["series_start"] = series_start(fire_at)
     _base.write("created", _base.SCHEDULES, doc["_id"], coll,
                 lambda s: coll.insert_one(doc, session=s), created=doc, text=doc["text"])
-    _phone_told(kind)
+    _told(kind, "reminder_added")
     return doc["_id"]
 
 
@@ -170,7 +170,7 @@ def update(schedule_id: str, *, text: Optional[str] = None,
                     lambda s: coll.update_one({"_id": schedule_id},
                                               {**({"$set": changes} if changes else {}),
                                                **({"$unset": unset} if unset else {})}, session=s))
-        _phone_told(current["kind"])
+        _told(current["kind"], "reminder_done" if status == "cancelled" else "")
     return True
 
 
@@ -216,15 +216,19 @@ def delete(schedule_id: str) -> bool:
     gone = _base.write("deleted", _base.SCHEDULES, schedule_id, coll,
                        lambda s: coll.delete_one({"_id": schedule_id}, session=s).deleted_count > 0)
     if gone:
-        _phone_told(row["kind"])
+        _told(row["kind"])
     return gone
 
 
-def _phone_told(kind: str) -> None:
-    """Every write here reaches the user's phones (`services/schedule_sync`)."""
+def _told(kind: str, scene: str = "") -> None:
+    """Every write here, once it is kept, reaches the user's phones (`services/schedule_sync`) and
+    a reminder's his robot's wall, with ``scene`` for what became of it (`features/new_look`)."""
+    from app.features import new_look
     from app.services import schedule_sync
 
     schedule_sync.changed(kind)
+    if kind == "reminder":
+        new_look.show(scene, wall_too=True)
 
 
 def list_schedules(kind: Optional[str] = None, *, status: Optional[str] = None,

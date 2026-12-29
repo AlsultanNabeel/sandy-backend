@@ -1622,7 +1622,7 @@ Now:
   refuses their addresses; a new device on such an output is refused. A node's stored outputs and
   `cam_*` / `room_*` fields are not shown (`node_store._public`) and go at its next heartbeat.
 - A device's `state` is the last command sent (`set_state`, with `state_at`) or what the
-  brain's heartbeat says (`node_provision.board_states`: `volume`, `mic_*_gain` as levels, `near`,
+  brain's heartbeat says (`node_provision.board_states`: `volume`, `mic_*_gain` as levels, `near`, `new_look`,
   `mic_*` on unless `mic_*_muted`, written by `device_store.set_board_states`), so a relative
   «a little lower» starts from the real volume. A command's state stands
   `BOARD_STATE_GRACE_S` (15 s) against a heartbeat, which may have left the board before it.
@@ -2886,6 +2886,10 @@ otherwise it loads on first use (since 13 Dec 2026, to save memory while it is p
 | `sandy_face_moves.c` | what each small move does to her face and its props, frame by frame (`life_frame`) |
 | `sandy_face_build.c` | the face's LVGL objects in their drawing order, and the timers that move them |
 | `sandy_face_lcd.c` | the ST7789 panel, its backlight, LVGL's buffers in internal memory, and the task that draws |
+| `sandy_face_switch.c` | **her two looks and the switch between them** (`new_look`, off until he turns it on, kept in NVS as `sandy/new_look`). The only file that knows of both: it opens the new look and rests the old one's four timers (`old_look_timer`: blink, drift, breathing, lip sync), says which of the new look's moods is hers now (listening, thinking and speaking in a call, asleep after 8 s of sleepy), and puts his reminder on her wall. Off, nothing of the new look runs and no memory is held for it. After two crash restarts in a row (`health_crashes`) she starts in the old look and the switch is off, before a third would be safe mode. The old look goes one day by taking out this file, `sandy_face_look.c`, `sandy_face_moves.c` and the objects of `sandy_face_build.c`; nothing in `sandy_home*` names them |
+| `sandy_home.c` | the new look on the display: the Sandy who lives inside the screen, a being of light in a dark room (design of 29 Dec 2026). One LVGL object over the whole screen, asked for a new picture every 60 ms (120 ms asleep) of only what changed, less often when painting takes long, so at least a third of core 0 is left, and none while a card covers her. Its state (about 50 KB) is in PSRAM only while she is shown. Once a minute the log says how many pictures and how many ms each took (`home: N pictures in 60 s`) |
+| `sandy_home_rig.c` | how she moves: her moods, moves and scenes as numbers, eased from one to the next. The numbers are the app's own table (`ios/SandyApp/Resources/sandy_poses.json`), turned into C by the build (`tools/home_poses.py`), so a pose is changed there and nowhere else |
+| `sandy_home_paint.c` `_body.c` `_shapes.c` `_face.c` `_signs.c` `_held.c` | how she is painted, four rows at a time, straight to the screen's 16 bits: her body and glow, her eyes, the signs beside her head, what she holds. Pure C with no LVGL and no ESP-IDF, built with `-O2`, compiled and run by `tests/test_new_look_drawing.py`; what they share is in `sandy_home_priv.h`. `home/room.bin` is the still picture of the room behind her (57,600 bytes and its 256 colours), made by `tools/home_room.py` |
 | `sandy_status.c` | **the health surface**, see §4.2 |
 | `sandy_say_rules.c` `sandy_clips.c` | when she says a status line, and the clip pack's reader, ADPCM decoder and 16 to 24 kHz step; pure C, compiled on the host by the tests (§4.2) |
 | `sandy_rx_rules.c` | what is done with the sound the server sends: which reply is open, how long an old one stays muted after a barge-in, the half sample carried between frames, and what a new or lost socket does to the call's mode; pure C, compiled on the host by the tests |
@@ -3057,6 +3061,7 @@ Rules:
 - **Her face stays on in focus** (0.13.13, 16 Dec 2026): a thin ring on the screen's edge around her face, the time under her mouth, a dot per planned round filled green when done, what he is focusing on above her brows, her look following the time and a glance at the ring now and then (`sandy_face_focus.c`).
 - **«Update now» installs on a weak signal** (0.13.12, 16 Dec 2026): the
   `ota` channel's value `force` skips the `OTA_MIN_RSSI` wait for that check (§4.7).
+- **Her new look, behind a switch** (29 Dec 2026): `new_look` on shows the Sandy who lives inside the screen in place of the face of LVGL objects, off (as it comes) the face she always had, the same to the pixel. It is turned as any device of hers is, from the app, the chat, a call or the robot, takes effect at once and outlives a restart; with no memory for it the old face stays and the heartbeat says so. The focus ring, the busy pill, the banner, cards, notes, pictures and codes work over both; her small face beside a text has the new look's eyes and light when it is on (`mini_face_dress`). With it come a wall with his next reminder and scenes of real work (§4.5, `idle`) (`sandy_face_switch.c`, `sandy_home*.c`, `tests/test_firmware_new_look.py`, `tests/test_new_look_drawing.py`, `tests/test_new_look_server.py`).
 - **Reminders under her small face** (0.13.11, 16 Dec 2026): the `note:` command, numbers drawn in order, her small face and cyan on cards, pictures, QR and text, her eyes in the focus ring (`sandy_screen.c`, `sandy_mini_face.c`).
 - **She says the shown status out loud** (0.13.10, 15 Dec 2026), from clips inside the app
   image, so they reach a robot with a normal signed update and no partition change. `show()`
@@ -3183,6 +3188,7 @@ mic_l_gain · mic_r_gain       digital gain, 0..300
 volume · speaker_test
 ir                            "learn", or a code to replay
 near                          "on"/"off": wake when somebody comes near (a board with the sensor)
+new_look                      "on"/"off": which of her two looks the screen shows, kept over a restart
 -- service channels (`robot_link.SERVICE_CHANNELS`), sent by the server's own features --
 focus · busy · idle           her face (below)
 screen_img                    a picture in pieces
@@ -3378,6 +3384,18 @@ over a call (not over the app's mood or a focus); a `sleep` move leaves her slee
 during a call, dozes her once the call ends. She dozes again only `LIFE_DOZE_AGAIN_MS` (3 minutes)
 after a move woke her.
 Where it stands per account, one row each, in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `glanced`, `humming`, `hummed_at`, `off`, `pace`, `muted_until`, `talk_off`).
+Her new look (since 29 Dec 2026): to a robot whose heartbeat says `new_look_on`, and to no other,
+every beat also carries `"wall"`, his next reminder within `NEXT_WITHIN_H` as `"7:45\n<its words>"`
+(the hour on a line of its own: beside Arabic LVGL turns 7:45 around) or `""` for none. A reminder
+made, changed, done or deleted, from anywhere, sends one at once, after the write is kept
+(`blocks/schedules._told`), with the scene for what became of it: `reminder_added`,
+`reminder_done` (marked done, or a repeat's ring seen) or none. A web search sends `searching`,
+then `found` or `nothing` (`research.web_answer`). They are `talk` beats, `{"move":"searching",
+"line":"","ms":25000,"talk":true}`, so they play over a call; none in his quiet hours outside a
+call, nor with talk moves off, and the wall follows all the same. All in the background
+(`features/new_look.py`), so no answer waits for one. The board takes a reminder down after
+`WALL_FOR_MS` (10 minutes) without a word of it, and while a focus session, the busy pill or a
+sign of hers is up there; a scene is a move only the new look knows.
 On the robot (`sandy_commands.c::_handle_idle` → `sandy_face_life.c::face_idle_beat`) a move she does not
 know is dropped, but with a line she peeks at it instead; the move plays in `life_timer_cb`
 (every `LIFE_TICK_MS`, 40 ms) while blink, drift and breathing wait, gives way to a call (but

@@ -27,6 +27,16 @@ idf_component_register(
         "sandy_face_moves.c"
         "sandy_face_life.c"
         "sandy_face_build.c"
+        "sandy_face_switch.c"
+        # The new look: the Sandy who lives inside the screen.
+        "sandy_home.c"
+        "sandy_home_rig.c"
+        "sandy_home_paint.c"
+        "sandy_home_body.c"
+        "sandy_home_shapes.c"
+        "sandy_home_face.c"
+        "sandy_home_signs.c"
+        "sandy_home_held.c"
         "sandy_voice.c"
         "sandy_voice_key.c"
         "sandy_voice_ref.c"
@@ -64,6 +74,9 @@ idf_component_register(
     # The public half of the release-signing key (scripts/firmware_keygen.py).
     EMBED_TXTFILES
         "fw_pubkey.pem"
+    # The still picture of her room (tools/home_room.py).
+    EMBED_FILES
+        "home/room.bin"
     REQUIRES
         esp_wifi
         espcoredump
@@ -112,6 +125,25 @@ if(status_clips_size GREATER 0)
 else()
     message(STATUS "Sandy brain: no status clips (main/clips/status_clips.bin), she will not say them")
 endif()
+
+# How the new look moves: the app's own table of poses, turned into C (tools/home_poses.py).
+set(home_poses "${CMAKE_CURRENT_LIST_DIR}/../../../ios/SandyApp/Resources/sandy_poses.json")
+set(home_maker "${CMAKE_CURRENT_LIST_DIR}/../tools/home_poses.py")
+set(home_out "${CMAKE_CURRENT_BINARY_DIR}/home")
+set(home_made "${home_out}/sandy_home_names.h" "${home_out}/sandy_home_tables.inc")
+idf_build_get_property(python PYTHON)
+file(MAKE_DIRECTORY "${home_out}")
+add_custom_command(OUTPUT ${home_made}
+    COMMAND ${python} "${home_maker}" "${home_poses}" "${home_out}"
+    DEPENDS "${home_maker}" "${home_poses}"
+    VERBATIM)
+add_custom_target(home_poses DEPENDS ${home_made})
+add_dependencies(${COMPONENT_LIB} home_poses)
+target_include_directories(${COMPONENT_LIB} PRIVATE "${home_out}")
+# Painting is most of what this core does while she is on: built for speed, whatever the rest is.
+set_source_files_properties(sandy_home_rig.c sandy_home_paint.c sandy_home_body.c
+    sandy_home_shapes.c sandy_home_face.c sandy_home_signs.c sandy_home_held.c
+    PROPERTIES COMPILE_OPTIONS "-O2")
 
 # sandy_ws_tls.c puts a lock around the TLS transport's own calls: their table is in
 # tcp_transport's private header.

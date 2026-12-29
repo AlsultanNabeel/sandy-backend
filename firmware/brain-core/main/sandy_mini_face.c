@@ -13,6 +13,10 @@
 #define MF_PUPIL    lv_color_hex(0x000512)
 #define MF_WHITE    lv_color_hex(0xFFFFFF)
 #define MF_IRIS     0x00B4E6                  // her resting iris
+#define MF_HEAD     lv_color_hex(0x003C9E)   // the new look: her head, its rim, her eyes
+#define MF_HEAD_LOW lv_color_hex(0x0A5FD8)
+#define MF_RIM      lv_color_hex(0x7FD8FF)
+#define MF_LIGHT    lv_color_hex(0xF2FDFF)
 #define MF_SHUT_H   2                         // a socket shut to a line
 #define MF_BIG      94                        // the big face's socket
 
@@ -36,23 +40,32 @@ static int mf_ring(int d) {
     return mf_scale(d, 6, 2);
 }
 
-// A socket `h` tall, kept on the eyes' line (the box's d / 2).
+// An eye `h` tall, kept on the eyes' line (the box's d / 2, and a little lower on the new head).
 static void mf_eye_h_cb(void *obj, int32_t h) {
     lv_obj_t *e = (lv_obj_t *)obj;
     const mini_face_t *f = (const mini_face_t *)lv_obj_get_user_data(e);
     if (!f) return;
+    const int line = f->new_look ? f->d * 3 / 5 : f->d / 2;
     lv_obj_set_height(e, (lv_coord_t)h);
-    lv_obj_set_y(e, (lv_coord_t)(f->d / 2 - h / 2));
+    lv_obj_set_y(e, (lv_coord_t)(line - h / 2));
+}
+
+static lv_obj_t *mf_eye(const mini_face_t *f, int i) {
+    return f->new_look ? f->light[i] : f->eye[i];
+}
+static int mf_open_h(const mini_face_t *f) {
+    return f->new_look ? f->d / 2 : f->open_h;
 }
 
 static void mf_anim_eyes(mini_face_t *f, int32_t from, int32_t to, uint16_t t,
                          uint16_t playback, uint32_t delay) {
     for (int i = 0; i < 2; i++) {
-        if (!f->eye[i]) continue;
-        lv_anim_del(f->eye[i], mf_eye_h_cb);
+        lv_obj_t *eye = mf_eye(f, i);
+        if (!eye) continue;
+        lv_anim_del(eye, mf_eye_h_cb);
         lv_anim_t a;
         lv_anim_init(&a);
-        lv_anim_set_var(&a, f->eye[i]);
+        lv_anim_set_var(&a, eye);
         lv_anim_set_exec_cb(&a, mf_eye_h_cb);
         lv_anim_set_values(&a, from, to);
         lv_anim_set_time(&a, t);
@@ -70,6 +83,8 @@ void mini_face_build(mini_face_t *f, lv_obj_t *parent, int d, bool mouth) {
     f->open_h = (int16_t)d;
     f->next_blink_ms = 0;
     f->mouth = NULL;
+    f->head = NULL;
+    f->new_look = false;
     const int gap = d / 5;
     const int ring = mf_ring(d);
     const int line = mf_scale(d, 8, 2);         // the mouth's stroke
@@ -145,16 +160,51 @@ void mini_face_build(mini_face_t *f, lv_obj_t *parent, int d, bool mouth) {
     }
 }
 
+static void mf_show(lv_obj_t *o, bool shown) {
+    if (!o) return;
+    if (shown) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+// The new look's: her head as wide as the box, two upright eyes in it.
+static void mf_build_head(mini_face_t *f) {
+    const int w = lv_obj_get_style_width(f->box, 0), d = f->d, rim = mf_ring(d);
+    f->head = lv_obj_create(f->box);
+    mf_circle(f->head, w, d * 7 / 5, MF_HEAD);
+    lv_obj_set_pos(f->head, 0, 0);
+    lv_obj_set_style_bg_grad_color(f->head, MF_HEAD_LOW, 0);
+    lv_obj_set_style_bg_grad_dir(f->head, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_border_color(f->head, MF_RIM, 0);
+    lv_obj_set_style_border_width(f->head, rim, 0);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *eye = lv_obj_create(f->head);
+        mf_circle(eye, d / 4, d / 2, MF_LIGHT);
+        lv_obj_set_x(eye, w / 2 + (i ? 1 : -1) * d * 7 / 20 - d / 8 - rim);
+        lv_obj_set_user_data(eye, f);
+        f->light[i] = eye;
+    }
+}
+
+void mini_face_dress(mini_face_t *f, bool new_look) {
+    if (!f->box || f->new_look == new_look) return;
+    f->new_look = new_look;
+    if (new_look && !f->head) mf_build_head(f);
+    mf_show(f->head, new_look);
+    mf_show(f->eye[0], !new_look);
+    mf_show(f->eye[1], !new_look);
+    mf_show(f->mouth, !new_look);
+}
+
 void mini_face_open(mini_face_t *f, uint32_t delay_ms) {
     if (!f->box) return;
-    mf_eye_h_cb(f->eye[0], MF_SHUT_H);
-    mf_eye_h_cb(f->eye[1], MF_SHUT_H);
-    mf_anim_eyes(f, MF_SHUT_H, f->open_h, 220, 0, delay_ms);
+    mf_eye_h_cb(mf_eye(f, 0), MF_SHUT_H);
+    mf_eye_h_cb(mf_eye(f, 1), MF_SHUT_H);
+    mf_anim_eyes(f, MF_SHUT_H, mf_open_h(f), 220, 0, delay_ms);
 }
 
 void mini_face_close(mini_face_t *f) {
     if (!f->box) return;
-    mf_anim_eyes(f, lv_obj_get_height(f->eye[0]), MF_SHUT_H, 180, 0, 0);
+    mf_anim_eyes(f, lv_obj_get_height(mf_eye(f, 0)), MF_SHUT_H, 180, 0, 0);
 }
 
 void mini_face_look(mini_face_t *f, int dx, int dy) {
@@ -165,8 +215,9 @@ void mini_face_look(mini_face_t *f, int dx, int dy) {
     if (dy > reach) dy = reach;
     if (dy < -reach) dy = -reach;
     for (int i = 0; i < 2; i++) {
-        lv_obj_set_style_translate_x(f->pupil[i], (lv_coord_t)dx, 0);
-        lv_obj_set_style_translate_y(f->pupil[i], (lv_coord_t)dy, 0);
+        lv_obj_t *looks = f->new_look ? f->light[i] : f->pupil[i];
+        lv_obj_set_style_translate_x(looks, (lv_coord_t)dx, 0);
+        lv_obj_set_style_translate_y(looks, (lv_coord_t)dy, 0);
     }
 }
 
@@ -175,7 +226,7 @@ void mini_face_tick(mini_face_t *f, int64_t now_ms) {
     if (f->next_blink_ms == 0) f->next_blink_ms = now_ms + 1500;
     if (now_ms < f->next_blink_ms) return;
     const uint16_t speed = 70 + (uint16_t)(esp_random() % 45);
-    mf_anim_eyes(f, f->open_h, MF_SHUT_H, speed, speed, 0);
+    mf_anim_eyes(f, mf_open_h(f), MF_SHUT_H, speed, speed, 0);
     f->next_blink_ms = now_ms + 2200 + (int64_t)(esp_random() % 2600);
 }
 

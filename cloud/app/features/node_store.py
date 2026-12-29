@@ -154,7 +154,7 @@ _TELEMETRY_KEYS = {
     "mic_l": int, "mic_r": int,
     "mic_l_gain": int, "mic_r_gain": int,
     "mic_l_muted": bool, "mic_r_muted": bool,
-    "volume": int, "near_on": bool,
+    "volume": int, "near_on": bool, "new_look_on": bool,
     "uptime": int, "heap": int, "mood": int,
     "ip": str, "board": str,
     "ssid": str,

@@ -62,3 +62,4 @@ uint32_t screen_shown(void);
 struct _lv_obj_t;
 void screen_lvgl_build(struct _lv_obj_t *parent);
 void screen_lvgl_tick(void);
+bool screen_covers_face(void);   // LVGL task only: a text, a card or a picture is up
