@@ -53,6 +53,7 @@ idf_component_register(
         "sandy_screen.c"
         "sandy_mini_face.c"
         "sandy_screen_text.c"
+        "sandy_screen_bidi.c"
         # Generated Arabic fonts (fonts/README.md), listed explicitly, not globbed.
         "fonts/sandy_font_ar_24.c"
         "fonts/sandy_font_ar_32.c"
@@ -116,6 +117,9 @@ endif()
 # tcp_transport's private header.
 idf_component_get_property(tcp_transport_dir tcp_transport COMPONENT_DIR)
 target_include_directories(${COMPONENT_LIB} PRIVATE "${tcp_transport_dir}/private_include")
+
+# LVGL lays out each line of text through sandy_screen_bidi.c, which keeps 7:45 in its order.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=_lv_bidi_process_paragraph")
 
 # The sale build is the default: no LAN upload or log server (ENABLE_REMOTE), and the
 # placeholder secrets.example.h, never a robot's own secrets.h. The owner's dev build is
