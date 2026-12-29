@@ -35,6 +35,7 @@ final class SandyStageView: MTKView, MTKViewDelegate {
 
     private var stage: SandyStage
     private var rig: SandyRig
+    private var life = SandyLife()
     private var last: CFTimeInterval?
     private var sharpness: CGFloat = 1
 
@@ -90,6 +91,7 @@ final class SandyStageView: MTKView, MTKViewDelegate {
         let now = CACurrentMediaTime()
         rig.loudness = stage.loudness()
         rig.step(now - (last ?? now))
+        if let move = life.move(at: rig.time, act: rig.act) { rig.move(move) }
         last = now
         var frame = rig.frame()
         if stage.onlyVoice { frame = .still(stage.mood, voice: frame) }

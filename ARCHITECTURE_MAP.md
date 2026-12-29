@@ -4330,7 +4330,7 @@ so folders are organisation only.
   small, at most 780 pixels across, fewer when the phone is slow, none off the screen), or once into
   a picture that is kept, for lists: in the chat only the newest line's Sandy moves. Her voice is
   `GeminiLiveManager.loudness`, asked for each frame: she has no mouth, the light where it would be
-  follows it. Under Reduce Motion she is a still picture and only that light moves.
+  follows it. While she rests (`idle`) she plays a small move every 18 to 45 seconds (`SandyLife`). Under Reduce Motion she is a still picture and only that light moves.
 - `Services/`: `GeminiLiveManager` (in-app live voice; one shared call that outlives its screen: `CallBar` over the tabs brings it back, the end button, the Live Activity or sign-out end it; a call whose sound does not start is
   ended whole, socket and bar and mic taps, so the next call starts clean; a phone call or Siri
   quiets her and sends nothing until it ends, then the call goes on, or ends with a line when

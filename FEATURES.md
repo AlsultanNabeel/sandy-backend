@@ -50,7 +50,8 @@ chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
 Sandy is a being of light. Beside words she is a small round window into her home; on a page of her
 own she stands there herself, on a light or a dark screen; on a call you see all of her home. She
 has a pose for each of her moods (the robot's 25, and listening and speaking), and she moves from
-one to the next by herself. With the phone's Reduce Motion on she stays still. The robot's screen
+one to the next by herself. At rest she plays a small move now and then: a wink, a yawn, a
+stretch, a bubble. With the phone's Reduce Motion on she stays still. The robot's screen
 still has her older face.
 
 ---
