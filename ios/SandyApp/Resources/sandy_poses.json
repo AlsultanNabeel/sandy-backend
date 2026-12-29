@@ -1,0 +1,809 @@
+{
+  "places": {"middle": [0, -0.5], "left": [-0.07, -0.52], "right": [0.07, -0.52], "near": [0, -0.38], "back": [0, -0.7], "corner": [-0.24, -0.86], "edge": [-0.53, -0.5], "out": [-1.05, -0.55], "draw": [-0.2, -0.5], "shelf": [-0.13, -0.56]},
+  "props": {"heart": 1, "pillow": 2, "book": 3, "laptop": 4, "blanket": 5, "lantern": 6, "glass": 7, "page": 8},
+  "signs": {"rays": 1, "rain": 2, "dots": 3, "hearts": 4, "zzz": 5, "ticks": 6, "question": 7, "exclaim": 8, "exclaims": 9, "anger": 10, "grump": 11, "confetti": 12, "sweat": 13, "notes": 14, "star": 15, "swirl": 16, "puff": 17, "ear": 18, "sparkles": 19, "motes": 20, "moon": 21, "drop": 22, "orbit": 23, "fly": 24, "bubble": 25, "achoo": 26, "breath": 27, "snow": 28, "shoot": 29, "bulb": 30, "glint": 31},
+  "hats": {"party": 1, "cap": 2},
+  "rest": {"place": "middle", "face": 0, "rise": 0, "sway": 0, "lean": 0, "hover": 0, "roll": 0, "tilt": 0, "lookX": 0, "lookY": 0, "L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "eyes": 1, "round": 0, "sizeL": 1, "sizeR": 1, "curve": 0, "bend": 0.03, "sharp": 0, "sideL": 0, "sideR": 0, "lid": 0, "slant": 0, "mouth": 0, "blush": 0, "glasses": 0, "warm": 0, "tuckL": 0, "tuckR": 0, "light": 1, "propX": 0, "propY": 0.225, "propZ": 0.205, "propTurn": 0, "propS": 1, "gaze": 0, "cross": 0, "open": 0, "actX": 0, "actY": 0, "actS": 0, "door": 0, "disco": 0, "shelf": 0, "shelfX": -0.36, "shelfY": 0.2, "draw": "", "ink": 0, "inkStart": 0, "prop": "", "sign": "", "hat": "", "tear": 0, "fall": 0},
+  "speeds": {"eyes": 5, "round": 4, "sizeL": 3, "sizeR": 3, "curve": 5, "bend": 5, "sharp": 5, "sideL": 4, "sideR": 4, "lid": 2.4, "slant": 2.4, "mouth": 1.8, "light": 1.2, "tear": 1.4, "blush": 1, "glasses": 1.5, "warm": 1, "tuckL": 2.2, "tuckR": 2.2, "fall": 0.62, "gaze": 3, "cross": 2.6, "open": 6, "actX": 1.5, "actY": 1.5, "actS": 1.1, "door": 0.8, "disco": 1.2, "hover": 0.9, "shelf": 1, "shelfX": 0.9, "shelfY": 0.9, "roll": 1.25, "face": 1.5},
+  "unit": ["mouth", "lid", "curve", "sharp", "sideL", "sideR", "round", "tear", "warm", "tuckL", "tuckR", "blush", "glasses", "fall", "cross", "open", "actS", "door", "disco", "shelf"],
+  "breath": [["rise", 0.007, 0.28, 0], ["sway", 0.01, 0.14, 0]],
+  "drawings": {"clock": [[0.51, 0.63, 0], [0.548823, 0.624889, 1], [0.585, 0.609904, 1], [0.616066, 0.586066, 1], [0.639904, 0.555, 1], [0.654889, 0.518823, 1], [0.66, 0.48, 1], [0.654889, 0.441177, 1], [0.639904, 0.405, 1], [0.616066, 0.373934, 1], [0.585, 0.350096, 1], [0.548823, 0.335111, 1], [0.51, 0.33, 1], [0.471177, 0.335111, 1], [0.435, 0.350096, 1], [0.403934, 0.373934, 1], [0.380096, 0.405, 1], [0.365111, 0.441177, 1], [0.36, 0.48, 1], [0.365111, 0.518823, 1], [0.380096, 0.555, 1], [0.403934, 0.586066, 1], [0.435, 0.609904, 1], [0.471177, 0.624889, 1], [0.51, 0.63, 1], [0.51, 0.578, 0], [0.51, 0.48, 1], [0.576, 0.44, 1]], "done": [[0.51, 0.63, 0], [0.548823, 0.624889, 1], [0.585, 0.609904, 1], [0.616066, 0.586066, 1], [0.639904, 0.555, 1], [0.654889, 0.518823, 1], [0.66, 0.48, 1], [0.654889, 0.441177, 1], [0.639904, 0.405, 1], [0.616066, 0.373934, 1], [0.585, 0.350096, 1], [0.548823, 0.335111, 1], [0.51, 0.33, 1], [0.471177, 0.335111, 1], [0.435, 0.350096, 1], [0.403934, 0.373934, 1], [0.380096, 0.405, 1], [0.365111, 0.441177, 1], [0.36, 0.48, 1], [0.365111, 0.518823, 1], [0.380096, 0.555, 1], [0.403934, 0.586066, 1], [0.435, 0.609904, 1], [0.471177, 0.624889, 1], [0.51, 0.63, 1], [0.51, 0.578, 0], [0.51, 0.48, 1], [0.576, 0.44, 1], [0.468, 0.402, 0], [0.532, 0.318, 2], [0.695, 0.58, 2]]},
+  "moods": {
+    "idle": {
+      "hz": 1.7, "loop": [0, 11], "back": 2.7, "still": 1.3,
+      "pose": {"L": [-0.122, 0.125, 0.11], "bL": 0.215, "dL": 0},
+      "waves": [["rise", 0.007, 0.28, 0], ["sway", 0.012, 0.14, 0]],
+      "beats": [
+        {"at": 0, "set": {"R": [0.345, 0.335, 0.07], "tilt": -0.1, "face": 0.06, "bR": 0.055}, "see": "a hand on her side, the other says hi"},
+        {"at": 0.7, "set": {"R": [0.375, 0.4, 0.07]}},
+        {"at": 1.1, "set": {"R": [0.33, 0.345, 0.07]}},
+        {"at": 1.5, "set": {"R": [0.375, 0.4, 0.07]}},
+        {"at": 1.9, "set": {"R": [0.33, 0.345, 0.07]}},
+        {"at": 2.6, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "tilt": 0, "face": 0}, "see": "arms down, breathes"},
+        {"at": 3.6, "set": {"lookX": -0.34, "tilt": -0.05}, "see": "looks around her home"},
+        {"at": 4.6, "set": {"lookX": 0.3, "tilt": 0.05}},
+        {"at": 5.6, "set": {"lookX": 0, "tilt": 0, "prop": "book", "propY": 0.2, "propZ": 0.235, "L": [-0.152, 0.19, 0.235], "R": [0.152, 0.19, 0.235], "bL": 0.07, "bR": 0.07, "lookY": 0.3}, "see": "reads a book of light"},
+        {"at": 8.2, "set": {"lookY": 0.02, "tilt": 0.12}, "see": "looks up at you over it"},
+        {"at": 9.4, "set": {"lookY": 0.3, "tilt": 0}, "see": "and back"},
+        {"at": 10.5, "set": {"prop": "", "lookY": 0}}
+      ]
+    },
+    "listening": {
+      "hz": 1.9, "loop": [0, 7], "still": 2,
+      "pose": {"place": "near", "tilt": 0.17, "lean": 0.05, "lookX": -0.1, "sizeL": 1.08, "sizeR": 1.08, "R": [0.318, 0.44, 0.11], "bR": 0.15, "dR": 0.9, "sign": "ear"},
+      "waves": [["rise", 0.005, 0.25, 0]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "comes close, a hand behind her ear, the waves go in"},
+        {"at": 2.6, "set": {"lookY": 0.16}, "see": "nods"},
+        {"at": 2.95, "set": {"lookY": 0}},
+        {"at": 3.3, "set": {"lookY": 0.13}},
+        {"at": 3.65, "set": {"lookY": 0}},
+        {"at": 5, "set": {"tilt": 0.24, "lean": 0.09}, "see": "leans in for a word"},
+        {"at": 6.3, "set": {"tilt": 0.17, "lean": 0.05}}
+      ]
+    },
+    "speaking": {
+      "hz": 2.1, "loop": [0, 8], "talks": true, "still": 1.2,
+      "pose": {"L": [-0.27, 0.23, 0.15], "R": [0.27, 0.23, 0.15], "bL": 0.05, "bR": 0.05},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {"R": [0.33, 0.32, 0.14], "tilt": 0.06}, "see": "one hand explains"},
+        {"at": 1.7, "set": {"R": [0.27, 0.23, 0.15], "L": [-0.33, 0.32, 0.14], "tilt": -0.07}, "see": "then the other"},
+        {"at": 3.4, "set": {"L": [-0.3, 0.3, 0.15], "R": [0.3, 0.3, 0.15], "tilt": 0, "lean": 0.05}, "see": "both: this big"},
+        {"at": 5, "set": {"L": [-0.12, 0.215, 0.19], "R": [0.15, 0.225, 0.2], "bL": 0.09, "bR": 0.09, "tilt": 0.09, "lean": 0}, "see": "back to herself"},
+        {"at": 6.6, "set": {"L": [-0.27, 0.23, 0.15], "bL": 0.05, "R": [0.33, 0.33, 0.14], "bR": 0.05, "tilt": -0.05}}
+      ]
+    },
+    "thinking": {
+      "hz": 1.7, "loop": [0, 8], "still": 1.4,
+      "pose": {"tilt": -0.14, "face": 0.06, "tuckR": 1, "R": [0.034, 0.366, 0.268], "bR": 0.095, "dR": 1.6, "L": [-0.15, 0.11, 0.11], "bL": 0.05, "sign": "dots"},
+      "waves": [["sway", 0.01, 0.2, 0]],
+      "beats": [
+        {"at": 0, "set": {"lookX": 0.24, "lookY": -0.2}, "see": "a hand on her chin, looks up to one side"},
+        {"at": 1.7, "set": {"R": [0.036, 0.345, 0.28]}, "see": "taps her chin"},
+        {"at": 1.95, "set": {"R": [0.034, 0.366, 0.268]}},
+        {"at": 2.25, "set": {"R": [0.036, 0.345, 0.28]}},
+        {"at": 2.5, "set": {"R": [0.034, 0.366, 0.268]}},
+        {"at": 3.4, "set": {"lookX": -0.3, "lookY": -0.16, "tilt": 0.12, "face": -0.06, "sway": -0.03}, "see": "the other side"},
+        {"at": 5.4, "set": {"lookX": 0, "lookY": 0.1, "lid": 0.42, "tilt": 0.04}, "see": "narrows her eyes: almost has it"},
+        {"at": 6.9, "set": {"lid": 0, "lookX": 0.24, "lookY": -0.2, "tilt": -0.14, "face": 0.06, "sway": 0}}
+      ]
+    },
+    "happy": {
+      "hz": 2.2, "loop": [0, 4], "still": 1.6,
+      "pose": {"curve": 1, "bend": 0.04, "light": 1.06, "L": [-0.255, 0.215, 0.09], "bL": 0.05, "R": [0.352, 0.425, 0.07], "bR": 0.06, "tilt": -0.1, "sign": "ticks"},
+      "waves": [["sway", 0.03, 0.5, 0]],
+      "buzz": [["bounce", 0.026, 0.95, 0], ["R0", 0.03, 1.9, 0]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "smiles with her eyes and waves, a light bounce"},
+        {"at": 2, "set": {"tilt": 0.1}},
+        {"at": 3.6, "set": {"tilt": -0.1}}
+      ]
+    },
+    "big_happy": {
+      "hz": 3, "loop": [1.6, 4.8], "still": 0.95,
+      "pose": {"curve": 1, "bend": 0.056, "sharp": 1, "L": [-0.375, 0.42, 0.06], "R": [0.375, 0.42, 0.06], "bL": 0.06, "bR": 0.06, "light": 1.12, "lookY": -0.1, "sign": "rays"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {"rise": -0.075, "L": [-0.25, 0.13, 0.05], "R": [0.25, 0.13, 0.05], "lookY": 0.1}, "see": "crouches"},
+        {"at": 0.42, "set": {"rise": 0.02, "hop": 1.02, "L": [-0.36, 0.5, 0.05], "R": [0.36, 0.5, 0.05], "lookY": -0.14}, "see": "a full jump, arms up, eyes laugh"},
+        {"at": 1.6, "set": {"rise": 0, "hop": 0.52, "tilt": -0.17, "sway": -0.05, "L": [-0.375, 0.33, 0.07], "R": [0.35, 0.5, 0.06]}, "see": "hops to one side"},
+        {"at": 2.4, "set": {"hop": 0.52, "tilt": 0.17, "sway": 0.05, "L": [-0.35, 0.5, 0.06], "R": [0.375, 0.33, 0.07]}, "see": "and the other"},
+        {"at": 3.2, "set": {"hop": 0.52, "tilt": -0.17, "sway": -0.05, "L": [-0.375, 0.33, 0.07], "R": [0.35, 0.5, 0.06]}},
+        {"at": 4, "set": {"hop": 0.52, "tilt": 0.17, "sway": 0.05, "L": [-0.35, 0.5, 0.06], "R": [0.375, 0.33, 0.07]}}
+      ]
+    },
+    "excited": {
+      "hz": 3.6, "loop": [0, 1.8], "still": 1.3,
+      "pose": {"sideL": 1, "sideR": 1, "light": 1.12, "L": [-0.3, 0.3, 0.15], "R": [0.3, 0.3, 0.15], "bL": 0.11, "bR": 0.11, "sign": "confetti"},
+      "waves": [],
+      "buzz": [["shake", 0.006, 6.5, 0], ["L1", 0.05, 3.3, 0], ["R1", 0.05, 3.3, 3.14]],
+      "beats": [
+        {"at": 0, "set": {"hop": 0.4, "tilt": 0.07}, "see": "eyes squeezed shut, quick little hops, fists pump, confetti"},
+        {"at": 0.45, "set": {"hop": 0.4, "tilt": -0.07}},
+        {"at": 0.9, "set": {"hop": 0.4, "tilt": 0.07}},
+        {"at": 1.35, "set": {"hop": 0.4, "tilt": -0.07}}
+      ]
+    },
+    "curious": {
+      "hz": 1.9, "loop": [0, 7], "still": 1.5,
+      "pose": {"place": "near", "tilt": -0.24, "lean": 0.1, "sizeL": 0.98, "sizeR": 1.24, "L": [-0.105, 0.15, 0.165], "R": [0.105, 0.15, 0.165], "bL": 0.08, "bR": 0.08, "sign": "question"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {}, "see": "leans in, head on one side, one eye bigger"},
+        {"at": 1.9, "set": {"tilt": 0.22, "sizeL": 1.24, "sizeR": 0.98, "lookX": -0.16, "sway": -0.04}, "see": "the other side"},
+        {"at": 3.8, "set": {"tilt": 0, "lookX": 0, "lookY": 0.26, "sway": 0, "sizeL": 1.12, "sizeR": 1.12}, "see": "looks you up"},
+        {"at": 4.7, "set": {"lookY": -0.16}, "see": "and down"},
+        {"at": 5.7, "set": {"tilt": -0.24, "lookY": 0, "sizeL": 0.98, "sizeR": 1.24}}
+      ]
+    },
+    "alert": {
+      "hz": 3.4, "loop": [1, 6], "still": 1.2,
+      "pose": {"rise": 0.03, "sizeL": 1.12, "sizeR": 1.12, "L": [-0.345, 0.575, 0.05], "bL": 0.06, "lookY": -0.05, "light": 1.08, "sign": "exclaim"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {"hop": 0.34}, "see": "stands up straight at once, one hand up"},
+        {"at": 2, "set": {"lookX": 0.34}, "see": "a quick look to one side"},
+        {"at": 2.8, "set": {"lookX": -0.34}, "see": "and the other"},
+        {"at": 3.6, "set": {"lookX": 0, "thump": 0.3}, "see": "ready"}
+      ]
+    },
+    "surprised": {
+      "hz": 3, "loop": [0, 5], "still": 1.4,
+      "pose": {"round": 1, "sizeL": 1.12, "sizeR": 1.12, "light": 1.05, "sign": "exclaims"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {"place": "back", "hop": 0.62, "mouth": 1, "L": [-0.34, 0.33, 0.12], "R": [0.34, 0.33, 0.12], "tilt": -0.08, "lookY": -0.08}, "see": "jumps back, eyes and mouth wide open, hands out"},
+        {"at": 2, "set": {"mouth": 0.75, "L": [-0.175, 0.385, 0.215], "R": [0.175, 0.385, 0.215], "bL": 0.1, "bR": 0.1, "tilt": 0.05, "lookY": 0}, "see": "hands to her cheeks"},
+        {"at": 3.8, "set": {"place": "middle", "mouth": 0.4, "tilt": -0.04}, "see": "comes a little closer"}
+      ]
+    },
+    "focused": {
+      "hz": 1.9, "loop": [0, 6.5], "still": 2.4,
+      "pose": {"prop": "laptop", "propY": 0.135, "propZ": 0.285, "propTurn": 0, "lid": 0.4, "lookY": 0.27, "lean": 0.04, "L": [-0.172, 0.158, 0.225], "R": [0.172, 0.158, 0.225], "bL": 0.08, "bR": 0.08},
+      "waves": [],
+      "buzz": [["L1", 0.014, 3.4, 0], ["R1", 0.014, 3.4, 2.4], ["L0", 0.01, 1.3, 0], ["R0", 0.01, 1.1, 1]],
+      "beats": [
+        {"at": 0, "set": {"lookX": -0.1}, "see": "works on her laptop, eyes on the lines"},
+        {"at": 1.4, "set": {"lookX": 0.1}},
+        {"at": 2.8, "set": {"lookX": -0.1}},
+        {"at": 3.6, "set": {"lid": 0.56, "lean": 0.08, "lookX": 0}, "see": "looks closer"},
+        {"at": 5.2, "set": {"lid": 0.4, "lean": 0.04}}
+      ]
+    },
+    "bored": {
+      "hz": 1, "loop": [0, 8], "still": 2.2,
+      "pose": {"tilt": 0.3, "sway": 0.035, "rise": -0.035, "round": 0.6, "lid": 0.66, "slant": 0, "R": [0.215, 0.372, 0.185], "bR": 0.15, "dR": 0.85, "L": [-0.15, 0.075, 0.11], "light": 0.86, "lookX": -0.28, "lookY": 0.04},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {}, "see": "her cheek on her hand, looks away"},
+        {"at": 2.4, "set": {"rise": -0.01, "lid": 0.5, "lookY": -0.12}, "see": "a long breath in"},
+        {"at": 3.4, "set": {"rise": -0.06, "lid": 0.74, "lookY": 0.2, "sign": "puff"}, "see": "and out"},
+        {"at": 5, "set": {"sign": "", "lookX": 0.1, "rise": -0.035, "lid": 0.6, "lookY": 0.02}, "see": "rolls her eyes to the other side"}
+      ]
+    },
+    "love": {
+      "hz": 1.7, "loop": [0, 8], "still": 2.6,
+      "pose": {"prop": "heart", "L": [-0.135, 0.205, 0.27], "R": [0.135, 0.205, 0.27], "bL": 0.095, "bR": 0.095, "tilt": 0.12, "light": 1.05, "curve": 1, "bend": -0.03, "lookY": 0.1, "sign": "hearts"},
+      "waves": [["sway", 0.03, 0.26, 0], ["tilt", 0.05, 0.26, 0.4]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "hugs a big heart, eyes closed, sways"},
+        {"at": 3.4, "set": {"curve": 0, "tilt": -0.06, "lookY": -0.02, "propZ": 0.3, "propY": 0.245, "L": [-0.14, 0.215, 0.345], "R": [0.14, 0.215, 0.345], "thump": 0.25}, "see": "opens her eyes and holds it out to you"},
+        {"at": 5.4, "set": {"curve": 1, "bend": 0.04, "tilt": 0.12}, "see": "smiles with her eyes"},
+        {"at": 7, "set": {"propZ": 0.205, "propY": 0.225, "L": [-0.135, 0.205, 0.27], "R": [0.135, 0.205, 0.27], "bend": -0.03, "lookY": 0.1}, "see": "and hugs it again"}
+      ]
+    },
+    "sad": {
+      "hz": 0.9, "loop": [2, 9.5], "still": 2.8,
+      "pose": {"rise": -0.05, "lookY": 0.3, "tilt": -0.13, "round": 0.8, "sizeL": 1.1, "sizeR": 1.1, "lid": 0.62, "slant": 0.55, "L": [-0.175, 0.075, 0.075], "R": [0.175, 0.075, 0.075], "bL": 0.03, "bR": 0.03, "light": 0.8, "sign": "rain"},
+      "waves": [["sway", 0.016, 0.16, 0]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "sinks, arms hang, a little cloud rains over her"},
+        {"at": 1.6, "set": {"tear": 1}, "see": "one tear"},
+        {"at": 3.4, "set": {"lookX": -0.26, "tilt": -0.17}, "see": "looks away"},
+        {"at": 5, "set": {"rise": -0.015, "lookY": 0.12, "lookX": 0, "lid": 0.5}, "see": "glances up at you with a long breath"},
+        {"at": 6.6, "set": {"rise": -0.07, "lookY": 0.36, "lid": 0.72}, "see": "and sinks again"}
+      ]
+    },
+    "disappointed": {
+      "hz": 1.5, "loop": [0, 8.5], "still": 1.2,
+      "pose": {"lookX": 0.22, "lookY": -0.24, "tilt": 0.1, "sizeL": 1.12, "sizeR": 1.12, "R": [0.33, 0.42, 0.12], "bR": 0.05, "sign": "star"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {"fall": 0}, "see": "reaches for her star"},
+        {"at": 1.5, "set": {"fall": 1}, "see": "it goes out and falls"},
+        {"at": 2, "set": {"lookY": 0.1, "tilt": 0.14}, "see": "her eyes follow it down"},
+        {"at": 2.9, "set": {"sign": "", "hz": 1, "R": [0.15, 0.06, 0.105], "bR": 0.04, "dR": 0.6, "L": [-0.15, 0.06, 0.105], "rise": -0.07, "lean": 0.05, "lookX": 0, "lookY": 0.34, "tilt": 0, "lid": 0.72, "slant": 0.12, "round": 0.8, "light": 0.8, "sizeL": 1.08, "sizeR": 1.08}, "see": "shoulders and hands drop"},
+        {"at": 4.4, "set": {"sign": "puff", "lookX": -0.24}, "see": "sighs, shakes her head"},
+        {"at": 5.2, "set": {"lookX": 0.24}},
+        {"at": 6, "set": {"face": -0.85, "lookX": 0, "sign": ""}, "see": "and turns away"},
+        {"at": 8, "set": {"face": 0, "lid": 0, "round": 0, "light": 1, "rise": 0, "lookY": 0}}
+      ]
+    },
+    "angry": {
+      "hz": 3, "loop": [0, 4.6], "still": 0.95,
+      "pose": {"L": [-0.122, 0.125, 0.11], "bL": 0.215, "dL": 0, "R": [0.122, 0.125, 0.11], "bR": 0.215, "dR": 0, "round": 1, "lid": 0.62, "slant": -0.62, "lean": 0.06, "lookY": 0.08, "light": 1.05, "sizeL": 1.2, "sizeR": 1.2, "sign": "anger"},
+      "waves": [],
+      "buzz": [["shake", 0.0045, 9, 0]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "hands on her sides, brows down, she shakes"},
+        {"at": 1.1, "set": {"rise": 0.035, "L": [-0.3, 0.3, 0.1], "R": [0.3, 0.3, 0.1], "bL": 0.08, "bR": 0.08}, "see": "draws up"},
+        {"at": 1.5, "set": {"rise": -0.03, "thump": 1.5, "L": [-0.265, 0.1, 0.11], "R": [0.265, 0.1, 0.11]}, "see": "and stamps"},
+        {"at": 2.5, "set": {"rise": 0, "L": [-0.122, 0.125, 0.11], "bL": 0.215, "dL": 0, "R": [0.122, 0.125, 0.11], "bR": 0.215, "dR": 0}, "see": "glares"},
+        {"at": 3.4, "set": {"tilt": 0.1}},
+        {"at": 4.2, "set": {"tilt": 0}}
+      ]
+    },
+    "grumpy": {
+      "hz": 1.7, "loop": [0, 6.5], "still": 1.7,
+      "pose": {"L": [0.082, 0.222, 0.168], "bL": 0.19, "dL": 0.62, "R": [-0.078, 0.178, 0.178], "bR": 0.19, "dR": 0.62, "face": 0.55, "tilt": 0.06, "round": 1, "sizeL": 1.08, "sizeR": 1.08, "lid": 0.7, "slant": -0.22, "lookX": 0.16, "lookY": -0.04, "light": 0.92, "rise": -0.015, "sign": "grump"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {}, "see": "arms crossed, turned away"},
+        {"at": 2, "set": {"lookX": -0.62, "tilt": -0.05, "lid": 0.78}, "see": "one look at you from the side"},
+        {"at": 3.5, "set": {"lookX": 0.2, "lookY": -0.2, "tilt": 0.12, "thump": 0.5}, "see": "hmph"},
+        {"at": 5.3, "set": {"lookY": -0.04, "tilt": 0.06}}
+      ]
+    },
+    "confused": {
+      "hz": 1.9, "loop": [0, 6.4], "still": 1.5,
+      "pose": {"sizeL": 0.78, "sizeR": 1.22, "L": [-0.262, 0.655, 0.09], "bL": 0.11, "dL": -0.1, "tilt": -0.2, "sign": "swirl"},
+      "waves": [],
+      "buzz": [["L0", 0.018, 3, 0], ["L1", 0.01, 3, 1.5]],
+      "beats": [
+        {"at": 0, "set": {"lookX": 0.26}, "see": "scratches her head, one eye small, one big"},
+        {"at": 1.8, "set": {"lookX": -0.26, "tilt": 0.14, "sizeL": 1.22, "sizeR": 0.78}, "see": "looks the other way"},
+        {"at": 3.6, "set": {"lookX": 0, "tilt": -0.18, "sizeL": 0.78, "sizeR": 1.22, "R": [0.35, 0.27, 0.13], "bR": 0.06, "thump": 0.25}, "see": "a hand out: I have no idea"},
+        {"at": 5.6, "set": {"R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6}}
+      ]
+    },
+    "worried": {
+      "hz": 2.4, "loop": [0, 4.8], "still": 2.6,
+      "pose": {"round": 0.7, "lid": 0.36, "slant": 0.6, "sizeL": 1.14, "sizeR": 1.14, "L": [-0.034, 0.262, 0.215], "R": [0.034, 0.28, 0.232], "bL": 0.15, "bR": 0.15, "dL": 0.75, "dR": 0.75, "rise": -0.02, "light": 0.94, "sign": "sweat"},
+      "waves": [],
+      "buzz": [["L1", 0.018, 2.6, 0], ["R1", 0.018, 2.6, 3.14], ["shake", 0.0022, 10, 0]],
+      "beats": [
+        {"at": 0, "set": {"place": "left", "lookX": -0.36, "tilt": -0.06}, "see": "rubs her hands, looks one way"},
+        {"at": 1.3, "set": {"lookX": 0.05}},
+        {"at": 2, "set": {"place": "right", "lookX": 0.36, "tilt": 0.06}, "see": "then the other"},
+        {"at": 3.4, "set": {"lookX": 0, "place": "middle", "lookY": 0.06, "tilt": 0}, "see": "looks at you"}
+      ]
+    },
+    "shy": {
+      "hz": 1.6, "loop": [0, 7], "still": 3.4,
+      "pose": {"blush": 1, "face": -0.34, "tilt": 0.14, "rise": -0.025, "lookY": 0.14, "curve": 1, "bend": 0.034, "L": [-0.168, 0.38, 0.225], "R": [0.168, 0.38, 0.225], "bL": 0.15, "bR": 0.15, "dL": 0.9, "dR": 0.9},
+      "waves": [["sway", 0.022, 0.42, 0]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "turns a little away, hands at her face, cheeks pink"},
+        {"at": 2.4, "set": {"curve": 0, "eyes": 0.72, "lookX": 0.2, "lookY": 0.04, "tilt": 0.2}, "see": "peeks at you"},
+        {"at": 4, "set": {"curve": 1, "face": -0.62, "lookX": 0, "lookY": 0.24, "tilt": 0.06, "rise": -0.045}, "see": "and hides again"},
+        {"at": 6.2, "set": {"face": -0.34}}
+      ]
+    },
+    "proud": {
+      "hz": 1.9, "loop": [0, 7], "still": 3.2,
+      "pose": {"L": [0.082, 0.222, 0.168], "bL": 0.19, "dL": 0.62, "R": [-0.078, 0.178, 0.178], "bR": 0.19, "dR": 0.62, "glasses": 1, "rise": 0.03, "lean": -0.03, "lookY": -0.12, "light": 1.08, "sign": "sparkles"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {"glasses": 0, "lookY": 0.05}, "see": "arms crossed"},
+        {"at": 0.6, "set": {"glasses": 1, "lookY": -0.12, "thump": 0.3}, "see": "sunglasses come down"},
+        {"at": 2.2, "set": {"tilt": 0.13, "lookX": 0.22}, "see": "chin up, turns her head slowly"},
+        {"at": 4, "set": {"tilt": -0.13, "lookX": -0.22}},
+        {"at": 5.8, "set": {"tilt": 0, "lookX": 0}}
+      ]
+    },
+    "playful": {
+      "hz": 2.6, "loop": [0, 5.2], "still": 0.6,
+      "pose": {"sideR": 1, "L": [-0.122, 0.125, 0.11], "bL": 0.215, "dL": 0, "R": [0.35, 0.38, 0.11], "bR": 0.05, "light": 1.06, "sign": "notes"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {"hop": 0.36, "sway": -0.06, "tilt": -0.16}, "see": "winks and dances from side to side"},
+        {"at": 0.65, "set": {"hop": 0.36, "sway": 0.06, "tilt": 0.16, "R": [0.33, 0.27, 0.13]}},
+        {"at": 1.3, "set": {"hop": 0.36, "sway": -0.06, "tilt": -0.16, "R": [0.35, 0.4, 0.11]}},
+        {"at": 1.95, "set": {"hop": 0.36, "sway": 0.06, "tilt": 0.16, "R": [0.33, 0.27, 0.13]}},
+        {"at": 2.7, "set": {"sideR": 0, "sideL": 1, "sway": 0, "tilt": 0.2, "place": "near", "lean": 0.09, "L": [-0.15, 0.11, 0.08], "bL": 0.05, "dL": 0.6, "R": [0.315, 0.33, 0.15], "bR": 0.06}, "see": "leans in with the other wink: guess?"},
+        {"at": 4.6, "set": {"place": "middle", "lean": 0, "tilt": 0}}
+      ]
+    },
+    "calm": {
+      "hz": 1, "loop": [0, 9], "still": 4,
+      "pose": {"hover": 0.075, "curve": 1, "bend": -0.022, "L": [-0.245, 0.12, 0.13], "R": [0.245, 0.12, 0.13], "bL": 0.07, "bR": 0.07, "light": 0.96, "lookY": 0.03},
+      "waves": [["hover", 0.018, 0.17, 0], ["rise", 0.01, 0.17, 0.6], ["light", 0.06, 0.17, 0]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "floats over her rings, eyes closed, breathes"},
+        {"at": 6, "set": {"curve": 0, "eyes": 0.85}, "see": "opens her eyes for a moment"},
+        {"at": 7.6, "set": {"curve": 1}}
+      ]
+    },
+    "sleepy": {
+      "hz": 1.2, "loop": [0, 11], "still": 7,
+      "pose": {"light": 0.86, "rise": -0.02, "lid": 0.55, "eyes": 0.95},
+      "waves": [["sway", 0.022, 0.15, 0], ["rise", 0.01, 0.22, 0]],
+      "beats": [
+        {"at": 0, "set": {"tilt": 0.06, "lookY": 0.12}, "see": "eyes half closed"},
+        {"at": 1, "set": {"mouth": 1, "curve": 1, "bend": -0.026, "lookY": -0.2, "tilt": -0.08, "rise": 0.015, "L": [-0.14, 0.4, 0.25], "bL": 0.165, "dL": 0.85}, "see": "a big yawn, a hand in front of it"},
+        {"at": 3, "set": {"mouth": 0, "L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "curve": 0, "lid": 0.62, "lookY": 0.14, "tilt": 0.05, "rise": -0.02}, "see": "blinks slowly"},
+        {"at": 3.9, "set": {"prop": "pillow", "sign": "zzz", "curve": 1, "bend": -0.03, "rise": -0.085, "lookY": 0.3, "tilt": 0.24, "sway": 0.03, "propY": 0.185, "propZ": 0.225, "propTurn": 0.12, "L": [-0.135, 0.125, 0.275], "R": [0.14, 0.145, 0.275], "bL": 0.08, "bR": 0.08}, "see": "hugs a pillow and falls asleep"},
+        {"at": 10.4, "set": {"prop": "", "sign": ""}}
+      ]
+    },
+    "hopeful": {
+      "hz": 1.8, "loop": [0, 6], "still": 1.8,
+      "pose": {"lookX": 0.2, "lookY": -0.24, "tilt": 0.12, "sizeL": 1.2, "sizeR": 1.2, "rise": 0.025, "L": [-0.03, 0.272, 0.222], "R": [0.03, 0.282, 0.236], "bL": 0.15, "bR": 0.15, "dL": 0.75, "dR": 0.75, "light": 1.1, "sign": "star"},
+      "waves": [["sway", 0.016, 0.3, 0]],
+      "buzz": [["bounce", 0.016, 0.8, 0]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "hands clasped, big eyes on her star"},
+        {"at": 2.4, "set": {"curve": 1, "bend": -0.028, "lookY": 0.02, "lookX": 0, "tilt": 0}, "see": "closes her eyes and makes a wish"},
+        {"at": 4, "set": {"curve": 0, "lookX": 0.2, "lookY": -0.26, "tilt": 0.14, "hop": 0.3}, "see": "and looks up again"}
+      ]
+    },
+    "grateful": {
+      "hz": 1.6, "loop": [0, 6.4], "still": 0.9,
+      "pose": {"warm": 1, "curve": 1, "bend": 0.036, "L": [-0.03, 0.255, 0.232], "R": [0.03, 0.262, 0.238], "bL": 0.165, "bR": 0.165, "dL": 0.42, "dR": 0.42, "light": 1.04, "sign": "motes"},
+      "waves": [],
+      "beats": [
+        {"at": 0, "set": {"tilt": 0.09}, "see": "hands together at her chest, a warm light behind them"},
+        {"at": 1.2, "set": {"tilt": 0, "lean": 0.3, "lookY": 0.52, "rise": -0.045, "bend": -0.028}, "see": "a slow bow"},
+        {"at": 3.1, "set": {"lean": 0, "lookY": -0.03, "rise": 0.006, "bend": 0.036, "tilt": -0.08}, "see": "comes up, smiling"},
+        {"at": 4.4, "set": {"lean": 0.12, "lookY": 0.24, "tilt": 0}, "see": "one more little nod"},
+        {"at": 5.3, "set": {"lean": 0, "lookY": 0, "tilt": 0.09}}
+      ]
+    },
+    "silly": {
+      "hz": 2.4, "loop": [0, 7.4], "still": 0.9,
+      "pose": {"sizeL": 1.5, "sizeR": 0.58, "round": 0.8, "L": [-0.33, 0.38, 0.09], "R": [0.33, 0.22, 0.09], "bL": 0.06, "bR": 0.06},
+      "waves": [],
+      "buzz": [["L1", 0.095, 2.2, 0], ["R1", 0.095, 2.2, 3.14], ["sway", 0.045, 1.1, 0], ["tilt", 0.16, 1.1, 1.2]],
+      "beats": [
+        {"at": 0, "set": {}, "see": "one huge eye, one tiny, arms like noodles"},
+        {"at": 1.5, "set": {"spin": 1, "hop": 0.45}, "see": "spins once"},
+        {"at": 3, "set": {"roll": 3.1416, "hop": 0.85}, "see": "and stands on her head"},
+        {"at": 5.4, "set": {"roll": 0, "hop": 0.85, "sizeL": 0.58, "sizeR": 1.5}, "see": "flips back, eyes swapped"}
+      ]
+    }
+  },
+  "moves": {
+    "look_around": {
+      "hz": 1.9, "len": 4.8, "still": 0.9,
+      "beats": [
+        {"at": 0, "set": {"place": "left", "R": [0.105, 0.668, 0.215], "bR": 0.19, "dR": 0.3, "lookX": -0.4, "gaze": -0.9, "tilt": -0.05, "face": -0.12}, "see": "a hand over her eyes, a step to the shelf"},
+        {"at": 1.5, "set": {"place": "right", "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "L": [-0.105, 0.668, 0.215], "bL": 0.19, "dL": 0.3, "lookX": 0.36, "gaze": 0.9, "tilt": 0.05, "face": 0.12}, "see": "then to the wall"},
+        {"at": 3, "set": {"place": "middle", "lookX": 0, "gaze": 0, "tilt": 0, "face": 0, "rise": 0.045, "lookY": -0.1}, "see": "then you, on her toes"},
+        {"at": 3.9, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "rise": 0, "lookY": 0}}
+      ]
+    },
+    "wink": {
+      "hz": 2.2, "len": 2.3, "still": 0.9,
+      "beats": [
+        {"at": 0, "set": {"tilt": 0.15, "lean": 0.04, "R": [0.235, 0.3, 0.17], "bR": 0.08}, "see": "leans her head"},
+        {"at": 0.35, "set": {"sideR": 1, "sign": "glint", "sizeL": 1.08}, "see": "one eye shuts, a glint"},
+        {"at": 1.25, "set": {"sideR": 0, "sizeL": 1, "sign": ""}},
+        {"at": 1.55, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "tilt": 0, "lean": 0}}
+      ]
+    },
+    "yawn": {
+      "hz": 1.5, "len": 4.4, "still": 1.6,
+      "beats": [
+        {"at": 0, "set": {"lid": 0.45, "lookY": 0.05}, "see": "heavy eyes"},
+        {"at": 0.6, "set": {"mouth": 1, "curve": 1, "bend": -0.024, "lid": 0, "lookY": -0.26, "tilt": -0.1, "rise": 0.03, "L": [-0.33, 0.48, 0.04], "bL": 0.07, "R": [0.215, 0.395, 0.11], "bR": 0.12, "dR": 0.5}, "see": "a long yawn, one arm goes up"},
+        {"at": 2.5, "set": {"mouth": 0, "curve": 0, "lid": 0.55, "lookY": 0.08, "tilt": 0.04, "rise": -0.015, "L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6}, "see": "a slow blink"},
+        {"at": 3, "set": {"eyes": 0.1}},
+        {"at": 3.25, "set": {"eyes": 1, "lid": 0, "lookY": 0, "tilt": 0, "rise": 0}, "see": "awake again"}
+      ]
+    },
+    "stretch": {
+      "hz": 1.6, "len": 4.2, "still": 1.3,
+      "beats": [
+        {"at": 0, "set": {"rise": -0.03, "curve": 1, "bend": 0.004, "L": [-0.15, 0.1, 0.1], "R": [0.15, 0.1, 0.1]}, "see": "gathers herself"},
+        {"at": 0.6, "set": {"rise": 0.085, "bend": -0.018, "lookY": -0.14, "L": [-0.265, 0.7, 0.02], "R": [0.265, 0.7, 0.02], "bL": 0.09, "bR": 0.09, "dL": -0.2, "dR": -0.2}, "see": "both arms up, as tall as she goes"},
+        {"at": 1.5, "set": {"sway": 0.075, "tilt": 0.12}, "see": "to one side"},
+        {"at": 2.2, "set": {"sway": -0.075, "tilt": -0.12}, "see": "to the other"},
+        {"at": 2.9, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "sway": 0, "tilt": 0, "rise": -0.02, "lookY": 0, "bend": 0.036, "thump": 0.6}, "see": "and lets go"},
+        {"at": 3.6, "set": {"rise": 0, "curve": 0}}
+      ]
+    },
+    "hum": {
+      "hz": 1.7, "len": 5, "hold": [0.6, 4.2], "still": 2,
+      "buzz": [["tilt", 0.12, 0.7, 0], ["sway", 0.03, 0.7, 0.6], ["bounce", 0.008, 1.4, 0]],
+      "quick": [0.2, 4.2],
+      "beats": [
+        {"at": 0, "set": {"sign": "notes", "curve": 1, "bend": -0.026, "lookY": -0.05, "L": [-0.05, 0.15, -0.12], "R": [0.05, 0.15, -0.12], "bL": 0.15, "bR": 0.15, "dL": 0.2, "dR": 0.2}, "see": "eyes closed, hands behind her, sways to a tune of her own"},
+        {"at": 4.2, "set": {"sign": "", "curve": 0, "lookY": 0, "L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6}}
+      ]
+    },
+    "sneeze": {
+      "hz": 2.2, "len": 4.2, "still": 1.95,
+      "beats": [
+        {"at": 0, "set": {"lid": 0.35, "lookY": -0.12, "tilt": 0.05}, "see": "something tickles"},
+        {"at": 0.6, "set": {"lookY": -0.26, "rise": 0.03, "lean": -0.06, "L": [-0.215, 0.215, 0.09], "R": [0.215, 0.215, 0.09], "sign": "achoo"}, "see": "ah"},
+        {"at": 1.1, "set": {"lookY": -0.36, "rise": 0.05, "lean": -0.1, "lid": 0.55}, "see": "aah"},
+        {"at": 1.65, "set": {"hz": 4, "sideL": 1, "sideR": 1, "lid": 0, "lookY": 0.34, "lean": 0.3, "rise": -0.06, "L": [-0.3, 0.17, -0.04], "R": [0.3, 0.17, -0.04], "thump": 1.7, "actS": 1}, "see": "choo"},
+        {"at": 2.35, "set": {"sign": "", "lookY": 0.05, "lean": 0.02, "rise": 0, "sideL": 0, "sideR": 0, "curve": 1, "bend": 0.01, "L": [-0.19, 0.12, 0.06], "R": [0.03, 0.388, 0.275], "tuckR": 1, "bR": 0.095, "dR": 1.6}, "see": "rubs her nose"},
+        {"at": 2.7, "set": {"R": [0.055, 0.388, 0.275]}},
+        {"at": 2.9, "set": {"R": [0.01, 0.388, 0.275]}},
+        {"at": 3.1, "set": {"R": [0.055, 0.388, 0.275]}},
+        {"at": 3.35, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "tuckR": 0, "curve": 0, "lookY": 0, "lean": 0, "tilt": 0}}
+      ]
+    },
+    "hiccup": {
+      "hz": 2.4, "len": 4.6, "still": 0.38,
+      "beats": [
+        {"at": 0.15, "set": {"hop": 0.42, "sizeL": 1.22, "sizeR": 1.22, "round": 0.7, "sign": "ticks"}, "see": "hic"},
+        {"at": 0.55, "set": {"sizeL": 1, "sizeR": 1, "round": 0, "sign": "", "gaze": -0.6}, "see": "what was that?"},
+        {"at": 1.35, "set": {"hop": 0.42, "sizeL": 1.22, "sizeR": 1.22, "round": 0.7, "gaze": 0, "sign": "ticks"}, "see": "hic"},
+        {"at": 1.75, "set": {"sizeL": 0.95, "sizeR": 0.95, "round": 0, "sign": "", "R": [0.03, 0.39, 0.28], "tuckR": 1, "bR": 0.095, "dR": 1.6}, "see": "a hand on it, holds her breath"},
+        {"at": 2.2, "set": {"rise": 0.035, "lid": 0.3}},
+        {"at": 2.95, "set": {"hop": 0.5, "lid": 0, "rise": 0, "sizeL": 1.3, "sizeR": 1.3, "round": 0.8, "sign": "ticks"}, "see": "hic, louder"},
+        {"at": 3.4, "set": {"sizeL": 1, "sizeR": 1, "round": 0, "sign": "", "curve": 1, "bend": 0.036, "tilt": 0.1}, "see": "laughs it off"},
+        {"at": 4, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "tuckR": 0, "curve": 0, "tilt": 0}}
+      ]
+    },
+    "fly": {
+      "hz": 2.4, "len": 8.4, "hold": [0.6, 4.4], "still": 3.8,
+      "buzz": [["actX", 0.018, 2.7, 0], ["actY", 0.022, 3.4, 1]],
+      "beats": [
+        {"at": 0, "set": {"sign": "fly", "actX": 0.42, "actY": 0.26, "actS": 1, "lookX": 0.3, "lookY": -0.16, "gaze": 0.8}, "see": "a little light flies in"},
+        {"at": 1, "set": {"actX": 0.1, "actY": 0.32, "lookX": 0.08, "lookY": -0.3, "gaze": 0.2}, "see": "she follows it"},
+        {"at": 1.7, "set": {"actX": -0.38, "actY": 0.18, "lookX": -0.34, "lookY": -0.1, "gaze": -0.9}},
+        {"at": 2.4, "set": {"L": [-0.32, 0.56, 0.15], "bL": 0.07}, "see": "reaches"},
+        {"at": 2.7, "set": {"actX": -0.06, "actY": 0.33, "lookX": -0.06, "lookY": -0.3, "gaze": 0}, "see": "it gets away"},
+        {"at": 3.3, "set": {"L": [-0.19, 0.12, 0.06], "actX": 0.4, "actY": 0.05, "lookX": 0.34, "lookY": 0.04, "gaze": 0.9, "R": [0.33, 0.4, 0.17], "bR": 0.07}, "see": "the other hand, gone again"},
+        {"at": 4.2, "set": {"R": [0.19, 0.12, 0.06], "actX": 0.05, "actY": 0.18, "lookX": 0.04, "lookY": -0.12, "gaze": 0, "sizeL": 1.12, "sizeR": 1.12}, "see": "it comes close, she waits"},
+        {"at": 4.8, "set": {"actX": 0, "actY": -0.235, "lookX": 0, "lookY": 0.24, "L": [-0.15, 0.3, 0.23], "R": [0.15, 0.3, 0.23], "bL": 0.12, "bR": 0.12}},
+        {"at": 5.4, "set": {"hz": 3.6, "sign": "", "warm": 1, "L": [-0.034, 0.255, 0.245], "R": [0.034, 0.262, 0.25], "bL": 0.15, "bR": 0.15, "dL": 0.42, "dR": 0.42, "curve": 1, "bend": 0.04, "sizeL": 1, "sizeR": 1}, "see": "got it: it glows between her hands"},
+        {"at": 6.6, "set": {"curve": 0, "warm": 0, "sign": "fly", "actX": 0, "actY": -0.2, "L": [-0.2, 0.3, 0.2], "R": [0.2, 0.3, 0.2], "bL": 0.08, "bR": 0.08, "dL": 0.6, "dR": 0.6}, "see": "opens them"},
+        {"at": 7, "set": {"actX": 0.36, "actY": 0.42, "lookX": 0.2, "lookY": -0.28, "gaze": 0.5}, "see": "and lets it go"},
+        {"at": 7.7, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "sign": "", "lookX": 0, "lookY": 0, "gaze": 0}}
+      ]
+    },
+    "giggle": {
+      "hz": 2.2, "len": 3.3, "hold": [0.3, 2.5], "still": 1.4,
+      "buzz": [["bounce", 0.016, 2.6, 0], ["tilt", 0.05, 2.6, 0.7], ["rise", 0.01, 5.2, 0]],
+      "quick": [0.25, 2.5],
+      "beats": [
+        {"at": 0, "set": {"curve": 1, "bend": 0.05, "lookY": 0.13, "tilt": 0.09, "face": 0.12, "R": [0.03, 0.392, 0.275], "tuckR": 1, "bR": 0.095, "dR": 1.6, "L": [-0.075, 0.18, 0.205], "bL": 0.11}, "see": "a hand over it, her shoulders shake"},
+        {"at": 2.5, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "tuckR": 0, "lookY": 0, "tilt": 0, "face": 0, "bend": 0.034}},
+        {"at": 2.9, "set": {"curve": 0}}
+      ]
+    },
+    "dizzy": {
+      "hz": 1.9, "len": 4.6, "hold": [0.8, 3.4], "still": 2.6,
+      "buzz": [["sway", 0.055, 0.75, 0], ["tilt", 0.2, 0.75, 1], ["lookX", 0.16, 0.75, 2.2], ["sizeL", 0.34, 1.1, 0], ["sizeR", 0.34, 1.1, 3.14]],
+      "quick": [0.5, 3.4],
+      "beats": [
+        {"at": 0, "set": {"spin": 1}, "see": "spins too fast"},
+        {"at": 0.6, "set": {"sign": "orbit", "round": 0.9, "L": [-0.31, 0.25, 0.08], "R": [0.31, 0.25, 0.08], "bL": 0.06, "bR": 0.06}, "see": "stars go round her head"},
+        {"at": 3.4, "set": {"hz": 3, "sign": "", "sideL": 1, "sideR": 1, "lookX": 0.16}, "see": "shakes it off"},
+        {"at": 3.6, "set": {"lookX": -0.16}},
+        {"at": 3.8, "set": {"lookX": 0.12}},
+        {"at": 4, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "hz": 1.9, "lookX": 0, "sideL": 0, "sideR": 0, "round": 0}}
+      ]
+    },
+    "peek": {
+      "hz": 1.9, "len": 5.4, "still": 2.4,
+      "beats": [
+        {"at": 0, "set": {"place": "out", "face": -0.4, "lookX": -0.2}, "see": "slips out of sight"},
+        {"at": 1.5, "set": {"place": "edge", "face": 0.1, "lookX": 0.1, "tilt": 0.34, "sway": 0.1, "gaze": 0.6, "sizeL": 1.12, "sizeR": 1.12, "R": [0.215, 0.42, 0.14], "bR": 0.07}, "see": "half of her looks round the edge"},
+        {"at": 2.7, "set": {"place": "out", "tilt": 0, "sway": 0}, "see": "gone"},
+        {"at": 3.3, "set": {"place": "edge", "tilt": 0.42, "sway": 0.14, "curve": 1, "bend": 0.044}, "see": "and there again, smiling"},
+        {"at": 4.2, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "place": "middle", "face": 0, "lookX": 0, "tilt": 0, "sway": 0, "gaze": 0, "sizeL": 1, "sizeR": 1}, "see": "comes back"},
+        {"at": 4.8, "set": {"curve": 0}}
+      ]
+    },
+    "look_door": {
+      "hz": 1.5, "len": 4.8, "still": 1.2,
+      "beats": [
+        {"at": 0, "set": {"door": 0.3, "face": -0.34, "lookX": -0.42, "gaze": -0.8, "rise": 0.02}, "see": "a line of light at the door: is it you?"},
+        {"at": 1.3, "set": {"lean": 0.07, "sway": -0.05, "rise": 0.04, "L": [-0.26, 0.26, 0.15], "bL": 0.07, "sizeL": 1.1, "sizeR": 1.1}, "see": "leans to see"},
+        {"at": 2.7, "set": {"door": 0, "lean": 0, "sway": 0, "rise": -0.03, "L": [-0.19, 0.12, 0.06], "lookY": 0.12, "lid": 0.3, "slant": 0.45, "sizeL": 1, "sizeR": 1}, "see": "nobody"},
+        {"at": 3.7, "set": {"face": 0, "lookX": 0, "lookY": 0, "gaze": 0, "lid": 0, "slant": 0, "rise": 0}, "see": "back to you"}
+      ]
+    },
+    "welcome": {
+      "hz": 2.1, "len": 5.4, "still": 1.2,
+      "beats": [
+        {"at": 0, "set": {"door": 0.45, "face": -0.3, "lookX": -0.36, "gaze": -0.7, "sizeL": 1.15, "sizeR": 1.15}, "see": "the door"},
+        {"at": 0.7, "set": {"door": 1, "hop": 0.72, "curve": 1, "bend": 0.048, "gaze": 0, "L": [-0.37, 0.52, 0.06], "R": [0.37, 0.52, 0.06], "bL": 0.06, "bR": 0.06}, "see": "you are home"},
+        {"at": 1.5, "set": {"place": "near", "face": -0.12, "lookX": -0.1, "L": [-0.385, 0.33, 0.17], "R": [0.385, 0.33, 0.17], "tilt": -0.1, "light": 1.12}, "see": "arms wide open"},
+        {"at": 2.4, "set": {"L": [-0.25, 0.26, 0.15], "R": [0.39, 0.47, 0.12], "tilt": 0.1}, "see": "and waves"},
+        {"at": 2.75, "set": {"R": [0.34, 0.4, 0.12]}},
+        {"at": 3.1, "set": {"door": 0, "R": [0.39, 0.47, 0.12]}},
+        {"at": 3.45, "set": {"R": [0.34, 0.4, 0.12]}},
+        {"at": 3.9, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "place": "middle", "face": 0, "lookX": 0, "tilt": 0, "sizeL": 1, "sizeR": 1, "light": 1}},
+        {"at": 4.8, "set": {"curve": 0}}
+      ]
+    },
+    "bounce": {
+      "hz": 2.6, "len": 3.8, "still": 0.6,
+      "beats": [
+        {"at": 0, "set": {"rise": -0.045, "L": [-0.2, 0.11, -0.01], "R": [0.2, 0.11, -0.01]}, "see": "ready"},
+        {"at": 0.35, "set": {"hop": 0.95, "rise": 0.02, "round": 0.6, "L": [-0.33, 0.47, 0.05], "R": [0.33, 0.47, 0.05], "bL": 0.06, "bR": 0.06}, "see": "up"},
+        {"at": 0.8, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "rise": -0.03}},
+        {"at": 1.15, "set": {"hop": 0.95, "rise": 0.02, "tilt": 0.14, "L": [-0.33, 0.47, 0.05], "R": [0.33, 0.47, 0.05]}, "see": "and up"},
+        {"at": 1.6, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "rise": -0.03}},
+        {"at": 1.95, "set": {"hop": 1.2, "spin": 1, "rise": 0.02, "tilt": 0, "L": [-0.3, 0.6, 0.05], "R": [0.3, 0.6, 0.05]}, "see": "and all the way round"},
+        {"at": 2.65, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "rise": 0, "round": 0, "curve": 1, "bend": 0.044}, "see": "there"},
+        {"at": 3.3, "set": {"curve": 0}}
+      ]
+    },
+    "party": {
+      "hz": 2.2, "len": 6, "hold": [1, 4.8], "still": 2.4,
+      "buzz": [["tilt", 0.1, 1, 0], ["bounce", 0.018, 1, 0]],
+      "quick": [0.6, 4.8],
+      "beats": [
+        {"at": 0, "set": {"hat": "party", "curve": 1, "bend": 0.05}, "see": "a paper hat"},
+        {"at": 0.5, "set": {"sign": "confetti", "hop": 0.7, "L": [-0.345, 0.6, 0.06], "R": [0.345, 0.6, 0.06], "bL": 0.06, "bR": 0.06, "light": 1.1}, "see": "hooray"},
+        {"at": 1.5, "set": {"L": [-0.33, 0.33, 0.1]}, "see": "one arm"},
+        {"at": 2, "set": {"L": [-0.345, 0.6, 0.06], "R": [0.33, 0.33, 0.1]}, "see": "the other"},
+        {"at": 2.5, "set": {"L": [-0.33, 0.33, 0.1], "R": [0.345, 0.6, 0.06]}},
+        {"at": 3, "set": {"L": [-0.345, 0.6, 0.06], "R": [0.33, 0.33, 0.1]}},
+        {"at": 3.6, "set": {"R": [0.345, 0.6, 0.06], "hop": 0.7, "spin": 1}, "see": "a turn"},
+        {"at": 4.8, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "sign": "", "hat": "", "light": 1}},
+        {"at": 5.4, "set": {"curve": 0}}
+      ]
+    },
+    "crescent": {
+      "hz": 1.4, "len": 6.4, "hold": [1.4, 5], "still": 3.4,
+      "buzz": [["tilt", 0.05, 0.4, 0]],
+      "quick": [1, 5],
+      "beats": [
+        {"at": 0, "set": {"R": [0.235, 0.315, 0.18], "bR": 0.06, "propX": 0.262, "propY": 0.2, "propZ": 0.2, "prop": "lantern", "sign": "moon"}, "see": "a lantern in her hand, the moon beside her"},
+        {"at": 1, "set": {"lookX": 0.22, "lookY": -0.24, "gaze": 0.6, "sizeL": 1.12, "sizeR": 1.12}, "see": "looks up at it"},
+        {"at": 2.8, "set": {"lookX": 0, "lookY": 0.02, "gaze": 0, "curve": 1, "bend": 0.04, "L": [-0.04, 0.25, 0.22], "bL": 0.15, "dL": 0.5}, "see": "a hand on her heart, smiles at you"},
+        {"at": 3.9, "set": {"lean": 0.12, "lookY": 0.18}, "see": "a small bow"},
+        {"at": 4.6, "set": {"lean": 0, "lookY": 0}},
+        {"at": 5, "set": {"prop": "", "sign": "", "L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6}},
+        {"at": 5.5, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "curve": 0, "sizeL": 1, "sizeR": 1}}
+      ]
+    },
+    "think": {
+      "hz": 1.9, "len": 4.6, "still": 3,
+      "beats": [
+        {"at": 0, "set": {"R": [0.262, 0.605, 0.08], "bR": 0.17, "dR": 0.3, "lookX": -0.16, "lookY": -0.18, "gaze": -0.8, "tilt": 0.12, "lid": 0.18}, "see": "scratches her head"},
+        {"at": 0.6, "set": {"R": [0.225, 0.66, 0.08]}},
+        {"at": 0.85, "set": {"R": [0.262, 0.605, 0.08]}},
+        {"at": 1.1, "set": {"R": [0.225, 0.66, 0.08]}},
+        {"at": 1.35, "set": {"R": [0.262, 0.605, 0.08]}},
+        {"at": 1.6, "set": {"gaze": 0.7, "lookX": 0.12, "R": [0.225, 0.66, 0.08]}, "see": "hmm"},
+        {"at": 1.85, "set": {"R": [0.262, 0.605, 0.08]}},
+        {"at": 2.4, "set": {"sign": "bulb", "hop": 0.4, "gaze": 0, "lookX": 0, "lookY": -0.04, "tilt": -0.06, "lid": 0, "sizeL": 1.2, "sizeR": 1.2, "round": 0.5, "R": [0.33, 0.47, 0.12], "bR": 0.06, "light": 1.1}, "see": "an idea"},
+        {"at": 3.2, "set": {"curve": 1, "bend": 0.04, "round": 0}},
+        {"at": 3.8, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "sign": "", "curve": 0, "tilt": 0, "lookY": 0, "sizeL": 1, "sizeR": 1, "light": 1}}
+      ]
+    },
+    "startle": {
+      "hz": 2.6, "len": 3.8, "still": 0.55,
+      "buzz": [["shake", 0.006, 9, 0]],
+      "quick": [0.6, 1.7],
+      "beats": [
+        {"at": 0.25, "set": {"hz": 4, "hop": 0.8, "place": "back", "sizeL": 1.42, "sizeR": 1.42, "round": 1, "open": 1, "L": [-0.33, 0.44, 0.06], "R": [0.33, 0.44, 0.06], "bL": 0.08, "bR": 0.08, "sign": "rays"}, "see": "jumps back at nothing"},
+        {"at": 0.8, "set": {"hz": 2.6, "sign": "", "L": [-0.05, 0.265, 0.225], "R": [0.05, 0.275, 0.235], "bL": 0.15, "bR": 0.15, "rise": -0.045, "gaze": -0.8}, "see": "small, looks left"},
+        {"at": 1.3, "set": {"gaze": 0.8}, "see": "looks right"},
+        {"at": 1.8, "set": {"gaze": 0, "open": 0, "curve": 1, "bend": 0.012, "rise": 0.025, "sizeL": 1, "sizeR": 1, "round": 0}, "see": "a deep breath"},
+        {"at": 2.4, "set": {"place": "middle", "rise": -0.015, "R": [0.19, 0.12, 0.06], "bR": 0.04}, "see": "phew"},
+        {"at": 3, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "rise": 0, "curve": 0}}
+      ]
+    },
+    "shy": {
+      "hz": 1.5, "len": 4.4, "still": 1,
+      "beats": [
+        {"at": 0, "set": {"blush": 1, "face": 0.3, "lookX": 0.18, "lookY": 0.16, "gaze": 0.8, "tilt": 0.08, "L": [-0.05, 0.15, -0.12], "R": [0.05, 0.15, -0.12], "bL": 0.15, "bR": 0.15, "dL": 0.2, "dR": 0.2}, "see": "cheeks light up, hands behind her back, looks away"},
+        {"at": 1, "set": {"sway": 0.04}},
+        {"at": 1.8, "set": {"gaze": -0.8, "lookY": 0.1, "sway": -0.015}, "see": "one quick look at you"},
+        {"at": 2.5, "set": {"gaze": 0.8, "curve": 1, "bend": 0.034, "lookY": 0.18, "sway": 0.015}, "see": "and away again"},
+        {"at": 3.4, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "blush": 0, "face": 0, "lookX": 0, "lookY": 0, "gaze": 0, "tilt": 0, "sway": 0, "curve": 0}}
+      ]
+    },
+    "side_eye": {
+      "hz": 1.5, "len": 4.2, "still": 1.2,
+      "beats": [
+        {"at": 0, "set": {"lid": 0.46, "gaze": 1, "face": -0.24, "tilt": -0.05, "L": [-0.122, 0.125, 0.11], "bL": 0.215, "dL": 0, "R": [0.122, 0.125, 0.11], "bR": 0.215, "dR": 0}, "see": "turns away, but her eyes stay on you"},
+        {"at": 1.7, "set": {"lid": 0.62, "tilt": -0.1, "lookX": 0.1}, "see": "narrower"},
+        {"at": 2.6, "set": {"lid": 0.46, "face": 0.1, "gaze": -0.5}, "see": "hm"},
+        {"at": 3.2, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "lid": 0, "gaze": 0, "face": 0, "tilt": 0, "lookX": 0}}
+      ]
+    },
+    "sigh": {
+      "hz": 1.4, "len": 4.2, "still": 1.6,
+      "beats": [
+        {"at": 0, "set": {"rise": 0.045, "lookY": -0.12, "L": [-0.205, 0.165, 0.06], "R": [0.205, 0.165, 0.06], "lid": 0.2, "sign": "breath"}, "see": "breathes in"},
+        {"at": 1.1, "set": {"rise": -0.05, "lookY": 0.2, "tilt": 0.07, "lid": 0.6, "slant": 0.35, "actS": 1, "light": 0.9, "L": [-0.165, 0.085, 0.08], "R": [0.165, 0.085, 0.08]}, "see": "and it all goes out"},
+        {"at": 2.8, "set": {"sign": ""}},
+        {"at": 3.1, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "rise": 0, "lookY": 0, "tilt": 0, "lid": 0, "slant": 0, "light": 1}}
+      ]
+    },
+    "peekaboo": {
+      "hz": 2.2, "len": 4.8, "still": 3,
+      "beats": [
+        {"at": 0, "set": {"L": [-0.098, 0.52, 0.305], "R": [0.098, 0.52, 0.305], "bL": 0.15, "bR": 0.15, "dL": 0.55, "dR": 0.55, "curve": 1, "bend": 0.004}, "see": "hides behind her hands"},
+        {"at": 1.1, "set": {"R": [0.19, 0.41, 0.27], "sideL": 1, "curve": 0, "gaze": 0.3, "tilt": 0.06}, "see": "one eye peeks"},
+        {"at": 1.8, "set": {"L": [-0.098, 0.52, 0.305], "R": [0.098, 0.52, 0.305], "bL": 0.15, "bR": 0.15, "dL": 0.55, "dR": 0.55, "curve": 1, "bend": 0.004, "sideL": 0, "tilt": 0, "rise": -0.03}, "see": "hides again"},
+        {"at": 2.7, "set": {"hz": 3.4, "curve": 0, "round": 0.5, "sizeL": 1.25, "sizeR": 1.25, "rise": 0.02, "hop": 0.45, "L": [-0.36, 0.48, 0.14], "R": [0.36, 0.48, 0.14], "bL": 0.06, "bR": 0.06, "sign": "rays"}, "see": "found you"},
+        {"at": 3.4, "set": {"hz": 2.2, "curve": 1, "bend": 0.046, "round": 0}},
+        {"at": 4, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "sign": "", "curve": 0, "sizeL": 1, "sizeR": 1, "rise": 0}}
+      ]
+    },
+    "shiver": {
+      "hz": 2, "len": 4, "hold": [0.6, 3], "still": 1.2,
+      "buzz": [["shake", 0.008, 8.5, 0], ["tilt", 0.022, 7.1, 1]],
+      "quick": [0.3, 3],
+      "beats": [
+        {"at": 0, "set": {"sign": "snow", "L": [0.082, 0.222, 0.168], "bL": 0.19, "dL": 0.62, "R": [-0.078, 0.178, 0.178], "bR": 0.19, "dR": 0.62, "rise": -0.045, "lookY": 0.08, "sizeL": 0.86, "sizeR": 0.86, "lid": 0.25, "slant": 0.5, "light": 0.94}, "see": "hugs herself in the snow"},
+        {"at": 1.5, "set": {"sideL": 1, "sideR": 1}, "see": "brr"},
+        {"at": 2.3, "set": {"sideL": 0, "sideR": 0}},
+        {"at": 3, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "sign": "", "rise": 0, "lookY": 0, "sizeL": 1, "sizeR": 1, "lid": 0, "slant": 0, "light": 1}}
+      ]
+    },
+    "nod_off": {
+      "hz": 1.3, "len": 6.2, "still": 3.4,
+      "beats": [
+        {"at": 0, "set": {"lid": 0.45, "lookY": 0.08}, "see": "her eyes get heavy"},
+        {"at": 0.9, "set": {"lid": 0.7, "lookY": 0.24, "tilt": 0.08}},
+        {"at": 1.6, "set": {"lid": 0.4, "lookY": 0.04, "tilt": 0}, "see": "no, awake"},
+        {"at": 2.1, "set": {"curve": 1, "bend": -0.028, "lid": 0, "lookY": 0.44, "tilt": 0.2, "rise": -0.06, "light": 0.86}, "see": "gone, sitting up"},
+        {"at": 4, "set": {"hz": 3.6, "hop": 0.34, "curve": 0, "round": 0.7, "sizeL": 1.25, "sizeR": 1.25, "lookY": -0.06, "tilt": 0, "rise": 0.02, "light": 1, "L": [-0.27, 0.24, 0.08], "R": [0.27, 0.24, 0.08], "sign": "ticks"}, "see": "wakes with a start"},
+        {"at": 4.6, "set": {"hz": 2, "sign": "", "gaze": -0.8, "round": 0, "sizeL": 1, "sizeR": 1}, "see": "did anyone see?"},
+        {"at": 5, "set": {"gaze": 0.8}},
+        {"at": 5.4, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "gaze": 0, "rise": 0, "lookY": 0}}
+      ]
+    },
+    "cross_eyed": {
+      "hz": 2.1, "len": 4.4, "still": 1.7,
+      "beats": [
+        {"at": 0, "set": {"sign": "drop", "actX": 0.1, "actY": -0.2, "lookY": 0.08, "R": [0.09, 0.34, 0.285], "bR": 0.13, "dR": 0.7}, "see": "a drop of light on her hand"},
+        {"at": 0.7, "set": {"actX": 0, "actY": -0.092, "actS": 1, "cross": 1, "open": 1, "sizeL": 1.06, "sizeR": 1.06, "place": "near", "R": [0.045, 0.385, 0.29]}, "see": "brings it to her nose and looks at it"},
+        {"at": 2, "set": {"tilt": 0.12}},
+        {"at": 2.6, "set": {"hz": 3, "sign": "", "cross": 0, "round": 0, "open": 0, "tilt": 0, "sideL": 1, "sideR": 1, "lookX": 0.14, "sizeL": 1, "sizeR": 1, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6}, "see": "shakes her eyes straight"},
+        {"at": 2.8, "set": {"lookX": -0.14}},
+        {"at": 3, "set": {"lookX": 0.1}},
+        {"at": 3.25, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "hz": 2.1, "place": "middle", "lookX": 0, "lookY": 0, "sideL": 0, "sideR": 0}}
+      ]
+    },
+    "bubble": {
+      "hz": 1.8, "len": 6, "still": 2.3,
+      "beats": [
+        {"at": 0, "set": {"sign": "bubble", "actX": 0, "actY": -0.115, "actS": 0, "lookY": -0.04, "cross": 0.35, "L": [-0.185, 0.27, 0.17], "R": [0.185, 0.27, 0.17], "bL": 0.07, "bR": 0.07}, "see": "blows"},
+        {"at": 0.4, "set": {"actS": 0.3, "actY": -0.13, "rise": -0.01}, "see": "a little"},
+        {"at": 1, "set": {"actS": 0.62, "actY": -0.16, "rise": -0.02, "cross": 0.6}, "see": "more"},
+        {"at": 1.7, "set": {"actS": 1, "actY": -0.19, "rise": -0.028, "sizeL": 1.12, "sizeR": 1.12}, "see": "as big as she can"},
+        {"at": 2.6, "set": {"actX": 0.22, "actY": 0.05, "cross": 0, "gaze": 0.6, "lookX": 0.18, "lookY": -0.06, "rise": 0}, "see": "it comes off"},
+        {"at": 3.4, "set": {"actX": 0.34, "actY": 0.32, "lookX": 0.26, "lookY": -0.28}, "see": "and floats up"},
+        {"at": 4.4, "set": {"sign": "", "sizeL": 1.28, "sizeR": 1.28, "round": 0.7, "thump": 0.5}, "see": "pop"},
+        {"at": 4.9, "set": {"curve": 1, "bend": 0.04, "round": 0, "sizeL": 1, "sizeR": 1, "lookX": 0, "lookY": 0, "gaze": 0, "tilt": 0.08}},
+        {"at": 5.4, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "curve": 0, "tilt": 0}}
+      ]
+    },
+    "dance": {
+      "hz": 2.6, "len": 6.6, "hold": [0.4, 5.2], "still": 0.9,
+      "buzz": [["sway", 0.05, 1, 0], ["tilt", 0.13, 1, 2.4], ["bounce", 0.026, 1, 0]],
+      "quick": [0.2, 5.6],
+      "beats": [
+        {"at": 0, "set": {"disco": 1, "curve": 1, "bend": 0.046, "L": [-0.3, 0.48, 0.11], "R": [0.28, 0.18, 0.12], "bL": 0.09, "bR": 0.09}, "see": "the rings light up in colours"},
+        {"at": 0.5, "set": {"L": [-0.28, 0.18, 0.12], "R": [0.3, 0.48, 0.11]}, "see": "arms, left and right"},
+        {"at": 1, "set": {"L": [-0.3, 0.48, 0.11], "R": [0.28, 0.18, 0.12], "place": "left"}, "see": "a step to the side"},
+        {"at": 1.5, "set": {"L": [-0.28, 0.18, 0.12], "R": [0.3, 0.48, 0.11]}},
+        {"at": 2, "set": {"L": [-0.3, 0.48, 0.11], "R": [0.28, 0.18, 0.12], "place": "right"}, "see": "and back"},
+        {"at": 2.5, "set": {"L": [-0.28, 0.18, 0.12], "R": [0.3, 0.48, 0.11]}},
+        {"at": 3, "set": {"spin": 1, "place": "middle", "L": [-0.23, 0.66, 0.04], "R": [0.23, 0.66, 0.04]}, "see": "a turn, arms up"},
+        {"at": 4, "set": {"L": [-0.12, 0.27, 0.23], "R": [0.12, 0.215, 0.23]}, "see": "rolls her hands"},
+        {"at": 4.25, "set": {"L": [-0.12, 0.215, 0.23], "R": [0.12, 0.27, 0.23]}},
+        {"at": 4.5, "set": {"L": [-0.12, 0.27, 0.23], "R": [0.12, 0.215, 0.23]}},
+        {"at": 4.75, "set": {"L": [-0.12, 0.215, 0.23], "R": [0.12, 0.27, 0.23]}},
+        {"at": 5.2, "set": {"sideR": 1, "curve": 0, "L": [-0.122, 0.125, 0.11], "bL": 0.215, "dL": 0, "R": [0.33, 0.56, 0.1]}, "see": "and a pose"},
+        {"at": 5.7, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "disco": 0, "sideR": 0}}
+      ]
+    },
+    "stare": {
+      "hz": 1.6, "len": 5.4, "still": 1.6,
+      "buzz": [["shake", 0.0035, 8, 0]],
+      "quick": [2, 3.3],
+      "beats": [
+        {"at": 0, "set": {"open": 1, "place": "near", "lean": 0.12, "sizeL": 1.3, "sizeR": 1.3, "round": 0.4, "L": [-0.15, 0.11, 0.11], "R": [0.15, 0.11, 0.11]}, "see": "comes close and does not blink"},
+        {"at": 1.8, "set": {"sizeL": 1.42, "sizeR": 1.42, "rise": 0.015, "tilt": 0.04}, "see": "nor now"},
+        {"at": 3.3, "set": {"eyes": 0.05}, "see": "loses"},
+        {"at": 3.42, "set": {"eyes": 1}},
+        {"at": 3.56, "set": {"eyes": 0.05}},
+        {"at": 3.68, "set": {"eyes": 1}},
+        {"at": 3.82, "set": {"eyes": 0.05}},
+        {"at": 3.95, "set": {"eyes": 1, "open": 0, "sizeL": 1, "sizeR": 1, "round": 0, "curve": 1, "bend": 0.04, "tilt": 0.12}, "see": "laughs"},
+        {"at": 4.6, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "place": "middle", "lean": 0, "rise": 0, "tilt": 0, "curve": 0}}
+      ]
+    },
+    "wonder": {
+      "hz": 1.4, "len": 5.6, "hold": [0.8, 4.4], "still": 1.4,
+      "beats": [
+        {"at": 0, "set": {"sign": "shoot", "lookY": -0.32, "lookX": -0.22, "gaze": -0.4, "sizeL": 1.26, "sizeR": 1.26, "round": 0.6, "rise": 0.03, "L": [-0.05, 0.3, 0.232], "tuckL": 1, "bL": 0.095, "dL": 1.3}, "see": "stars fall behind her"},
+        {"at": 1.6, "set": {"lookX": 0.24, "gaze": 0.5, "R": [0.33, 0.5, 0.08], "bR": 0.07}, "see": "there, look"},
+        {"at": 3.2, "set": {"lookX": -0.1, "gaze": -0.2}},
+        {"at": 4.4, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "tuckL": 0, "sign": "", "lookX": 0, "lookY": 0, "gaze": 0, "sizeL": 1, "sizeR": 1, "round": 0, "rise": 0}}
+      ]
+    },
+    "nod": {
+      "hz": 2.4, "len": 2.8, "still": 0.55,
+      "beats": [
+        {"at": 0, "set": {"lookY": -0.08, "rise": 0.01}},
+        {"at": 0.25, "set": {"lookY": 0.42, "rise": -0.022, "lean": 0.05}, "see": "yes"},
+        {"at": 0.6, "set": {"lookY": -0.08, "rise": 0.01, "lean": 0}},
+        {"at": 0.9, "set": {"lookY": 0.42, "rise": -0.022, "lean": 0.05}, "see": "yes"},
+        {"at": 1.25, "set": {"lookY": -0.06, "rise": 0.01, "lean": 0}},
+        {"at": 1.5, "set": {"lookY": 0.2, "curve": 1, "bend": 0.038}, "see": "sure"},
+        {"at": 1.9, "set": {"lookY": 0, "rise": 0}},
+        {"at": 2.3, "set": {"curve": 0}}
+      ]
+    },
+    "blanket": {
+      "hz": 1.6, "len": 7, "hold": [2.4, 5.2], "still": 3.2,
+      "buzz": [["shake", 0.006, 8.5, 0]],
+      "quick": [0, 0.9],
+      "beats": [
+        {"at": 0, "set": {"L": [-0.105, 0.15, 0.15], "R": [0.105, 0.15, 0.15], "bL": 0.07, "bR": 0.07, "sizeL": 0.9, "sizeR": 0.9}, "see": "cold"},
+        {"at": 0.8, "set": {"prop": "blanket", "L": [-0.105, 0.13, 0.09], "R": [0.105, 0.13, 0.09], "bL": 0.03, "bR": 0.03}, "see": "pulls a blanket up to her nose"},
+        {"at": 2.2, "set": {"curve": 1, "bend": -0.024, "tilt": 0.1, "rise": -0.02, "lookY": 0.05, "sizeL": 1, "sizeR": 1}, "see": "warm"},
+        {"at": 3.6, "set": {"curve": 0, "lid": 0.25, "gaze": 0.4}, "see": "looks out over it"},
+        {"at": 4.6, "set": {"curve": 1, "lid": 0, "gaze": 0, "tilt": -0.06}},
+        {"at": 5.4, "set": {"prop": ""}},
+        {"at": 6.1, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "curve": 0, "tilt": 0, "rise": 0, "lookY": 0}}
+      ]
+    },
+    "sleep": {
+      "hz": 1.1, "len": 7.4, "hold": [2.4, 6], "still": 4,
+      "waves": [["rise", 0.012, 0.22, 0]],
+      "beats": [
+        {"at": 0, "set": {"hat": "cap", "lid": 0.35}, "see": "her night cap"},
+        {"at": 0.8, "set": {"R": [0.33, 0.33, 0.14], "bR": 0.05, "curve": 1, "bend": 0.03, "tilt": -0.08}, "see": "good night"},
+        {"at": 1.1, "set": {"R": [0.36, 0.39, 0.14]}},
+        {"at": 1.4, "set": {"R": [0.33, 0.33, 0.14]}},
+        {"at": 1.9, "set": {"place": "corner", "lid": 0, "bend": -0.03, "tilt": 0.24, "lookY": 0.16, "rise": -0.065, "light": 0.6, "L": [-0.19, 0.12, 0.06], "R": [0.105, 0.372, 0.245], "tuckR": 1, "bR": 0.095, "dR": 1.6, "sign": "zzz"}, "see": "cheek on her hand, the light goes down"},
+        {"at": 6, "set": {"sign": "", "hat": "", "light": 1, "place": "middle"}},
+        {"at": 6.5, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "tuckR": 0, "hz": 1.7, "curve": 0, "tilt": 0, "lookY": 0, "rise": 0}, "see": "opens her eyes"}
+      ]
+    }
+  },
+  "scenes": {
+    "reminder_added": {
+      "hz": 1.9, "len": 8.2, "still": 3.4,
+      "beats": [
+        {"at": 0, "set": {"place": "draw", "face": 0.16, "lookX": 0.2, "lookY": -0.05, "gaze": 0.5, "R": [0.3, 0.42, 0.15], "bR": 0.05}, "see": "walks to her wall"},
+        {"at": 0.9, "set": {"draw": "clock", "ink": 1}, "see": "draws it: a clock"},
+        {"at": 4.5, "set": {"R": [0.2, 0.2, 0.12], "lookX": 0.24, "rise": 0.02, "tilt": 0.08}, "see": "steps back and looks at it"},
+        {"at": 5.4, "set": {"face": 0, "lookX": 0, "lookY": 0, "gaze": 0, "tilt": -0.08, "curve": 1, "bend": 0.04, "R": [0.36, 0.33, 0.13]}, "see": "there it is: I will remember"},
+        {"at": 6.8, "set": {"draw": "", "L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "place": "middle", "tilt": 0, "rise": 0}},
+        {"at": 7.6, "set": {"curve": 0}}
+      ]
+    },
+    "reminder_done": {
+      "hz": 2.1, "len": 7, "still": 3.1,
+      "beats": [
+        {"at": 0, "set": {"place": "draw", "draw": "done", "inkStart": 0.688221, "ink": 0.688221, "face": 0.16, "lookX": 0.2, "gaze": 0.5, "R": [0.33, 0.39, 0.15], "bR": 0.05}, "see": "the reminder is on the wall"},
+        {"at": 1.3, "set": {"ink": 1}, "see": "draws the check mark"},
+        {"at": 2.9, "set": {"hop": 0.85, "face": 0, "lookX": 0, "gaze": 0, "curve": 1, "bend": 0.05, "L": [-0.345, 0.56, 0.06], "R": [0.345, 0.56, 0.06], "bL": 0.06, "bR": 0.06, "light": 1.12, "sign": "sparkles"}, "see": "and hops"},
+        {"at": 3.7, "set": {"hop": 0.65, "tilt": 0.1}},
+        {"at": 4.5, "set": {"L": [-0.2, 0.2, 0.12], "R": [0.3, 0.29, 0.15], "tilt": -0.06}},
+        {"at": 5.4, "set": {"draw": "", "sign": "", "L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "place": "middle", "tilt": 0, "light": 1}},
+        {"at": 6.4, "set": {"curve": 0}}
+      ]
+    },
+    "searching": {
+      "hz": 1.9, "len": 9.4, "hold": [1.2, 8.4], "still": 2.2,
+      "beats": [
+        {"at": 0, "set": {"place": "shelf", "face": -0.42, "lookX": -0.24, "gaze": -0.4, "prop": "glass", "propX": -0.3, "propY": 0.5, "propZ": 0.17, "L": [-0.262, 0.395, 0.15], "bL": 0.06, "sizeL": 1.08, "sizeR": 1.08, "shelf": 1, "shelfX": -0.36, "shelfY": 0.2}, "see": "to the bookshelf, a glass in her hand"},
+        {"at": 1.4, "set": {"propX": -0.36, "propY": 0.54, "L": [-0.322, 0.435, 0.15], "lookY": -0.12, "shelfX": -0.44, "shelfY": 0.21, "rise": 0.03}, "see": "along the top shelf"},
+        {"at": 2.3, "set": {"propX": -0.23, "propY": 0.54, "L": [-0.192, 0.435, 0.17], "lookX": -0.08, "shelfX": -0.27, "shelfY": 0.21}},
+        {"at": 3.2, "set": {"propX": -0.35, "propY": 0.4, "L": [-0.312, 0.295, 0.15], "lookX": -0.28, "lookY": 0.05, "rise": 0, "shelfX": -0.44, "shelfY": 0.07}, "see": "the middle one"},
+        {"at": 4.1, "set": {"propX": -0.23, "propY": 0.4, "L": [-0.192, 0.295, 0.17], "lookX": -0.1, "shelfX": -0.27, "shelfY": 0.07}},
+        {"at": 4.9, "set": {"prop": "book", "propX": 0, "propY": 0.2, "propZ": 0.235, "L": [-0.152, 0.19, 0.235], "R": [0.152, 0.19, 0.235], "bL": 0.07, "bR": 0.07, "lookX": 0, "lookY": 0.3, "gaze": 0, "face": -0.1, "shelf": 0.25}, "see": "takes a book and reads"},
+        {"at": 6.3, "set": {"lookX": 0.12}},
+        {"at": 6.8, "set": {"lookX": -0.12}},
+        {"at": 7.2, "set": {"lookX": 0.08}, "see": "not this one"},
+        {"at": 7.6, "set": {"prop": "glass", "propX": -0.3, "propY": 0.5, "propZ": 0.17, "L": [-0.262, 0.395, 0.15], "bL": 0.06, "R": [0.19, 0.12, 0.06], "bR": 0.04, "face": -0.42, "lookX": -0.24, "lookY": -0.05, "gaze": -0.4, "shelf": 1, "shelfX": -0.36, "shelfY": 0.2}, "see": "on to the next"},
+        {"at": 8.6, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "prop": "", "shelf": 0, "face": 0, "lookX": 0, "lookY": 0, "gaze": 0, "sizeL": 1, "sizeR": 1, "place": "middle"}}
+      ]
+    },
+    "found": {
+      "hz": 2.2, "len": 5.4, "still": 2,
+      "beats": [
+        {"at": 0, "set": {"place": "near", "prop": "page", "propY": 0.255, "propZ": 0.27, "L": [-0.128, 0.215, 0.25], "R": [0.128, 0.222, 0.25], "bL": 0.09, "bR": 0.09, "sizeL": 1.12, "sizeR": 1.12, "face": 0, "hop": 0.45}, "see": "comes back to you with a page full of light"},
+        {"at": 0.9, "set": {"curve": 1, "bend": 0.046, "sign": "sparkles", "propY": 0.29, "L": [-0.128, 0.25, 0.265], "R": [0.128, 0.257, 0.265], "light": 1.08, "rise": 0.02}, "see": "here it is"},
+        {"at": 2.4, "set": {"tilt": 0.1}},
+        {"at": 3.2, "set": {"tilt": -0.08}},
+        {"at": 4, "set": {"prop": "", "sign": "", "tilt": 0, "light": 1, "rise": 0}},
+        {"at": 4.5, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "place": "middle", "sizeL": 1, "sizeR": 1, "curve": 0}}
+      ]
+    },
+    "nothing": {
+      "hz": 1.6, "len": 5.8, "still": 1.6,
+      "beats": [
+        {"at": 0, "set": {"place": "middle", "face": 0, "lookY": 0.14, "rise": -0.02, "light": 0.88}, "see": "comes back slowly, nothing in her hands"},
+        {"at": 0.9, "set": {"L": [-0.3, 0.215, 0.2], "R": [0.3, 0.215, 0.2], "bL": 0.13, "bR": 0.13, "dL": 0.9, "dR": 0.9, "lookY": 0.02, "rise": 0.03, "tilt": 0.13, "lid": 0.25, "slant": 0.65}, "see": "opens them: empty"},
+        {"at": 1.7, "set": {"hz": 2.4, "lookX": -0.24, "rise": 0.005}, "see": "no"},
+        {"at": 2.05, "set": {"lookX": 0.24}},
+        {"at": 2.4, "set": {"lookX": -0.2}},
+        {"at": 2.75, "set": {"hz": 1.6, "lookX": 0}},
+        {"at": 3.2, "set": {"rise": 0.03, "tilt": -0.12}, "see": "sorry"},
+        {"at": 4.1, "set": {"L": [-0.19, 0.12, 0.06], "bL": 0.04, "dL": 0.6, "R": [0.19, 0.12, 0.06], "bR": 0.04, "dR": 0.6, "rise": -0.015, "tilt": 0, "lookY": 0.12}},
+        {"at": 4.9, "set": {"rise": 0, "lookY": 0, "lid": 0, "slant": 0, "light": 1}}
+      ]
+    }
+  }
+}
