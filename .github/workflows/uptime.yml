@@ -1,0 +1,62 @@
+name: Server uptime
+
+# The server cannot report its own death, so this asks its /health from outside and emails
+# the owner once when it goes down and once when it is back (scripts/uptime_check.py).
+# GitHub's cron can run a few minutes late, so "every 15 minutes" is roughly that. What he
+# was already told lives in the newest cache entry: each run restores the latest one and
+# saves its own. GitHub turns off a schedule after 60 days with no commit to the repo, the
+# same as the backup.
+# It costs nothing while the repository is public. A private one gets 2,000 free minutes a
+# month and each run counts as a whole minute: 96 a day is about 2,900, so then make it hourly.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs at once could both send the down email.
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: What he was told last time
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: .uptime
+          key: uptime-state-${{ github.run_id }}
+          restore-keys: uptime-state-
+
+      - name: Check the server
+        env:
+          SANDY_HEALTH_URL: ${{ secrets.SANDY_HEALTH_URL }}
+          SANDY_ALERT_EMAIL: ${{ secrets.SANDY_ALERT_EMAIL }}
+          SANDY_SMTP_USER: ${{ secrets.SANDY_SMTP_USER }}
+          SANDY_SMTP_PASSWORD: ${{ secrets.SANDY_SMTP_PASSWORD }}
+          # Optional; empty means the defaults (Gmail on 587, from the user above).
+          SANDY_SMTP_HOST: ${{ secrets.SANDY_SMTP_HOST }}
+          SANDY_SMTP_PORT: ${{ secrets.SANDY_SMTP_PORT }}
+          SANDY_EMAIL_FROM: ${{ secrets.SANDY_EMAIL_FROM }}
+        # The folder is made first so the save step always has something to keep.
+        run: |
+          mkdir -p .uptime
+          python3 scripts/uptime_check.py --state .uptime/state.json
+
+      - name: Remember it for next time
+        if: always()
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3
+        with:
+          path: .uptime
+          key: uptime-state-${{ github.run_id }}

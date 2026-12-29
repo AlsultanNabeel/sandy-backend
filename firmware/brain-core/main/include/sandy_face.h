@@ -11,6 +11,11 @@ void      face_set_mood_from_app(sandy_mood_t mood);
 // A mood by its name on the wire ("happy", "sad", …); false for an unknown name.
 bool      face_mood_by_name(const char *name, sandy_mood_t *out);
 
+// Which look she has: the Sandy who lives inside the screen, or (off, until he turns it on) the
+// face she always had. Kept in NVS. From any task; she changes within a moment, whatever she does.
+void      face_set_new_look(bool on);
+bool      face_new_look(void);
+
 // Transient expressions that outlive their session are dropped by the face itself,
 // so a missed `false` (e.g. on a failure path) can't leave her frozen.
 void      face_set_session_active(bool active);
@@ -44,3 +49,6 @@ void      face_idle_beat(const char *move, const char *line, int ms, bool talk);
 // weighs more), a rest of about `gap_ms` after each move, for `for_ms` from now. A new fill
 // replaces the last; "still" or an empty one ends it. From any task.
 void      face_idle_fill(const char *moves, int gap_ms, int for_ms);
+// What hangs on the new look's wall: his next reminder ("7:45\ncall her"), "" for none. It comes down by itself when
+// the server has not said it for a while. From any task.
+void      face_set_wall(const char *line);

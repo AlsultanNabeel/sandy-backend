@@ -2,6 +2,7 @@
 // breathing, a wandering gaze, the mouth that follows her voice).
 
 #include "sandy_face_priv.h"
+#include "sandy_home.h"
 
 #include <math.h>
 
@@ -221,6 +222,10 @@ void drift_timer_cb(lv_timer_t *t) {
 // ─── Apply a mood ───
 void apply_look(sandy_mood_t mood) {
     if (mood >= MOOD_COUNT) mood = MOOD_IDLE;
+    if (home_on()) {
+        home_look(mood);
+        return;
+    }
     const look_t *l = &LOOKS[mood];
 
     s_eye_target_h = EYE_H * l->openness / 100;

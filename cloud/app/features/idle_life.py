@@ -204,17 +204,22 @@ def choose(state: Dict[str, Any], local: datetime, days: int, rng: random.Random
     return beat if beat.get("move") or beat.get("line") else None
 
 
-def payload(beat: Dict[str, Any], scenes: bool = False, fill: bool = False) -> str:
-    """The beat as the board reads it: its scene for a board that plays scenes, else its move;
-    `talk` when her answer sent it; its `fill`, `gap` and `for` for a board that plays fills."""
-    from app.features import robot_busy
+def payload(beat: Dict[str, Any], node: Dict[str, Any]) -> str:
+    """The beat as the board ``node`` reads it: its scene for a board that plays scenes, else its
+    move; `talk` when her answer sent it; its `fill`, `gap` and `for` for one that plays fills;
+    `wall` for one that shows her new look."""
+    from app.features import new_look, robot_busy
+    caps = node.get("capabilities") or []
+    scenes = SCENE_CAPABILITY in caps
     line = robot_busy._short(beat.get("line") or "") if beat.get("line") else ""
     move = (beat.get("scene") if scenes and beat.get("scene") else beat.get("move")) or ""
     out: Dict[str, Any] = {"move": move, "line": line, "ms": int(beat.get("ms") or SHOW_MS)}
     if beat.get("talk") and scenes:
         out["talk"] = True
-    if fill and beat.get("fill"):
+    if FILL_CAPABILITY in caps and beat.get("fill"):
         out.update({"fill": beat["fill"], "gap": int(beat["gap"]), "for": FILL_FOR_MS})
+    if new_look.shown_on(node) and "wall" in beat:
+        out["wall"] = beat["wall"]
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -230,8 +235,7 @@ def _send(node_ids: Iterable[str], beat: Dict[str, Any], only: str = "") -> int:
         caps = (node or {}).get("capabilities") or []
         if node is None or not node.get("online") or CAPABILITY not in caps or (only and only not in caps):
             continue
-        sent += bool(client.send_service(f"{nid}/{CHANNEL}",
-                                            payload(beat, SCENE_CAPABILITY in caps, FILL_CAPABILITY in caps)))
+        sent += bool(client.send_service(f"{nid}/{CHANNEL}", payload(beat, node)))
     return sent
 
 
@@ -662,7 +666,7 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
              rng: random.Random) -> int:
     """One tenant's turn on the minute (in his scope): a beat to his robots if one is due and
     nothing stands in its way. How many boards took it."""
-    from app.features import robot_busy
+    from app.features import new_look, robot_busy
     from app.utils.time import zone_for
     state = _state()
     days = _days_with_her(nodes, now)
@@ -708,6 +712,8 @@ def beat_for(user_id: str, nodes: List[Dict[str, Any]], now: datetime,
         beat["fill"] = ",".join(_fill(state, local, days, rng, cold_now(user_id)))
         beat["gap"] = FILL_GAP_MS[pace]
     if beat:
+        if any(new_look.shown_on(n) for n in nodes):
+            beat["wall"] = new_look.wall(user_id, now)
         sent += _send(free, beat)
         _remember(state, beat, now, rng)
     else:
@@ -731,7 +737,7 @@ def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] 
         # بلا سقف: every online robot that plays her moves gets its beat; one small row each.
         rows = list(mongo_db["sandy_nodes"].find(
             {"online": True, "capabilities": CAPABILITY},
-            {"node_id": 1, "user_id": 1, "paired_at": 1}))
+            {"node_id": 1, "user_id": 1, "paired_at": 1, "telemetry.new_look_on": 1}))
     except PyMongoError as exc:
         logger.warning("[idle] the robots could not be read: %s", exc)
         return 0

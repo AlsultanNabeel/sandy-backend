@@ -1,0 +1,22 @@
+name: Pictures
+on: push
+permissions:
+  contents: read
+jobs:
+  pictures:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Draw
+        env:
+          SANDY_SIM: iPhone 16 Pro
+          TEST_RUNNER_SANDY_SNAPS: /tmp/snaps
+        run: |
+          scripts/run_ios_tests.sh -only-testing:SandyAppTests/RobotPartsTests -only-testing:SandyAppTests/ScreenSnapshots/testRobot || true
+          grep -E "error:|warning: .*Sandy|passed|failed" ios/test-results/latest/log.txt | sort -u | head -80
+          ls -la /tmp/snaps || true
+      - name: Show
+        run: |
+          cd /tmp/snaps
+          for f in *.png; do sips -Z 1100 -s format jpeg -s formatOptions 70 $f --out ${f%.png}.jpg >/dev/null; echo "PIC ${f%.png}"; base64 -b 3000 -i ${f%.png}.jpg; echo "END"; done

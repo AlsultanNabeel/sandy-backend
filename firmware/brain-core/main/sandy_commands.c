@@ -264,6 +264,8 @@ static void _handle_idle(const char *val) {
         face_idle_fill(fill->valuestring, cJSON_IsNumber(gap) ? gap->valueint : 0,
                        cJSON_IsNumber(hold) ? hold->valueint : 0);
     }
+    const cJSON *wall = cJSON_GetObjectItemCaseSensitive(root, "wall");
+    if (cJSON_IsString(wall)) face_set_wall(wall->valuestring);
     cJSON_Delete(root);
 #else
     (void)val;
@@ -628,6 +630,7 @@ static bool _dispatch(const char *out, const char *val) {
     else if (!strcmp(out, "speaker_test")) _handle_speaker_test(val);
     else if (!strcmp(out, "screen"))       _handle_screen(val);
 #if ENABLE_FACE
+    else if (!strcmp(out, "new_look"))     face_set_new_look(!strcmp(val, "on"));
     else if (!strcmp(out, "pair_code"))    _handle_pair_code(val);
     else if (!strcmp(out, "screen_size"))  _handle_screen_size(val);
     else if (!strcmp(out, "screen_img"))   _handle_screen_img(val);
@@ -695,6 +698,9 @@ static const char *OUTPUTS_JSON =
       "{\"id\":\"volume\",\"kind\":\"audio\"},"
       "{\"id\":\"speaker_test\",\"kind\":\"audio\"},"
       "{\"id\":\"screen\",\"kind\":\"pwm\"},"
+#if ENABLE_FACE
+      "{\"id\":\"new_look\",\"kind\":\"relay\"},"
+#endif
 #if ENABLE_IR
       "{\"id\":\"ir\",\"kind\":\"ir\"},"
 #endif
@@ -704,7 +710,7 @@ static const char *OUTPUTS_JSON =
 const char *commands_outputs_json(void) {
 #if ENABLE_RANGE
     // The one part a board may lack: declared only by one whose sensor answered.
-    static char with_near[768];
+    static char with_near[832];
     if (range_fitted()) {
         const int n = snprintf(with_near, sizeof(with_near), "%.*s,{\"id\":\"near\",\"kind\":\"relay\"}]",
                                (int)strlen(OUTPUTS_JSON) - 1, OUTPUTS_JSON);

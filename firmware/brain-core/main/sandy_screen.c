@@ -6,6 +6,7 @@
 #if ENABLE_FACE
 
 #include "sandy_screen.h"
+#include "sandy_home.h"
 #include "sandy_mini_face.h"
 #include "sandy_screen_text.h"
 #include <stdio.h>
@@ -368,6 +369,7 @@ static int face_x(void) {
 
 // Her small face over the bubble, eyes opening, looking down at what she shows.
 static void face_on_top(void) {
+    mini_face_dress(&s_face, home_on());
     lv_obj_set_pos(s_face.box, face_x(), FACE_Y);
     lv_obj_clear_flag(s_face.box, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_face.box);
@@ -381,6 +383,7 @@ static void peek_done(lv_anim_t *a) {
 
 // Her eyes come up over the bottom edge, look up at what she put up, and go back down.
 static void face_peek(void) {
+    mini_face_dress(&s_face, home_on());
     lv_obj_set_pos(s_face.box, face_x(), TFT_HEIGHT);
     lv_obj_clear_flag(s_face.box, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_face.box);
@@ -471,6 +474,10 @@ static void draw_note(void) {
 static void note_left(lv_anim_t *a) {
     (void)a;
     if (screen_shown() == s_exit_seq) screen_dismiss();
+}
+
+bool screen_covers_face(void) {
+    return s_panel && !lv_obj_has_flag(s_panel, LV_OBJ_FLAG_HIDDEN);
 }
 
 // The note goes: her eyes close and the bubble drops away; then the big face is back.

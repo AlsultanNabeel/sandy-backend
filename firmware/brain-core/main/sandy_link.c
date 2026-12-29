@@ -26,6 +26,7 @@
 #include "sandy_clock.h"
 #include "sandy_commands.h"
 #include "sandy_events.h"
+#include "sandy_face.h"
 #include "sandy_health.h"
 #include "sandy_identity.h"
 #include "sandy_net_busy.h"
@@ -111,6 +112,10 @@ static bool send_state(bool info) {
 #if ENABLE_RANGE
     if (range_fitted() && n > 0 && n < TX_MAX)
         n += snprintf(s_tx + n, TX_MAX - n, ",\"near_on\":%s", range_is_on() ? "true" : "false");
+#endif
+#if ENABLE_FACE
+    if (n > 0 && n < TX_MAX)
+        n += snprintf(s_tx + n, TX_MAX - n, ",\"new_look_on\":%s", face_new_look() ? "true" : "false");
 #endif
     if (info && n > 0 && n < TX_MAX) {
         char ssid[2 * 32 + 1];

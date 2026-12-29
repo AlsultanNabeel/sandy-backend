@@ -60,6 +60,9 @@ def web_answer(query: str, user_message: str) -> Tuple[bool, str]:
     sources, or a sentence saying it could not run or found nothing)."""
     if not EXA_API_KEY:
         return False, lang.say("research_no_service")
+    from app.features import new_look
+    new_look.show("searching")
+    results: List[Dict[str, str]] = []
     try:
         results = web_results(query)
     except Exception as exc:  # noqa: BLE001 — provider boundary
@@ -67,6 +70,8 @@ def web_answer(query: str, user_message: str) -> Tuple[bool, str]:
         if status_of(exc) == NO_CREDIT:
             return False, lang.say("research_no_credit")
         return False, lang.say("research_error", query=query)
+    finally:
+        new_look.show("found" if results else "nothing")
     if not results:
         return True, lang.say("research_none", query=query)
 

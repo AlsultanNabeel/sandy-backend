@@ -51,6 +51,7 @@ Every row here was declared by the board itself as its control link opens and ma
 | `volume` | audio | صوت ساندي | dimmer | 0–100 |
 | `speaker_test` | audio | أصوات السماعة | enum | `beep`, `chime`, `alert`, `sweep`, `soft`, `happy` |
 | `screen` | pwm | شاشة ساندي | text | on / off |
+| `new_look` | relay | شكل ساندي الجديد | switch | on / off |
 | `ir` | ir | ريموت ساندي | ir | on / off |
 | `screen_size` | pwm | حجم الكتابة | enum | `small`, `medium`, `large` |
 
