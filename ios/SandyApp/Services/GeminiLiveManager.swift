@@ -50,7 +50,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     @Published var muted = false {
         didSet { audio.setMuted(muted) }
     }
-    @Published var mouthOpen: CGFloat = 0
+    /// How loud her voice is right now, 0...1. The call screen asks for it each frame.
+    private(set) var loudness = 0.0
     /// She is running a tool; the silence before her answer is work.
     @Published var working = false {
         didSet { if !working { workingLine = "" } }
@@ -166,7 +167,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         muted = false
         listeningMode = false
         sendText = { _ in }
-        mouthOpen = 0
+        loudness = 0
         working = false
         RobotVoice.shared.callEnded()
         // The radio plays on (back up from its duck): the session stays, as its own playback.
@@ -203,7 +204,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         redials += 1
         hangUp()
         working = false
-        mouthOpen = 0
+        loudness = 0
         listeningMode = false
         phase = .connecting
         redialing?.cancel()
@@ -280,8 +281,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         audio.send = { [weak task] frame in
             task?.send(.data(frame)) { _ in }
         }
-        audio.onMouth = { [weak self] level in
-            Task { @MainActor in self?.mouthOpen = level }
+        audio.onLoudness = { [weak self] loudness in
+            Task { @MainActor in self?.loudness = loudness }
         }
         audio.onSpeaking = { [weak self] speaking in
             Task { @MainActor in

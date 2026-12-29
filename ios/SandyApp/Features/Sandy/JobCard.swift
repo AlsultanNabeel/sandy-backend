@@ -22,7 +22,7 @@ struct JobCard: View {
         HStack(alignment: .center, spacing: Theme.Spacing.sm) {
             ZStack {
                 if running {
-                    SandyAvatar(size: 30, mood: .soft)
+                    SandyAvatar(size: 30, mood: "focused")
                         .transition(.scale.combined(with: .opacity))
                 } else {
                     Image(systemName: job?.status == BackgroundJob.done ? "checkmark.circle.fill" : "xmark.circle.fill")

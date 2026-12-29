@@ -37,7 +37,7 @@ struct NodePairSheet: View {
         SandySheet(title: lang.s("control.node.pairTitle"), detents: [.large]) {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 HStack(spacing: Theme.Spacing.sm) {
-                    SandyAvatar(size: 36, mood: .happy)
+                    SandyAvatar(size: 36, mood: "curious")
                     Text(lang.s(askingPresence ? "control.node.presenceHeader"
                                                : "control.node.pairHeader"))
                         .font(Theme.Typography.headline)

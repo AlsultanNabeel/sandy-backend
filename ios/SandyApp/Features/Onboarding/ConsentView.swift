@@ -23,7 +23,7 @@ struct ConsentView: View {
 
                 ScrollView {
                     VStack(spacing: Theme.Spacing.lg) {
-                        SandyAvatar(size: 64, mood: .happy)
+                        SandyAvatar(size: 88, mood: "calm")
                             .accessibilityHidden(true)
                         VStack(spacing: Theme.Spacing.sm) {
                             Text(lang.s("consent.title"))

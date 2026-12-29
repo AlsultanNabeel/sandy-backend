@@ -122,7 +122,7 @@ struct TaskEditSheet: View {
     private func confirm(_ preview: TaskPreview) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                SandyAvatar(size: 32, mood: .soft)
+                SandyAvatar(size: 32, mood: "curious")
                 Text(String(format: lang.s("tasks.reviewAsk"), preview.summary))
                     .font(Theme.Typography.body)
                     .foregroundColor(Theme.Colors.primaryText)

@@ -45,6 +45,16 @@ chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
 
 ---
 
+## How she looks in the app
+
+Sandy is a being of light. Beside words she is a small round window into her home; on a page of her
+own she stands there herself, on a light or a dark screen; on a call you see all of her home. She
+has a pose for each of her moods (the robot's 25, and listening and speaking), and she moves from
+one to the next by herself. With the phone's Reduce Motion on she stays still. The robot's screen
+still has her older face.
+
+---
+
 ## Chat and call
 
 **Chat.** Type to her in the Sandy tab, or in the ask bar on Today. Her reply streams in as she
@@ -61,7 +71,9 @@ words. Reading her replies aloud is a switch in the history.
 
 **Call.** Hold the orb in the app, or say "Hi Andy" to the robot. It's a live voice
 conversation: she hears you, answers in her own voice, and you can talk over her to stop her.
-She does everything on a call that she does in chat. A few things to know:
+She does everything on a call that she does in chat. On the app's call screen she stands in her
+home: she listens with a hand to her ear, thinks while she works, and talks with a light that
+follows her voice. A few things to know:
 
 - Calls end on their own after 90 seconds of nothing, or after 20 minutes.
 - Voice has a daily allowance: 10 minutes free, 60 for subscribers.

@@ -7,7 +7,7 @@ import XCTest
 final class ListenModeTests: XCTestCase {
     private final class SilentAudio: LiveAudio, @unchecked Sendable {
         var send: ((Data) -> Void)?
-        var onMouth: ((CGFloat) -> Void)?
+        var onLoudness: ((Double) -> Void)?
         var onSpeaking: ((Bool) -> Void)?
         var onLost: (() -> Void)?
         func start(duplex: Bool) throws {}

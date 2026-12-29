@@ -1,9 +1,12 @@
 """The one table of Sandy's poses (`ios/SandyApp/Resources/sandy_poses.json`): every mood the server
-can send has a pose, and every pose names only what the table has."""
+can send has a pose, every pose names only what the table has, and every mood the app's own screens
+ask for is in it. An unknown name falls back to her resting pose, so a typo would never crash; it
+would only show the wrong Sandy."""
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from app.api.voice_ws import face
@@ -37,3 +40,13 @@ def test_a_mood_goes_on_and_a_move_or_a_scene_ends():
         assert "len" not in act and "still" in act, name
     for name, act in PLAYS.items():
         assert 0 < act["still"] <= act["len"] <= 15, name
+
+
+def test_the_app_asks_only_for_moods_in_the_table():
+    asked = {}
+    for path in APP.rglob("*.swift"):
+        for call in re.findall(r"Sandy(?:Avatar|Figure)\(.*", path.read_text(encoding="utf-8")):
+            for name in re.findall(r'mood: (?:[^",)]*\? )?"(\w+)"(?: : "(\w+)")?', call):
+                asked.update({n: path.name for n in name if n})
+    assert len(asked) >= 8, "the calls were not found"
+    assert not {n: f for n, f in asked.items() if n not in TABLE["moods"]}

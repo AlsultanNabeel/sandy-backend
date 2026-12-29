@@ -12,7 +12,7 @@ import os
 /// (`receiveLoop`); the real bridge guards its state with a lock.
 protocol LiveAudio: AnyObject, Sendable {
     var send: ((Data) -> Void)? { get set }
-    var onMouth: ((CGFloat) -> Void)? { get set }
+    var onLoudness: ((Double) -> Void)? { get set }
     var onSpeaking: ((Bool) -> Void)? { get set }
     var onLost: (() -> Void)? { get set }
     /// He muted himself: silence goes up in place of the mic, so the server still hears a turn end.
@@ -30,7 +30,7 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
     private static let log = Logger(subsystem: "com.sandy.app", category: "SandyVoice")
 
     var send: ((Data) -> Void)?
-    var onMouth: ((CGFloat) -> Void)?
+    var onLoudness: ((Double) -> Void)?
     var onSpeaking: ((Bool) -> Void)?
     var onLost: (() -> Void)?
 
@@ -310,7 +310,7 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
             self.lock.unlock()
             if drained {
                 self.onSpeaking?(false)
-                self.onMouth?(0)
+                self.onLoudness?(0)
             }
         }
         playIfRunning()
@@ -328,7 +328,7 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
         player.stop()
         playIfRunning()
         if was { onSpeaking?(false) }
-        onMouth?(0)
+        onLoudness?(0)
     }
 
     /// لو القائمة فاضية أصلًا نطفّي الكلام فورًا.
@@ -337,7 +337,7 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
         let drained = pendingBuffers <= 0
         if drained { speaking = false }
         lock.unlock()
-        if drained { onSpeaking?(false); onMouth?(0) }
+        if drained { onSpeaking?(false); onLoudness?(0) }
     }
 
     private func makeBuffer(_ data: Data) -> AVAudioPCMBuffer? {
@@ -371,8 +371,6 @@ final class LiveAudioBridge: LiveAudio, @unchecked Sendable {
         var sum: Float = 0
         for i in 0..<n { sum += p[i] * p[i] }
         let rms = sqrt(sum / Float(n))
-        // RMS → فتحة فم ٠..١.
-        let level = CGFloat(min(1.0, max(0.0, rms * 7.0)))
-        onMouth?(level)
+        onLoudness?(Double(min(1, max(0, rms * 7))))
     }
 }

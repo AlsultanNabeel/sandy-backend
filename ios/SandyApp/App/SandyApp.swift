@@ -223,7 +223,7 @@ struct LaunchView: View {
         ZStack {
             SandyBackground()
             VStack(spacing: Theme.Spacing.lg) {
-                SandyRobot(size: 96, happy: true, animated: true)
+                SandyFigure(size: 140, mood: "happy")
                 LoadingDots()
             }
         }
