@@ -2,6 +2,8 @@
 // them. What a move looks like is sandy_face_moves.c's.
 
 #include "sandy_face_priv.h"
+#include "sandy_home.h"
+#include "sandy_home_rig.h"
 #include "sandy_screen_text.h"
 
 #include <stdlib.h>   // atoi for a scene step's ms
@@ -41,6 +43,10 @@ static const struct { const char *name; life_t move; uint16_t ms; uint32_t max; 
     {"wonder",      LIFE_WONDER,      2800,  8000, 'S'}, {"nod",       LIFE_NOD,       2200,   4400, 'R'},
     {"blanket",     LIFE_BLANKET,     6000, 20000, 'S'}, {"sleep",     LIFE_SLEEP,     3500,   3500, 'R'},
 };
+// The new look's scenes of real work (a reminder kept, a search) are moves only it has: a life_t
+// from here up is LIFE_HOME + HOME_PLAY_*. The old look skips them, as any move it does not know.
+#define LIFE_HOME          100
+#define LIFE_HOME_MAX_MS   30000   // a search goes on until its end is told, or this long
 #define LIFE_LINE_MIN_MS   2000
 #define LIFE_LINE_MAX_MS   15000
 // Woken from a doze for a move, she dozes off again this long after it, not the full
@@ -92,6 +98,7 @@ static void life_end(void) {
     if (s_life == LIFE_NONE) return;
     s_life = LIFE_NONE;
     s_life_on = false;
+    if (home_on()) home_rest();
     life_shift(0, 0);
     life_pupils(0, 0);
     lv_obj_add_flag(s_fly, LV_OBJ_FLAG_HIDDEN);
@@ -115,13 +122,15 @@ static bool life_allowed(life_t move, bool talk) {
 
 // One move of a beat or a scene, `ms` long as LIFE_MOVES allows (0: once).
 static void life_play(life_t move, int ms, int64_t now) {
-    int base = 3000, max = 3000;
+    int base = 3000, max = move >= LIFE_HOME ? LIFE_HOME_MAX_MS : 3000;
     char kind = 'R';
+    int play = move >= LIFE_HOME ? (int)move - LIFE_HOME : -1;
     for (size_t i = 0; i < sizeof(LIFE_MOVES) / sizeof(LIFE_MOVES[0]); i++) {
         if (LIFE_MOVES[i].move == move) {
             base = LIFE_MOVES[i].ms;
             max = (int)LIFE_MOVES[i].max;
             kind = LIFE_MOVES[i].kind;
+            if (home_on()) play = home_play_named(LIFE_MOVES[i].name);
         }
     }
     if (ms > max) ms = max;
@@ -129,6 +138,14 @@ static void life_play(life_t move, int ms, int64_t now) {
     s_life_reps = 0;
     if (kind == 'S' && ms > base) s_life_dur = ms;
     if (kind == 'R' && ms >= 2 * base) s_life_reps = ms / base - 1;
+    if (play >= 0) {   // the new look plays it whole, repeats and all, by itself
+        s_life_dur = home_play(play, ms);
+        s_life_reps = 0;
+        s_life = move;
+        s_life_start_ms = now;
+        s_life_on = true;
+        return;
+    }
     if (!s_session_live) apply_look(MOOD_IDLE);   // every move starts from her resting face
     // Her eyes are the move's now: whatever blink, glance or eye change was under way stops,
     // and they open at once (woken from a doze, she is up straight away).
@@ -288,7 +305,7 @@ void life_timer_cb(lv_timer_t *t) {
         if (s_life == LIFE_NONE) return;
         el = 0;
     }
-    life_frame(s_life, el, s_life_dur);
+    if (!home_on()) life_frame(s_life, el, s_life_dur);
 }
 
 static life_t life_named(const char *name, size_t len) {
@@ -296,6 +313,13 @@ static life_t life_named(const char *name, size_t len) {
         if (strlen(LIFE_MOVES[i].name) == len && !strncmp(name, LIFE_MOVES[i].name, len)) {
             return LIFE_MOVES[i].move;
         }
+    }
+    char own[24];
+    if (home_on() && len < sizeof(own)) {
+        memcpy(own, name, len);
+        own[len] = '\0';
+        const int play = home_play_named(own);
+        if (play >= 0) return (life_t)(LIFE_HOME + play);
     }
     return LIFE_NONE;
 }

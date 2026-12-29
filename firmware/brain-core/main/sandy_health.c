@@ -137,6 +137,10 @@ bool health_safe_mode(void) {
     return s_safe;
 }
 
+int health_crashes(void) {
+    return (int)s_guard.crashes;
+}
+
 const char *health_caught(void) {
     return s_caught;
 }

@@ -46,6 +46,18 @@ void focus_ring_tip(int64_t now_ms, int *dx, int *dy) {
     *dy = (int)lroundf(-GAZE_MAX * cosf(a));
 }
 
+static int s_dots_dy = FOCUS_DOTS_DY;
+static int s_dots_shown = -1;   // rounds * 100 + done, as drawn
+
+// LVGL task: the ring goes behind the old face but before the new look, which fills the screen.
+void focus_place(bool new_look) {
+    s_dots_dy = new_look ? FOCUS_NEW_DOTS_DY : FOCUS_DOTS_DY;
+    s_dots_shown = -1;
+    lv_obj_align(s_focus_time, LV_ALIGN_CENTER, 0, new_look ? FOCUS_NEW_TIME_DY : FOCUS_TIME_DY);
+    if (new_look) lv_obj_move_to_index(s_focus_ring, (int32_t)lv_obj_get_index(s_focus_time));
+    else lv_obj_move_to_index(s_focus_ring, 1);   // just over her head's outline, as it was made
+}
+
 // The round dots: `rounds` of them centred under the time, the first `done` filled green,
 // the rest hollow; none for 0. LVGL task.
 static void focus_dots_show(int rounds, int done) {
@@ -58,7 +70,7 @@ static void focus_dots_show(int rounds, int done) {
             lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
             continue;
         }
-        lv_obj_set_pos(d, x0 + i * FOCUS_DOT_STEP, TFT_HEIGHT / 2 + FOCUS_DOTS_DY - FOCUS_DOT_D / 2);
+        lv_obj_set_pos(d, x0 + i * FOCUS_DOT_STEP, TFT_HEIGHT / 2 + s_dots_dy - FOCUS_DOT_D / 2);
         lv_obj_set_style_bg_opa(d, i < done ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_bg_color(d, lv_color_hex(0x21D07A), 0);
         lv_obj_clear_flag(d, LV_OBJ_FLAG_HIDDEN);
@@ -70,7 +82,6 @@ static void focus_dots_show(int rounds, int done) {
 void focus_timer_cb(lv_timer_t *t) {
     (void)t;
     static int shown_sec = -1;
-    static int shown_dots = -1;   // rounds * 100 + done, as drawn
     static int shown_phase = 0;
     int phase = s_focus_phase;
     if (phase == 0) {
@@ -81,7 +92,7 @@ void focus_timer_cb(lv_timer_t *t) {
             focus_dots_show(0, 0);
         }
         shown_sec = -1;
-        shown_dots = -1;
+        s_dots_shown = -1;
         return;
     }
     if (s_focus_label_dirty) {   // under s_mutex: the LVGL task holds it here
@@ -94,8 +105,8 @@ void focus_timer_cb(lv_timer_t *t) {
         lv_obj_add_flag(s_focus_label, LV_OBJ_FLAG_HIDDEN);
     }
     int rounds = s_focus_rounds, done = s_focus_done;
-    if (rounds * 100 + done != shown_dots) {
-        shown_dots = rounds * 100 + done;
+    if (rounds * 100 + done != s_dots_shown) {
+        s_dots_shown = rounds * 100 + done;
         focus_dots_show(rounds, done);
     }
     int64_t now = esp_timer_get_time() / 1000;

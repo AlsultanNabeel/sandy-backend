@@ -17,11 +17,17 @@ typedef struct {
     int16_t d;                    // a socket's width
     int16_t open_h;               // a socket's height when open
     int64_t next_blink_ms;
+    struct _lv_obj_t *head;       // the new look: her head and its two eyes of light, NULL
+    struct _lv_obj_t *light[2];   // until she first wears it
+    bool new_look;
 } mini_face_t;
 
 // `d` is a socket's width in px (12..96). The box is 2d + d/5 wide; with a mouth it is
 // about 1.6d tall, without one d tall. Built hidden.
 void mini_face_build(mini_face_t *f, struct _lv_obj_t *parent, int d, bool mouth);
+
+// Which of her two looks she has (sandy_face.h); call it before she is shown.
+void mini_face_dress(mini_face_t *f, bool new_look);
 
 // Eyes open from a line, after `delay_ms`.
 void mini_face_open(mini_face_t *f, uint32_t delay_ms);

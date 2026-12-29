@@ -159,6 +159,7 @@ bool mic_is_muted(sandy_mic_ch_t c) { (void)c; return false; }
 int spk_get_volume(void) { return 55; }
 bool range_fitted(void) { return false; }
 bool range_is_on(void) { return false; }
+bool face_new_look(void) { return false; }
 
 int main(int argc, char **argv) {
     snprintf(s_id.voice_uri, sizeof(s_id.voice_uri), "ws://127.0.0.1:%s/voice", argv[1]);

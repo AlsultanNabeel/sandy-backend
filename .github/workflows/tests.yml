@@ -97,6 +97,17 @@ jobs:
           25b0145150d500498e4d209cec69c18c42cf818bffcc54690be3b895a2a16dee  $dir/cJSON.h
           EOF
 
+      - name: LVGL's own line layout
+        # tests/test_firmware_times_beside_arabic.py lays lines out with it and the robot's part over
+        # it, as the display does: LVGL 8.3.11 (firmware/brain-core/dependencies.lock), one file.
+        if: steps.touched.outputs.server == 'true'
+        run: |
+          dir=firmware/brain-core/managed_components/lvgl__lvgl/src/misc
+          mkdir -p "$dir"
+          curl -sSfL --retry 7 --retry-all-errors -o "$dir/lv_bidi.c" \
+            https://raw.githubusercontent.com/lvgl/lvgl/74d0a816a440eea53e030c4f1af842a94f7ce3d3/src/misc/lv_bidi.c
+          echo "a6f2dceda498358fe9cb797d4647b41b80d9ab0162113e656f822f029487d7ca  $dir/lv_bidi.c" | sha256sum -c -
+
       - name: The gate (the server and the whole tree)
         # The gate runs the server tests in order; SANDY_GATE_PARALLEL=1 would run them in four
         # processes (scripts/gate/checks.py), off here as on a laptop.

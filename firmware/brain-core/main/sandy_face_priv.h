@@ -103,6 +103,14 @@ void breathe_timer_cb(lv_timer_t *t);
 void drift_timer_cb(lv_timer_t *t);
 void lipsync_timer_cb(lv_timer_t *t);
 
+// ─── The old look or the new one (sandy_face_switch.c) ───
+const char *face_mood_name(sandy_mood_t mood);   // sandy_face.c's names, "" for none
+void look_init(void);
+void old_look_timer(lv_timer_t *t);   // one that rests while the new look is on
+bool look_switch(void);
+void home_look(sandy_mood_t mood);
+void home_follow(void);
+
 // ─── The focus session around her face (sandy_face_focus.c) ───
 #define FOCUS_TRACK    0x0A2533    // the ring's track: her dark cyan
 #define FOCUS_RING_W   5           // thin, so it stays outside her eyes
@@ -112,6 +120,10 @@ void lipsync_timer_cb(lv_timer_t *t);
 #define FOCUS_DOT_D    6
 #define FOCUS_DOT_STEP 8           // twelve fit inside the ring that low (94 px)
 #define FOCUS_DOTS_DY  102
+// Around the new look, whose body is where her mouth was: the time over her head, the dots under
+// her feet.
+#define FOCUS_NEW_TIME_DY (-48)
+#define FOCUS_NEW_DOTS_DY 108
 #define FOCUS_LABEL_W  140         // inside the ring, from its top down
 extern lv_obj_t *s_focus_ring;
 extern lv_obj_t *s_focus_time;
@@ -120,6 +132,7 @@ extern lv_obj_t *s_focus_label;
 extern char s_focus_label_text[192];
 extern volatile int s_focus_phase;
 extern volatile int s_focus_total;
+void focus_place(bool new_look);
 int focus_remaining_now(int64_t now_ms);
 void focus_ring_tip(int64_t now_ms, int *dx, int *dy);
 void focus_timer_cb(lv_timer_t *t);

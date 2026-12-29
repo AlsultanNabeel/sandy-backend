@@ -6,6 +6,7 @@
 //   _look   eyes, brows and mouth           _focus  the focus ring
 //   _lines  the banner and the busy pill    _moves  how each small move looks
 //   _life   which small move plays, and when
+//   _switch the old look or the new one (sandy_home.h), and what each mood is in the new one
 
 #include "sandy_face.h"
 #include "sandy_face_priv.h"
@@ -78,6 +79,7 @@ static int focus_face_for(int phase, int remaining, int total) {
 void mood_timer_cb(lv_timer_t *t) {
     (void)t;
     static int last = -1;
+    if (look_switch()) last = -1;
     int face = FOCUS_FACE_NONE;
     // Only over her resting face: a call, the app's mood or a reaction of hers wins.
     if (s_focus_phase != 0 && !s_session_live && !s_mood_from_app && s_mood == MOOD_IDLE) {
@@ -90,6 +92,7 @@ void mood_timer_cb(lv_timer_t *t) {
         last = key;
         apply_look(face != FOCUS_FACE_NONE ? FOCUS_LOOK[face] : s_mood);
     }
+    home_follow();
     backlight_step();
 }
 
@@ -189,6 +192,13 @@ bool face_mood_by_name(const char *name, sandy_mood_t *out) {
         }
     }
     return false;
+}
+
+const char *face_mood_name(sandy_mood_t mood) {
+    for (size_t i = 0; i < sizeof(MOOD_MAP) / sizeof(MOOD_MAP[0]); i++) {
+        if (MOOD_MAP[i].mood == mood) return MOOD_MAP[i].name;
+    }
+    return "";
 }
 
 void face_set_mood_from_app(sandy_mood_t mood) {

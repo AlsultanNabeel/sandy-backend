@@ -10,6 +10,8 @@
 // Three of them within the stable window (config.h) and she boots in safe mode.
 void health_boot(void);
 bool health_safe_mode(void);
+// Crash restarts in a row up to this start (0: a clean one), for what gives up before safe mode.
+int health_crashes(void);
 
 // The tasks the watchdog caught before this boot's restart ("" if none), until the monitor
 // has said them. For the boot event (sandy_events.h).
