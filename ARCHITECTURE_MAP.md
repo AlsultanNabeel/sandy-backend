@@ -2539,16 +2539,25 @@ robot mic (I2S)
   → audio back → speaker + amplitude-driven lip-sync
 ```
 
-**Her face follows what she says, on the robot only** (`voice_ws/face.py`). As her
-transcript streams in, `face.mood_of` reads its mood from words (no model call) and the
-server sends `{"type":"mood","mood":"<name>"}` whenever it changes; `end_turn` carries
+**Her face follows what she says** (`voice_ws/face.py`). As her
+transcript streams in, `face.mood_of` reads its mood from words (no model call) and on the
+robot's call the server sends `{"type":"mood","mood":"<name>"}` whenever it changes; on every call
+`end_turn` carries
 the mood of the whole reply (`"mood"`, `happy` when nothing stands out) for the face she
 keeps a moment after speaking. The names are the firmware's `MOOD_MAP`
 (`sandy_face.c::face_mood_by_name`, shared with the control link's `mood` command;
 `tests/test_voice_face.py` pins that). The board (0.11.6 on) talks with the latest
 `mood` frame's face (happy until one comes), and once playback ends holds the
 `end_turn` face for `AFTER_FACE_MS` (2.5 s) before listening again; a barge-in drops
-both. Firmware that predates it ignores both frames.
+both. Firmware that predates it ignores both frames. The app (since 29 Dec 2026) keeps the
+`end_turn` mood for four seconds once the reply has played (`GeminiLiveManager.moodAfter`).
+
+**A scene of real work** (`voice_ws/scenes.py`, 29 Dec 2026): `working` carries
+`"scene":"searching"` while a search runs, and `end_turn` carries `"scene":"reminder_added"` or
+`"reminder_done"` when a tool of the turn did that and worked. The app's call screen plays it: the
+search at once, the other two once her reply has played (`GeminiLiveManager.scene`), so a scene never
+delays or covers an answer; her next words end it. The names are the pose table's
+(`tests/test_voice_relay.py` pins that). The robot and older apps ignore the field.
 
 **While a tool runs** (a search, a picture), the server sends `{"type":"working"}` to the
 device at once and every `_WORKING_EVERY_S` (3 s) until the tool calls return: the app shows a

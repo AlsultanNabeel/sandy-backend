@@ -73,7 +73,8 @@ words. Reading her replies aloud is a switch in the history.
 conversation: she hears you, answers in her own voice, and you can talk over her to stop her.
 She does everything on a call that she does in chat. On the app's call screen she stands in her
 home: she listens with a hand to her ear, thinks while she works, and talks with a light that
-follows her voice. A few things to know:
+follows her voice. After a reply she keeps its feeling for a moment, and when she made a reminder
+or ticked something off, she draws it on her wall. A few things to know:
 
 - Calls end on their own after 90 seconds of nothing, or after 20 minutes.
 - Voice has a daily allowance: 10 minutes free, 60 for subscribers.

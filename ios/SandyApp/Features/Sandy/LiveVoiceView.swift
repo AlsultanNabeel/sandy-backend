@@ -54,7 +54,7 @@ struct LiveVoiceView: View {
     // MARK: - Her, in her home
 
     private var sandy: some View {
-        SandyFigure(size: 320, look: .home, mood: mood, loudness: { live.loudness })
+        SandyFigure(size: 320, look: .home, mood: mood, play: live.scene, loudness: { live.loudness })
             .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 36, style: .continuous)
                 .stroke(Theme.Colors.hairline, lineWidth: 1))
@@ -66,7 +66,7 @@ struct LiveVoiceView: View {
         switch live.phase {
         case .idle, .connecting: return "hopeful"
         case .listening where live.working: return "thinking"
-        case .listening: return live.muted ? "idle" : "listening"
+        case .listening: return live.moodAfter ?? (live.muted ? "idle" : "listening")
         case .speaking: return "speaking"
         }
     }
