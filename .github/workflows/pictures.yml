@@ -13,7 +13,10 @@ jobs:
           SANDY_SIM: iPhone 16 Pro
           TEST_RUNNER_SANDY_SNAPS: /tmp/snaps
         run: |
-          mkdir -p /tmp/snaps; scripts/run_ios_tests.sh -only-testing:SandyAppTests/ScreenSnapshots/testAFirstLook || true
+          mkdir -p /tmp/snaps
+          xcrun simctl list devices available | grep -E 'iOS|iPhone' | head -20
+          xcrun simctl boot 'iPhone 16 Pro' || true; xcrun simctl bootstatus 'iPhone 16 Pro' || true
+          scripts/run_ios_tests.sh -only-testing:SandyAppTests/ScreenSnapshots/testAFirstLook || true
           grep -E "error:|warning: .*Sandy|passed|failed|LOOK" ios/test-results/latest/log.txt | sort -u | head -80
           ls -la /tmp/snaps || true
       - name: Show
