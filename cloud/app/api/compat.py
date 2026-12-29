@@ -20,8 +20,8 @@ from app.features.firmware_store import version_key
 APP_CURRENT = 2            # `AppInfo.wire` in the app, its widget and its share extension
 APP_PREVIOUS = 1
 APP_SILENT = 1             # the app from before versions, which says none: 1 for good
-ROBOT_CURRENT = "0.13.25"  # SANDY_FW_VERSION in firmware/brain-core/main/include/config.h
-ROBOT_PREVIOUS = "0.13.24"
+ROBOT_CURRENT = "0.13.27"  # SANDY_FW_VERSION in firmware/brain-core/main/include/config.h
+ROBOT_PREVIOUS = "0.13.26"
 
 APP_HEADER = "X-Sandy-App"
 APP_HELLO_FIELD = "app"
