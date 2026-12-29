@@ -572,7 +572,8 @@ in the app once.
   main buttons, the robot's parts as rows that open the robot screen, and your boards. With none
   yet, «علّمني جهاز جديد» is the whole screen. «+» at the top adds one.
 - The robot screen shows one line on top: connected, or how long she's been off with «شو أعمل؟»
-  for the check. Under it her face (moods, words or a picture on her screen, «رجّعي الوش»), her
+  for the check. Under it her face (moods, words or a picture on her screen, «رجّعي الوش», and
+  «شكلها الجديد» to switch between her two looks, on a robot that has both), her
   neck as a half circle with left, middle and right, and her voice in percent. While she's off
   all of it is dimmed and does nothing. The mics, the speaker sweep, gestures, tunes and her
   light are on the body test.

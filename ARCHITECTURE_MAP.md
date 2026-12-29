@@ -4204,8 +4204,9 @@ so folders are organisation only.
   faults and weak power under it (`RobotFaultLines`, `robot.fault.*`, only while online), then
   three cards: her face (`RobotMoods`: the mood now and the moods in one row, drawn as the app's own
   Sandy (the robot's screen still has its older face for the same mood names), sent through
-  `RobotStore`; `RobotScreenControls`: words, a picture, «رجّعي الوش» which sends `dismiss`), her
-  neck (`NeckDial`: a half circle drawn left to right in both languages, low angles on the left,
+  `RobotStore`; `RobotLookSwitch`: the device `sandy_new_look`, output `new_look`, which of her two
+  looks the robot's screen shows, there only when her board declares it; `RobotScreenControls`:
+  words, a picture, «رجّعي الوش» which sends `dismiss`), her neck (`NeckDial`: a half circle drawn left to right in both languages, low angles on the left,
   chips at a quarter in from each end and the middle, from `meta` min/max) and her voice
   (`RobotVolume`, a percent). While the pulse says she is off, the three cards are dimmed and
   take no taps. Under them one list: the body test (`RobotTestView`: mics with their meters, the
