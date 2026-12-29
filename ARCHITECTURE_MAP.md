@@ -3051,7 +3051,7 @@ Rules:
 - **Her face stays on in focus** (0.13.13, 16 Dec 2026): a thin ring on the screen's edge around her face, the time under her mouth, a dot per planned round filled green when done, what he is focusing on above her brows, her look following the time and a glance at the ring now and then (`sandy_face_focus.c`).
 - **«Update now» installs on a weak signal** (0.13.12, 16 Dec 2026): the
   `ota` channel's value `force` skips the `OTA_MIN_RSSI` wait for that check (§4.7).
-- **Her new look, behind a switch** (29 Dec 2026): `new_look` on shows the Sandy who lives inside the screen in place of the face of LVGL objects, off (as it comes) the face she always had, the same to the pixel. It is turned as any device of hers is, from the app, the chat, a call or the robot, takes effect at once and outlives a restart; with no memory for it the old face stays and the heartbeat says so. The focus ring, the busy pill, the banner, cards, notes, pictures and codes work over both; her small face beside a text has the new look's eyes and light when it is on (`mini_face_dress`). With it come a wall with his next reminder and scenes of real work (§4.5, `idle`) (`sandy_face_switch.c`, `sandy_home*.c`, `tests/test_firmware_new_look.py`, `tests/test_new_look_drawing.py`).
+- **Her new look, behind a switch** (29 Dec 2026): `new_look` on shows the Sandy who lives inside the screen in place of the face of LVGL objects, off (as it comes) the face she always had, the same to the pixel. It is turned as any device of hers is, from the app, the chat, a call or the robot, takes effect at once and outlives a restart; with no memory for it the old face stays and the heartbeat says so. The focus ring, the busy pill, the banner, cards, notes, pictures and codes work over both; her small face beside a text has the new look's eyes and light when it is on (`mini_face_dress`). With it come a wall with his next reminder and scenes of real work (§4.5, `idle`) (`sandy_face_switch.c`, `sandy_home*.c`, `tests/test_firmware_new_look.py`, `tests/test_new_look_drawing.py`, `tests/test_new_look_server.py`).
 - **Reminders under her small face** (0.13.11, 16 Dec 2026): the `note:` command, numbers drawn in order, her small face and cyan on cards, pictures, QR and text, her eyes in the focus ring (`sandy_screen.c`, `sandy_mini_face.c`).
 - **She says the shown status out loud** (0.13.10, 15 Dec 2026), from clips inside the app
   image, so they reach a robot with a normal signed update and no partition change. `show()`
@@ -3374,6 +3374,18 @@ over a call (not over the app's mood or a focus); a `sleep` move leaves her slee
 during a call, dozes her once the call ends. She dozes again only `LIFE_DOZE_AGAIN_MS` (3 minutes)
 after a move woke her.
 Where it stands per account, one row each, in `sandy_idle_life` (`recent`, `learned`, `glance`, `said`, `coming`, `birthday`, `last_talk`, `last_bored`, `next_at`, `glanced`, `humming`, `hummed_at`, `off`, `pace`, `muted_until`, `talk_off`).
+Her new look (since 29 Dec 2026): to a robot whose heartbeat says `new_look_on`, and to no other,
+every beat also carries `"wall"`, his next reminder within `NEXT_WITHIN_H` as `"7:45\n<its words>"`
+(the hour on a line of its own: beside Arabic LVGL turns 7:45 around) or `""` for none. A reminder
+made, changed, done or deleted, from anywhere, sends one at once, after the write is kept
+(`blocks/schedules._told`), with the scene for what became of it: `reminder_added`,
+`reminder_done` (marked done, or a repeat's ring seen) or none. A web search sends `searching`,
+then `found` or `nothing` (`research.web_answer`). They are `talk` beats, `{"move":"searching",
+"line":"","ms":25000,"talk":true}`, so they play over a call; none in his quiet hours outside a
+call, nor with talk moves off, and the wall follows all the same. All in the background
+(`features/new_look.py`), so no answer waits for one. The board takes a reminder down after
+`WALL_FOR_MS` (10 minutes) without a word of it, and while a focus session, the busy pill or a
+sign of hers is up there; a scene is a move only the new look knows.
 On the robot (`sandy_commands.c::_handle_idle` → `sandy_face_life.c::face_idle_beat`) a move she does not
 know is dropped, but with a line she peeks at it instead; the move plays in `life_timer_cb`
 (every `LIFE_TICK_MS`, 40 ms) while blink, drift and breathing wait, gives way to a call (but

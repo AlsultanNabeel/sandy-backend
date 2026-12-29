@@ -43,15 +43,8 @@ def glance_line(kind: str, user_id: str, local: datetime, state: Optional[Dict[s
             weekday, month = calendar.day_name[local.weekday()], lang.MONTHS[lang.EN][local.month - 1]
         return lang.say("idle_date", weekday=weekday, day=lang.number(local.day), month=month)
     if kind == "next":
-        from app.blocks import schedules
-        now = local.astimezone(timezone.utc)
-        rows = schedules.list_schedules("reminder", status="pending", since=now,
-                                        until=now + timedelta(hours=NEXT_WITHIN_H), limit=1)
-        at = as_utc(rows[0].get("fire_at")) if rows else None
-        if not at or not str(rows[0].get("text") or "").strip():
-            return ""
-        at = at.astimezone(local.tzinfo)
-        return lang.say("idle_next", time=lang.clock(at.hour, at.minute), text=rows[0]["text"].strip())
+        at, text = next_reminder(local)
+        return lang.say("idle_next", time=lang.clock(at.hour, at.minute), text=text) if at else ""
     if kind == "weather":
         from app.features import weather
         from app.utils.thread_pool import submit_background
@@ -65,6 +58,17 @@ def glance_line(kind: str, user_id: str, local: datetime, state: Optional[Dict[s
             return ""
         return lang.say("idle_weather", temp=lang.number(now["temp_c"]))
     return ""
+
+
+def next_reminder(local: datetime) -> tuple:
+    """(when on his clock, its words) of his next reminder within `NEXT_WITHIN_H`, or (None, "")."""
+    from app.blocks import schedules
+    now = local.astimezone(timezone.utc)
+    rows = schedules.list_schedules("reminder", status="pending", since=now,
+                                    until=now + timedelta(hours=NEXT_WITHIN_H), limit=1)
+    at = as_utc(rows[0].get("fire_at")) if rows else None
+    text = str(rows[0].get("text") or "").strip() if rows else ""
+    return (at.astimezone(local.tzinfo), text) if at and text else (None, "")
 
 
 def glance(state: Dict[str, Any], user_id: str, local: datetime,

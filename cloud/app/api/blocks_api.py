@@ -639,6 +639,8 @@ def register_blocks_api(app):
         if current is None or current.get("kind") != "reminder":
             raise _Invalid("not_found", 404)
         _off_her_face(schedule_id)
+        from app.features import new_look
+        new_look.show("reminder_done", wall_too=True)
         return jsonify({"ok": True}), 200
 
     @app.route("/api/schedules/<schedule_id>", methods=["DELETE"])
