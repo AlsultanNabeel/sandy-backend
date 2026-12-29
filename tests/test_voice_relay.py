@@ -10,6 +10,7 @@ import contextlib
 import json
 import re
 import time
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -222,6 +223,47 @@ def test_a_tool_round_is_out_while_it_runs(tools):
     gemini.state = state
     _relay(gemini, state)
     assert seen == [1] and state["tools_out"] == 0
+
+
+# ── What she shows on the screen ──
+
+def test_the_app_is_told_the_mood_of_her_reply():
+    ws, _ = _relay(_Gemini([_content(output_transcription=NS(text="ألف مبروك!")), _content(turn_complete=True),
+                            _content(output_transcription=NS(text="تمام")), _content(turn_complete=True),
+                            _content(turn_complete=True)]))
+    assert ws.frames() == [{"type": "end_turn", "mood": "big_happy"}, {"type": "end_turn", "mood": "happy"},
+                           {"type": "end_turn"}]
+
+
+def test_a_reminder_made_is_a_scene_after_her_reply_and_once(tools):
+    ws, _ = _relay(_Gemini([_calls(("1", "schedule")), lambda g: g.answered.wait(),
+                            _content(output_transcription=NS(text="بذكّرك الساعة خمسة")),
+                            _content(turn_complete=True),
+                            _content(output_transcription=NS(text="ولا يهمك")), _content(turn_complete=True)]))
+    assert ws.frames() == [{"type": "working"}, {"type": "end_turn", "mood": "happy", "scene": "reminder_added"},
+                           {"type": "end_turn", "mood": "happy"}]
+
+
+def test_a_reminder_that_was_not_made_is_no_scene(monkeypatch):
+    monkeypatch.setattr(tool_rounds, "_dispatch_tool", lambda *a: {"ok": False, "reply": "إيمتى؟"})
+    ws, _ = _relay(_Gemini([_calls(("1", "schedule")), lambda g: g.answered.wait(),
+                            _content(output_transcription=NS(text="إيمتى؟")), _content(turn_complete=True)]))
+    assert "scene" not in ws.frames()[-1]
+
+
+def test_she_looks_for_it_while_a_search_runs(tools):
+    ws, _ = _relay(_Gemini([_calls(("1", "web_search")), lambda g: g.answered.wait(),
+                            _content(turn_complete=True)]))
+    assert ws.frames()[0] == {"type": "working", "scene": "searching"}
+
+
+def test_every_scene_is_in_the_app_s_table():
+    from app.api.voice_ws import scenes
+    table = Path(__file__).resolve().parent.parent / "ios" / "SandyApp" / "Resources" / "sandy_poses.json"
+    known = json.loads(table.read_text(encoding="utf-8"))["scenes"]
+    assert {scenes.SEARCHING, scenes.REMINDER_ADDED, scenes.REMINDER_DONE} <= set(known)
+    assert scenes.of_done("list_update", {"done": True}) == scenes.REMINDER_DONE
+    assert scenes.of_done("list_update", {"done": False}) == scenes.of_done("list_update", {"text": "x"}) == ""
 
 
 # ── Gemini's side breaking ──

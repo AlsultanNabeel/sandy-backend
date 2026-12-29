@@ -26,6 +26,7 @@ final class GeminiLiveManager: NSObject, ObservableObject {
             case .idle, .connecting: break
             }
             CallLiveActivity.shared.phaseChanged(phase, listening: listeningMode)
+            showAfterwards()
             if goingAfterGoodbye, phase != .speaking { closeAfterGoodbye() }
         }
     }
@@ -52,6 +53,13 @@ final class GeminiLiveManager: NSObject, ObservableObject {
     }
     /// How loud her voice is right now, 0...1. The call screen asks for it each frame.
     private(set) var loudness = 0.0
+    /// The mood of the reply she just gave (`end_turn`), kept on her for a moment once it has played.
+    @Published private(set) var moodAfter: String?
+    /// A scene of real work for her to play over her mood: the server names it.
+    @Published private(set) var scene: SandyPlay?
+    static let moodAfterFor: Duration = .seconds(4)
+    private var next: (mood: String?, scene: String?)
+    private var forgetting: Task<Void, Never>?
     /// She is running a tool; the silence before her answer is work.
     @Published var working = false {
         didSet { if !working { workingLine = "" } }
@@ -169,6 +177,8 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         sendText = { _ in }
         loudness = 0
         working = false
+        next = (nil, nil)
+        scene = nil
         RobotVoice.shared.callEnded()
         // The radio plays on (back up from its duck): the session stays, as its own playback.
         if RadioPlayer.shared.isPlaying {
@@ -338,13 +348,15 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         case "end_turn":
             audio.markEndTurn()
             working = false
+            next = (m["mood"] as? String, m["scene"] as? String)
+            showAfterwards()
         case "interrupted":
             // قاطعتها: لازم تسكت هلّق، مش بعد ما يخلص اللي بالطابور.
             audio.flushPlayback()
             working = false
+            next = (nil, nil)
         case "working":
-            working = true
-            workingLine = (m["line"] as? String) ?? ""
+            works(m)
         case "mode":
             listeningMode = (m["mode"] as? String) == "listen"
         case "robot_voice":
@@ -362,6 +374,36 @@ final class GeminiLiveManager: NSObject, ObservableObject {
         default:
             break
         }
+    }
+
+    /// A tool runs. The frame is said again every few seconds while it does: its scene is one.
+    private func works(_ m: [String: Any]) {
+        if !working { play(m["scene"] as? String, seconds: 60) }
+        working = true
+        workingLine = (m["line"] as? String) ?? ""
+    }
+
+    /// Once her reply has played: the scene of what it did, or else its mood. Anything new she does
+    /// takes its place.
+    private func showAfterwards() {
+        forgetting?.cancel()
+        moodAfter = nil
+        guard phase == .listening else { return }
+        let shown = next
+        next = (nil, nil)
+        if shown.scene != nil { return play(shown.scene) }
+        guard let mood = shown.mood else { return }
+        moodAfter = mood
+        forgetting = Task { [weak self] in
+            try? await Task.sleep(for: Self.moodAfterFor)
+            guard !Task.isCancelled else { return }
+            self?.moodAfter = nil
+        }
+    }
+
+    private func play(_ name: String?, seconds: Double = 0) {
+        guard let name else { return }
+        scene = SandyPlay(name: name, id: (scene?.id ?? 0) + 1, seconds: seconds)
     }
 
     /// The server let the call in. المايك مفتوح وهي بتحكي بس لمّا السيرفر يقول، حتى التراجع يصير من السيرفر.

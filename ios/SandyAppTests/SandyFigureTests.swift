@@ -16,7 +16,7 @@ final class SandyFigureTests: XCTestCase {
     }
 
     private func picture(_ rig: SandyRig) -> SandyPicture {
-        SandyPicture(rig.frame(), part: .all, pixels: 100, atHome: true, poses: poses)
+        SandyPicture(rig.frame(), part: .all, pixels: 100, ground: .home, poses: poses)
     }
 
     // MARK: The table
@@ -99,14 +99,14 @@ final class SandyFigureTests: XCTestCase {
 
     func testTheShaderDrawsHer() throws {
         let painter = try XCTUnwrap(SandyPainter.shared, "nothing to draw with")
-        let calm = try XCTUnwrap(painter.still("calm", .all, atHome: false, pixels: 200))
+        let calm = try XCTUnwrap(painter.still("calm", .all, ground: .light, pixels: 200))
         let body = try colour(calm, 0.5, 0.75), corner = try colour(calm, 0.02, 0.02)
         XCTAssertGreaterThan(body.w, 0.95, "she can be seen through")
         XCTAssertGreaterThan(body.z, 0.5, "she is not blue")
         XCTAssertLessThan(corner.w, 0.1, "there is something behind her on the app's own screen")
-        let love = try XCTUnwrap(painter.still("love", .all, atHome: true, pixels: 200))
+        let love = try XCTUnwrap(painter.still("love", .all, ground: .home, pixels: 200))
         let heart = try colour(love, 0.5, 0.72)
         XCTAssertGreaterThan(heart.x, 0.6, "no heart in her hands")
-        XCTAssertTrue(painter.still("calm", .all, atHome: false, pixels: 200) === calm, "drawn twice")
+        XCTAssertTrue(painter.still("calm", .all, ground: .light, pixels: 200) === calm, "drawn twice")
     }
 }

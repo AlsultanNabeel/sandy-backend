@@ -25,7 +25,7 @@ struct SandyUniforms {
     float4 rightEye;
     float4 eyeShape;       // the line's bend, a pointed roof, round; her mouth
     float4 lidGaze;        // the lid down and slanted; the gaze to a side and crossed
-    float4 cheek;          // blush, sunglasses, a tear; 1 when her home is behind her
+    float4 cheek;          // blush, sunglasses, a tear; what is behind her: 1 her home, 0 a dark screen, -1 a light one
     float4 prop;           // which, how much of it, its size
     float4 propAt;         // where, and how it turns
     float4 sign;           // which, how much of it, how far it has fallen

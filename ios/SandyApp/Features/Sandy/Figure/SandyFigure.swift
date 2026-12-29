@@ -23,6 +23,7 @@ struct SandyFigure: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
@@ -44,9 +45,9 @@ struct SandyFigure: View {
         if let painter = SandyPainter.shared {
             let speaks = SandyPoses.shared.mood(mood).talks
             if moves && (!reduceMotion || speaks) {
-                SandyStage(painter: painter, mood: mood, play: play, part: part, atHome: look != .whole,
+                SandyStage(painter: painter, mood: mood, play: play, part: part, ground: ground,
                            loudness: loudness, onlyVoice: reduceMotion)
-            } else if let still = painter.still(mood, part, atHome: look != .whole, pixels: pixels) {
+            } else if let still = painter.still(mood, part, ground: ground, pixels: pixels) {
                 Image(uiImage: still).resizable()
             }
         }
@@ -75,6 +76,10 @@ struct SandyFigure: View {
         case .whole: return .init(y: -0.05, height: 1.10)
         case .home: return .all
         }
+    }
+
+    private var ground: SandyPicture.Ground {
+        look != .whole ? .home : colorScheme == .light ? .light : .dark
     }
 
     private var pixels: Int { Int((drawn * displayScale).rounded()) }

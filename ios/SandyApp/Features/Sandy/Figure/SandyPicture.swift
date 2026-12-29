@@ -9,6 +9,9 @@ struct SandyPicture {
         static let all = Part()
     }
 
+    /// What is behind her: the picture of her home, or the app's own screen.
+    enum Ground: Double { case home = 1, dark = 0, light = -1 }
+
     static let rowCount = 28
     /// The most points a drawing can have.
     static let lineCount = 31
@@ -21,8 +24,7 @@ struct SandyPicture {
     /// the same numbers as in the shader and in the picture of her home.
     private static let size = 0.90, camera = 2.1, high = 0.13, eye = 0.10, down = 0.075, wide = 1.06 / 1.20
 
-    /// `atHome`: over the picture of her home, or else over the app's own screen.
-    init(_ f: SandyFrame, part: Part, pixels: Int, atHome: Bool, poses: SandyPoses) {
+    init(_ f: SandyFrame, part: Part, pixels: Int, ground: Ground, poses: SandyPoses) {
         let points = (poses.drawings[f.drawing]?.points ?? []).prefix(Self.lineCount)
         rows = [
             Self.row(SIMD3(part.x, part.y, part.height), Double(pixels)),
@@ -42,7 +44,7 @@ struct SandyPicture {
             SIMD4<Float>(f.rightEye),
             Self.row(f.eyeShape, f.mouth),
             Self.row(SIMD3(f.lid.x, f.lid.y, f.gaze.x), f.gaze.y),
-            Self.row(SIMD3(f.blush, f.glasses, f.tear), atHome ? 1 : 0),
+            Self.row(SIMD3(f.blush, f.glasses, f.tear), ground.rawValue),
             Self.row(f.prop, 0),
             SIMD4<Float>(f.propAt),
             Self.row(f.sign, 0),

@@ -5,19 +5,6 @@ import XCTest
 /// «done» button sends `listen_end` only while listening, and a call that ends leaves it.
 @MainActor
 final class ListenModeTests: XCTestCase {
-    private final class SilentAudio: LiveAudio, @unchecked Sendable {
-        var send: ((Data) -> Void)?
-        var onLoudness: ((Double) -> Void)?
-        var onSpeaking: ((Bool) -> Void)?
-        var onLost: (() -> Void)?
-        func start(duplex: Bool) throws {}
-        func setMuted(_ on: Bool) {}
-        func stop() {}
-        func enqueuePlayback(_ data: Data) {}
-        func flushPlayback() {}
-        func markEndTurn() {}
-    }
-
     private func call() -> (GeminiLiveManager, () -> [String]) {
         let call = GeminiLiveManager(audio: SilentAudio())
         var sent: [String] = []

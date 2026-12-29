@@ -6,6 +6,8 @@ import SwiftUI
 struct SandyPlay: Equatable {
     let name: String
     let id: Int
+    /// Longer than its own length, the part of it that can repeat does.
+    var seconds = 0.0
 }
 
 /// Her, moving. One rig lives as long as the view does, so every change of mood is a movement.
@@ -14,7 +16,7 @@ struct SandyStage: UIViewRepresentable {
     var mood: String
     var play: SandyPlay?
     var part: SandyPicture.Part
-    var atHome: Bool
+    var ground: SandyPicture.Ground
     /// How loud her voice is right now, 0...1; asked for each frame.
     var loudness: () -> Double
     /// She keeps to the still pose and only the light of her voice follows it (Reduce Motion).
@@ -48,7 +50,7 @@ final class SandyStageView: MTKView, MTKViewDelegate {
         isUserInteractionEnabled = false
         autoResizeDrawable = false
         delegate = self
-        if let play = stage.play { rig.move(play.name) }
+        if let play = stage.play { rig.move(play.name, seconds: play.seconds) }
     }
 
     @available(*, unavailable)
@@ -56,7 +58,7 @@ final class SandyStageView: MTKView, MTKViewDelegate {
 
     func show(_ new: SandyStage) {
         if new.mood != stage.mood { rig.play(new.mood) }
-        if new.play != stage.play, let play = new.play { rig.move(play.name) }
+        if new.play != stage.play, let play = new.play { rig.move(play.name, seconds: play.seconds) }
         stage = new
     }
 
@@ -91,7 +93,7 @@ final class SandyStageView: MTKView, MTKViewDelegate {
         last = now
         var frame = rig.frame()
         if stage.onlyVoice { frame = .still(stage.mood, voice: frame) }
-        let picture = SandyPicture(frame, part: stage.part, pixels: Int(drawableSize.width), atHome: stage.atHome,
+        let picture = SandyPicture(frame, part: stage.part, pixels: Int(drawableSize.width), ground: stage.ground,
                                    poses: rig.poses)
         stage.painter.draw(picture, in: self) { [weak self] seconds in
             guard seconds > Self.slow else { return }

@@ -39,10 +39,10 @@ final class SandyPainter {
     }
 
     /// The picture that shows a mood best, `pixels` high; drawn the first time it is asked for.
-    func still(_ mood: String, _ part: SandyPicture.Part, atHome: Bool, pixels: Int) -> UIImage? {
-        let key = "\(mood) \(part) \(atHome) \(pixels)" as NSString
+    func still(_ mood: String, _ part: SandyPicture.Part, ground: SandyPicture.Ground, pixels: Int) -> UIImage? {
+        let key = "\(mood) \(part) \(ground) \(pixels)" as NSString
         if let known = stills.object(forKey: key) { return known }
-        let picture = SandyPicture(.still(mood), part: part, pixels: pixels, atHome: atHome, poses: .shared)
+        let picture = SandyPicture(.still(mood), part: part, pixels: pixels, ground: ground, poses: .shared)
         guard let image = image(picture, pixels) else { return nil }
         stills.setObject(image, forKey: key)
         return image
