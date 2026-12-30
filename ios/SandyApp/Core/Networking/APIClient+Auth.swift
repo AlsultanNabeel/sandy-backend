@@ -42,19 +42,12 @@ private struct PersonaResponse: Decodable {
     let customInstructions: String?
     let replyModel: String?
     let replyLength: String?
-    let dialects: [DialectRow]?
-
-    struct DialectRow: Decodable {
-        let key: String?
-        let label: String?
-    }
 
     enum CodingKeys: String, CodingKey {
         case dialect
         case customInstructions = "custom_instructions"
         case replyModel = "reply_model"
         case replyLength = "reply_length"
-        case dialects
     }
 }
 
@@ -226,14 +219,10 @@ extension APIClient {
 
     func getPersona() async throws -> PersonaData {
         let r: PersonaResponse = try await fetch("/api/persona")
-        let dialects = (r.dialects ?? []).map {
-            DialectOption(key: $0.key ?? "", label: $0.label ?? "")
-        }
         return PersonaData(dialect: r.dialect ?? "palestinian",
                            customInstructions: r.customInstructions ?? "",
                            replyModel: r.replyModel ?? "auto",
-                           replyLength: r.replyLength ?? "auto",
-                           availableDialects: dialects)
+                           replyLength: r.replyLength ?? "auto")
     }
 
     /// تعليمات فاضية = رجوع للشخصية الافتراضية.
@@ -242,5 +231,10 @@ extension APIClient {
         try await send("/api/persona", method: "POST",
                        body: ["dialect": dialect, "custom_instructions": customInstructions,
                               "reply_model": replyModel, "reply_length": replyLength])
+    }
+
+    /// The dialect alone, as the first run asks for it.
+    func saveDialect(_ dialect: Dialect) async throws {
+        try await send("/api/persona", method: "POST", body: ["dialect": dialect.rawValue])
     }
 }

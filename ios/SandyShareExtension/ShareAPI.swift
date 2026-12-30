@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-// الإضافة ما بتشوف كود التطبيق: التوكن من الـKeychain المشترك والعنوان من مجموعة
+// الإضافة ما بتشوف من كود التطبيق إلا الشكل واللهجة: التوكن من الـKeychain المشترك والعنوان من مجموعة
 // التطبيقات. المفاتيح لازم تطابق Keychain.swift و SharedAuth.swift بالتطبيق.
 
 enum ShareText {
@@ -15,7 +15,7 @@ enum ShareText {
         return Locale.current.language.languageCode?.identifier == "ar"
     }
 
-    static func t(_ ar: String, _ en: String) -> String { isArabic ? ar : en }
+    static func t(_ ar: String, _ en: String) -> String { said(isArabic, ar, en) }
 }
 
 enum ShareError: LocalizedError {

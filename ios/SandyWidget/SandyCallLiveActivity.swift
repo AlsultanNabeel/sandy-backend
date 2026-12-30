@@ -7,10 +7,10 @@ import WidgetKit
 private extension SandyCallAttributes.Phase {
     func title(arabic: Bool) -> String {
         switch self {
-        case .connecting: return arabic ? "عم توصل…" : "Connecting…"
-        case .listening:  return arabic ? "عم تسمع" : "Listening"
-        case .speaking:   return arabic ? "عم تحكي" : "Speaking"
-        case .writing:    return arabic ? "عم تسمع وتكتب" : "Listening, taking notes"
+        case .connecting: return said(arabic, "عم توصل…", "Connecting…")
+        case .listening:  return said(arabic, "عم تسمع", "Listening")
+        case .speaking:   return said(arabic, "عم تحكي", "Speaking")
+        case .writing:    return said(arabic, "عم تسمع وتكتب", "Listening, taking notes")
         }
     }
 
@@ -41,7 +41,7 @@ private struct EndCallLink: View {
             HStack(spacing: 6) {
                 Image(systemName: "phone.down")
                 if !compact {
-                    Text(arabic ? "إنهاء" : "End").font(Theme.Typography.label)
+                    Text(said(arabic, "إنهاء", "End")).font(Theme.Typography.label)
                 }
             }
             .foregroundStyle(Theme.Colors.eye)
@@ -49,7 +49,7 @@ private struct EndCallLink: View {
             .frame(height: 36)
             .background(Capsule().fill(Theme.Colors.surface2))
         }
-        .accessibilityLabel(arabic ? "إنهاء المكالمة" : "End call")
+        .accessibilityLabel(said(arabic, "إنهاء المكالمة", "End call"))
     }
 }
 
@@ -60,7 +60,7 @@ struct SandyCallLiveActivity: Widget {
             HStack(spacing: 12) {
                 SandyMark(width: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ar ? "ساندي" : "Sandy")
+                    Text(said(ar, "ساندي", "Sandy"))
                         .font(Theme.Typography.quiet).foregroundStyle(Theme.Colors.quiet)
                     Label(context.state.phase.title(arabic: ar),
                           systemImage: context.state.phase.icon)
@@ -85,7 +85,7 @@ struct SandyCallLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
                         SandyMark(width: 32)
-                        Text(ar ? "ساندي" : "Sandy").font(Theme.Typography.strong)
+                        Text(said(ar, "ساندي", "Sandy")).font(Theme.Typography.strong)
                     }
                     .environment(\.layoutDirection, dir)
                 }

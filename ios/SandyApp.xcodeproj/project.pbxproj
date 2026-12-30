@@ -98,10 +98,15 @@
 			membershipExceptions = (
 				DesignSystem/SandyMark.swift,
 				DesignSystem/Theme.swift,
+				Localization/Dialect.swift,
 				"Resources/Fonts/ReadexPro-Bold.ttf",
 				"Resources/Fonts/ReadexPro-Medium.ttf",
 				"Resources/Fonts/ReadexPro-Regular.ttf",
 				"Resources/Fonts/ReadexPro-SemiBold.ttf",
+				"Resources/dialects/dialect-egyptian.json",
+				"Resources/dialects/dialect-gulf.json",
+				"Resources/dialects/dialect-levantine.json",
+				"Resources/dialects/dialect-maghrebi.json",
 			);
 			target = 2AA343FF2FF1DC980024674B /* SandyWidgetExtension */;
 		};
@@ -110,10 +115,15 @@
 			membershipExceptions = (
 				DesignSystem/SandyMark.swift,
 				DesignSystem/Theme.swift,
+				Localization/Dialect.swift,
 				"Resources/Fonts/ReadexPro-Bold.ttf",
 				"Resources/Fonts/ReadexPro-Medium.ttf",
 				"Resources/Fonts/ReadexPro-Regular.ttf",
 				"Resources/Fonts/ReadexPro-SemiBold.ttf",
+				"Resources/dialects/dialect-egyptian.json",
+				"Resources/dialects/dialect-gulf.json",
+				"Resources/dialects/dialect-levantine.json",
+				"Resources/dialects/dialect-maghrebi.json",
 			);
 			target = 2A9DD8903060069600788C1B /* SandyShareExtension */;
 		};

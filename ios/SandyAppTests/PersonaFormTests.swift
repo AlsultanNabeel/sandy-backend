@@ -21,7 +21,7 @@ final class PersonaFormTests: XCTestCase {
                        "the defaults were written over the saved persona")
 
         StubNetwork.install(json: #"{"dialect":"egyptian","custom_instructions":"اختصري","reply_model":"big","# +
-            #""reply_length":"long","dialects":[]}"#)
+            #""reply_length":"long"}"#)
         await form.load(api: api)
         XCTAssertTrue(form.canSave)
         XCTAssertFalse(form.loadFailed)

@@ -21,7 +21,7 @@ struct SandyProvider: TimelineProvider {
     private var store: UserDefaults? { UserDefaults(suiteName: appGroup) }
 
     func placeholder(in context: Context) -> SandyEntry {
-        SandyEntry(date: Date(), reminderText: WidgetLanguage.isArabic ? "تذكيرك الجاي" : "Your next reminder",
+        SandyEntry(date: Date(), reminderText: said(WidgetLanguage.isArabic, "تذكيرك الجاي", "Your next reminder"),
                    reminderAt: Date().addingTimeInterval(3600), activeTasks: 3)
     }
 
@@ -116,13 +116,13 @@ struct SandyWidgetEntryView: View {
     private var name: some View {
         HStack(spacing: 6) {
             SandyMark(width: 22)
-            Text(entry.isArabic ? "ساندي" : "Sandy").font(Theme.Typography.label).foregroundStyle(Theme.Colors.eye)
+            Text(said(entry.isArabic, "ساندي", "Sandy")).font(Theme.Typography.label).foregroundStyle(Theme.Colors.eye)
             Spacer(minLength: 0)
         }
     }
 
     private var activeLine: some View {
-        Text(entry.isArabic ? "\(countText) مهام نشطة" : "\(countText) active tasks")
+        Text(said(entry.isArabic, "%@ مهام نشطة", "%@ active tasks", countText))
             .font(Theme.Typography.quiet).foregroundStyle(Theme.Colors.quiet)
     }
 
@@ -136,7 +136,7 @@ struct SandyWidgetEntryView: View {
                     ringRow(ring.text, ring.at, next: false)
                 }
             } else {
-                Text(entry.isArabic ? "ما في تذكيرات قادمة" : "No upcoming reminders")
+                Text(said(entry.isArabic, "ما في تذكيرات قادمة", "No upcoming reminders"))
                     .font(Theme.Typography.quiet).foregroundStyle(Theme.Colors.quiet)
             }
             Rectangle().fill(Theme.Colors.line).frame(height: 1)
@@ -177,7 +177,7 @@ struct SandyWidgetEntryView: View {
                     Text(at, style: .time).font(Theme.Typography.label).foregroundStyle(Theme.Colors.ice)
                 }
             } else {
-                Text(entry.isArabic ? "ما في تذكيرات قادمة" : "No upcoming reminders")
+                Text(said(entry.isArabic, "ما في تذكيرات قادمة", "No upcoming reminders"))
                     .font(Theme.Typography.quiet).foregroundStyle(Theme.Colors.quiet)
             }
             Spacer(minLength: 0)
@@ -195,11 +195,11 @@ struct SandyWidgetEntryView: View {
     @ViewBuilder
     private var buttons: some View {
         actionButton(SandyLinks.call, icon: "waveform",
-                     title: entry.isArabic ? "احكي" : "Talk", prominent: true)
+                     title: said(entry.isArabic, "احكي", "Talk"), prominent: true)
         actionButton(SandyLinks.chat, icon: "text.bubble",
-                     title: entry.isArabic ? "شات" : "Chat", prominent: false)
+                     title: said(entry.isArabic, "شات", "Chat"), prominent: false)
         actionButton(SandyLinks.quickAdd, icon: "plus",
-                     title: entry.isArabic ? "إضافة" : "Add", prominent: false)
+                     title: said(entry.isArabic, "إضافة", "Add"), prominent: false)
     }
 
     private func actionButton(_ url: URL, icon: String, title: String, prominent: Bool) -> some View {
@@ -237,14 +237,14 @@ struct SandyWidgetEntryView: View {
             }
         }
         .widgetAccentable()
-        .accessibilityLabel(entry.isArabic ? "ساندي" : "Sandy")
+        .accessibilityLabel(said(entry.isArabic, "ساندي", "Sandy"))
     }
 
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
                 SandyMark(width: 18)
-                Text(entry.isArabic ? "ساندي" : "Sandy")
+                Text(said(entry.isArabic, "ساندي", "Sandy"))
                 if let at = entry.reminderAt {
                     Spacer(minLength: 0)
                     Text(at, style: .time)
@@ -253,7 +253,7 @@ struct SandyWidgetEntryView: View {
             .font(Theme.Typography.font(12, .semibold, relativeTo: .caption))
             .widgetAccentable()
             Text(entry.reminderText
-                 ?? (entry.isArabic ? "ما في تذكيرات قادمة" : "No upcoming reminders"))
+                 ?? (said(entry.isArabic, "ما في تذكيرات قادمة", "No upcoming reminders")))
                 .font(Theme.Typography.strong)
                 .lineLimit(2)
         }
@@ -267,7 +267,7 @@ struct SandyWidgetEntryView: View {
         } else if let reminder = entry.reminderText {
             Text(reminder)
         } else {
-            Text(entry.isArabic ? "ساندي · ما في تذكيرات" : "Sandy · No reminders")
+            Text(said(entry.isArabic, "ساندي · ما في تذكيرات", "Sandy · No reminders"))
         }
     }
 }
@@ -279,8 +279,8 @@ struct SandyWidget: Widget {
         StaticConfiguration(kind: kind, provider: SandyProvider()) { entry in
             SandyWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName(WidgetLanguage.isArabic ? "ساندي" : "Sandy")
-        .description(WidgetLanguage.isArabic ? "تذكيرك الجاي ومهامك." : "Your next reminder and your tasks.")
+        .configurationDisplayName(said(WidgetLanguage.isArabic, "ساندي", "Sandy"))
+        .description(said(WidgetLanguage.isArabic, "تذكيرك الجاي ومهامك.", "Your next reminder and your tasks."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
                             .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
