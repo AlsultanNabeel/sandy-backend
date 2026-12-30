@@ -59,18 +59,27 @@ enum WeatherSky: String, CaseIterable {
 
     var symbol: String {
         switch self {
-        case .thunder: return "cloud.bolt.rain.fill"
-        case .snow: return "cloud.snow.fill"
-        case .rain: return "cloud.rain.fill"
-        case .fog: return "cloud.fog.fill"
-        case .partly: return "cloud.sun.fill"
-        case .cloudy: return "cloud.fill"
-        case .clear: return "sun.max.fill"
+        case .thunder: return "cloud.bolt.rain"
+        case .snow: return "cloud.snow"
+        case .rain: return "cloud.rain"
+        case .fog: return "cloud.fog"
+        case .partly: return "cloud.sun"
+        case .cloudy: return "cloud"
+        case .clear: return "sun.max"
+        }
+    }
+
+    /// How she stands in such weather.
+    var mood: String {
+        switch self {
+        case .thunder: return "worried"
+        case .clear, .partly: return "happy"
+        case .snow, .rain, .fog, .cloudy: return "calm"
         }
     }
 
     static func symbol(for description: String) -> String {
-        WeatherSky(description)?.symbol ?? "cloud.sun.fill"
+        WeatherSky(description)?.symbol ?? "cloud.sun"
     }
 
     /// The sky in the app's language: the source's own words in English, ours in Arabic.
@@ -93,44 +102,46 @@ extension WeatherSnapshot {
 
 // MARK: - الشاشة الكاملة
 
-/// شاشة الطقس الكاملة — لقطة كبيرة + تفاصيل (شعور/رطوبة/عظمى/صغرى/غروب) +
-/// حقل لتغيير المدينة (يُحفظ آخرها). الجلب عبر ستور يملكه العرض.
+/// شاشة الطقس الكاملة — الحرارة رقم الشاشة الواحد، وتحتها التفاصيل ويومين قدّام، وتغيير المدينة
+/// (يُحفظ آخرها). الجلب عبر ستور يملكه العرض.
 struct WeatherView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
 
     @StateObject private var store = WeatherStore()
-    @State private var cityAsk: BubbleAsk?
+    @State private var cityAsk: Ask?
 
     var body: some View {
-        // الخلفية موحّدة على مستوى MainTabView — لا نكرّرها هون (طبقة مهدورة).
-        ZStack {
-            VStack(spacing: 0) {
-                if !store.notice.isEmpty {
-                    SandyNotice(store.notice, kind: .gentleWarning)
-                        .padding(.horizontal, Theme.Spacing.md)
-                        .padding(.top, Theme.Spacing.sm)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+        ScrollView {
+            VStack(spacing: Theme.Spacing.xl) {
+                if let snap = store.snapshot {
+                    today(snap)
+                } else if store.loading {
+                    LoadingDots().padding(.vertical, Theme.Spacing.xxl)
+                } else {
+                    EmptyStage(line: lang.s("weather.empty"), mood: "curious")
                 }
-                content
-            }
-        }
-        .navigationTitle(lang.s("weather.title"))
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                SandyButton(title: lang.s("weather.change"),
-                            systemImage: "mappin.and.ellipse",
-                            style: .secondary) {
-                    store.notice = ""
-                    cityAsk = BubbleAsk(id: "city")
+                Group {
+                    if store.offline { OfflineBanner() }
+                    if !store.notice.isEmpty { SandyNotice(store.notice, kind: .gentleWarning) }
+                    Button(lang.s("weather.change")) {
+                        store.notice = ""
+                        cityAsk = Ask(id: "city")
+                    }
+                    .buttonStyle(store.snapshot == nil ? .sandyMain : .sandyLink)
                 }
+                .padding(.horizontal, Theme.Spacing.lg)
             }
+            .padding(.bottom, Theme.Spacing.xl)
         }
+        .background(SandyBackground())
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
-        .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced, value: store.snapshot?.city)
+        .animation(Animation.sandy.reduced, value: store.snapshot?.city)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
-        .bubble(item: $cityAsk) { _, close in
+        .smallSheet(item: $cityAsk) { _, close in
             RenameCard(heading: lang.s("weather.change"), placeholder: lang.s("weather.cityPlaceholder"),
                        current: store.city, dismiss: close) { newCity in
                 Task { await store.setCity(newCity, api: state.api) }
@@ -139,150 +150,40 @@ struct WeatherView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
-        if let snap = store.snapshot {
-            ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    if store.offline { OfflineBanner() }
-                    Text(lang.s("weather.intro"))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    heroCard(snap)
-                    detailsGrid(snap)
-                    if let ahead = snap.ahead, !ahead.isEmpty { aheadCard(ahead) }
-                }
-                .padding(Theme.Spacing.md)
-                .padding(.bottom, Theme.Spacing.section)
-            }
-        } else if store.loading {
-            VStack(spacing: Theme.Spacing.md) {
-                SkeletonBlock(cornerRadius: Theme.Radius.card).frame(height: 180)
-                SkeletonBlock(cornerRadius: Theme.Radius.card).frame(height: 90)
-            }
-            .padding(Theme.Spacing.md)
-            .frame(maxHeight: .infinity, alignment: .top)
-        } else {
-            emptyView
+    private func today(_ snap: WeatherSnapshot) -> some View {
+        VStack(spacing: Theme.Spacing.lg) {
+            SandyScene(mood: WeatherSky(snap.description)?.mood ?? "idle", height: 280)
+            StageWords(caption: snap.city, title: snap.tempDisplay, isNumber: true,
+                       line: WeatherSky.text(snap.description, in: lang.lang))
         }
-    }
-
-    private func heroCard(_ snap: WeatherSnapshot) -> some View {
         VStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: WeatherSky.symbol(for: snap.description))
-                .scaledFont(Theme.Icon.xl + 24, relativeTo: .largeTitle)
-                .symbolRenderingMode(.multicolor)
-                .foregroundColor(Theme.Colors.accent)
-            Text(snap.tempDisplay)
-                .scaledFont(56, weight: .bold, design: .rounded, relativeTo: .largeTitle)
-                .foregroundColor(Theme.Colors.primaryText)
-            Text(WeatherSky.text(snap.description, in: lang.lang))
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
-                .multilineTextAlignment(.center)
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "mappin.circle.fill")
-                    .font(Theme.Typography.caption)
-                Text(snap.city)
-                    .font(Theme.Typography.callout)
-            }
-            .foregroundColor(Theme.Colors.secondaryText)
+            row("thermometer.medium", "weather.feelsLike", "\(snap.feelsLikeC)°")
+            row("arrow.up.arrow.down", "weather.highLow", "\(snap.maxTempC)° / \(snap.minTempC)°")
+            row("humidity", "weather.humidity", "\(snap.humidity)%")
+            if !snap.sunset.isEmpty { row("sunset", "weather.sunset", snap.sunset(in: lang.lang)) }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.sm)
-        .sandyCard(.primary)
-    }
-
-    private func detailsGrid(_ snap: WeatherSnapshot) -> some View {
-        let cols = [GridItem(.flexible(), spacing: Theme.Spacing.md),
-                    GridItem(.flexible(), spacing: Theme.Spacing.md)]
-        return LazyVGrid(columns: cols, spacing: Theme.Spacing.md) {
-            detailCell(icon: "thermometer.medium", title: lang.s("weather.feelsLike"),
-                       value: "\(snap.feelsLikeC)°")
-            detailCell(icon: "humidity.fill", title: lang.s("weather.humidity"),
-                       value: "\(snap.humidity)%")
-            detailCell(icon: "arrow.up", title: lang.s("weather.high"),
-                       value: "\(snap.maxTempC)°")
-            detailCell(icon: "arrow.down", title: lang.s("weather.low"),
-                       value: "\(snap.minTempC)°")
-            if !snap.sunset.isEmpty {
-                detailCell(icon: "sunset.fill", title: lang.s("weather.sunset"),
-                           value: snap.sunset(in: lang.lang))
-            }
-        }
-    }
-
-    /// Tomorrow and the day after, a line each.
-    private func aheadCard(_ days: [WeatherDay]) -> some View {
-        VStack(spacing: Theme.Spacing.md) {
-            ForEach(Array(days.prefix(2).enumerated()), id: \.offset) { n, day in
-                HStack(spacing: Theme.Spacing.md) {
-                    Image(systemName: WeatherSky.symbol(for: day.description))
-                        .scaledFont(Theme.Icon.md, weight: .semibold)
-                        .symbolRenderingMode(.multicolor)
-                        .frame(width: Theme.Icon.lg)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(lang.s(n == 0 ? "weather.tomorrow" : "weather.dayAfter"))
-                            .font(Theme.Typography.headline)
-                            .foregroundColor(Theme.Colors.primaryText)
-                        Text(WeatherSky.text(day.description, in: lang.lang))
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                        if day.rain > 0 {
-                            Text(String(format: lang.s("weather.rainChance"), AppLocale.number(day.rain)))
-                                .font(Theme.Typography.caption)
-                                .foregroundColor(Theme.Colors.tertiaryText)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Text(verbatim: "\(day.maxTempC)° / \(day.minTempC)°")
-                        .font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .sandyCard(.info)
-    }
-
-    private func detailCell(icon: String, title: String, value: String) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: icon)
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.secondary)
-                .frame(width: Theme.Icon.lg)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(title)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-                Text(value)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-            }
-            Spacer(minLength: 0)
-        }
-        .sandyCard(.info)
-    }
-
-    private var emptyView: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "cloud.sun.fill")
-                .scaledFont(Theme.Icon.xl, relativeTo: .largeTitle)
-                .foregroundColor(Theme.Colors.secondaryText)
-            Text(lang.s("weather.empty"))
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .multilineTextAlignment(.center)
-            SandyButton(title: lang.s("weather.change"),
-                        systemImage: "mappin.and.ellipse") {
-                store.notice = ""
-                cityAsk = BubbleAsk(id: "city")
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, Theme.Spacing.lg)
+        if let ahead = snap.ahead, !ahead.isEmpty {
+            VStack(spacing: Theme.Spacing.sm) {
+                ForEach(Array(ahead.prefix(2).enumerated()), id: \.offset) { n, day in
+                    SandyRow(icon: WeatherSky.symbol(for: day.description),
+                             title: lang.s(n == 0 ? "weather.tomorrow" : "weather.dayAfter"),
+                             detail: said(day), value: "\(day.maxTempC)° / \(day.minTempC)°")
+                        .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+        }
+    }
+
+    /// The sky of a day ahead, and its rain when there may be some.
+    private func said(_ day: WeatherDay) -> String {
+        let sky = WeatherSky.text(day.description, in: lang.lang)
+        guard day.rain > 0 else { return sky }
+        return sky + " · " + String(format: lang.s("weather.rainChance"), AppLocale.number(day.rain))
+    }
+
+    private func row(_ icon: String, _ titleKey: String, _ value: String) -> some View {
+        SandyRow(icon: icon, title: lang.s(titleKey), value: value).accessibilityElement(children: .combine)
     }
 }

@@ -1,20 +1,13 @@
 import SwiftUI
 
-/// Asks for the ask bar to take the keyboard (the quick-add shortcut and widget use it).
-@MainActor
-final class AskBarFocus: ObservableObject {
-    static let shared = AskBarFocus()
-    @Published var request = 0
-}
-
-/// «شو ببالك؟» — one field for everything, at the bottom of Today by the thumb, over the tabs.
+/// «شو ببالك؟» — one field for everything, at the bottom of the rest of the day by the thumb.
 /// Sandy decides whether it is a task, a reminder or an expense, answers right over it, and the
 /// day above refreshes. Starts of sentences show only while it is focused, and change with the
 /// time of day. Holding the mic opens the live call.
 struct AskBar: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
-    @ObservedObject private var focusRequests = AskBarFocus.shared
+    @ObservedObject private var rest = RestOfDay.shared
     let onDone: () async -> Void
 
     @State private var text = ""
@@ -43,10 +36,16 @@ struct AskBar: View {
             if micBlocked { PermissionCard(kind: .mic) }
             field
         }
-        .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: reply)
-        .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: thinking)
-        .animation(Animation.spring(response: 0.35, dampingFraction: 0.9).reduced, value: focused)
-        .onChange(of: focusRequests.request) { focused = true }
+        .animation(Animation.sandy.reduced, value: reply)
+        .animation(Animation.sandy.reduced, value: thinking)
+        .animation(Animation.sandy.reduced, value: focused)
+        // Opened to write (the quick-add shortcut and widget).
+        .onChange(of: rest.writes, initial: true) { _, writes in
+            guard writes else { return }
+            focused = true
+            rest.writes = false
+        }
+        .onChange(of: thinking) { _, now in SandyLight.shared.show(now ? .thinking : nil, from: .ask) }
         .task { sendWaiting() }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBackOnline)) { _ in sendWaiting() }
     }
@@ -60,11 +59,8 @@ struct AskBar: View {
                 .onSubmit(send)
                 .frame(minHeight: 36)
             if trimmed.isEmpty {
-                Image(systemName: "mic.fill")
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                Image(systemName: "mic")
+                    .roundButton(true)
                     .onLongPressGesture(minimumDuration: 0.35) {
                         if Permissions.shared.micDenied {
                             withAnimation { micBlocked = true }
@@ -77,23 +73,13 @@ struct AskBar: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { DeepLinkRouter.shared.ask(.call) }
             } else {
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .accessibilityLabel(LanguageManager.shared.s("a11y.send"))
-                        .scaledFont(30, relativeTo: .largeTitle)
-                        .foregroundColor(Theme.Colors.accent)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(PressScale())
-                .disabled(thinking)
+                Button(action: send) { Image(systemName: "arrow.up").roundButton(true) }
+                    .buttonStyle(PressScale())
+                    .disabled(thinking)
+                    .accessibilityLabel(lang.s("a11y.send"))
             }
         }
-        .padding(.leading, Theme.Spacing.md)
-        .padding(.trailing, Theme.Spacing.xs)
-        .padding(.vertical, 2)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.Colors.card))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .stroke(focused ? Theme.Colors.accent.opacity(0.6) : Theme.Colors.hairline, lineWidth: 1))
+        .writingField(focused)
     }
 
     /// The hour's part of the day: the starts he is likely to want then.
@@ -117,13 +103,7 @@ struct AskBar: View {
                     text = start + " "
                     focused = true
                 } label: {
-                    Text(start)
-                        .font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .padding(.horizontal, Theme.Spacing.md)
-                        .frame(minHeight: 44)
-                        .background(Capsule().fill(Theme.Colors.card))
-                        .overlay(Capsule().stroke(Theme.Colors.hairline, lineWidth: 1))
+                    Text(start).chip()
                 }
                 .buttonStyle(PressScale())
             }
@@ -141,15 +121,15 @@ struct AskBar: View {
                     HStack(spacing: Theme.Spacing.sm) {
                         LoadingDots()
                         Text(activity)
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.secondaryText)
+                            .font(Theme.Typography.quiet)
+                            .foregroundColor(Theme.Colors.quiet)
                     }
                 }
             } else {
                 ScrollView {
                     Text(reply)
                         .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.primaryText)
+                        .foregroundColor(Theme.Colors.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -160,16 +140,17 @@ struct AskBar: View {
             Spacer(minLength: 0)
             if !thinking {
                 Button { reply = "" } label: {
-                    Image(systemName: "xmark").font(.caption).foregroundColor(Theme.Colors.tertiaryText)
+                    Image(systemName: "xmark").symbol(Theme.Icon.sm).foregroundColor(Theme.Colors.quiet)
                         .frame(width: 44, height: 44)
-                        .accessibilityLabel(LanguageManager.shared.s("a11y.dismissReply"))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScale())
+                .accessibilityLabel(lang.s("a11y.dismissReply"))
             }
         }
         .padding(.leading, Theme.Spacing.md)
         .padding(.vertical, Theme.Spacing.sm)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
+        .cardSurface()
     }
 
     /// A send that failed gives its words back to the field, unless something new was typed.
