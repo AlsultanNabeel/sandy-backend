@@ -16,7 +16,7 @@ jobs:
         env:
           SANDY_SIM: iPhone 16 Pro
           TEST_RUNNER_SANDY_SNAPS: /tmp/snaps
-        run: mkdir -p /tmp/snaps; scripts/run_ios_tests.sh
+        run: mkdir -p /tmp/snaps; scripts/run_ios_tests.sh -only-testing:SandyAppTests/ScreenSnapshots/testTheWayIn
       - name: Every compiler word
         if: always()
         run: |

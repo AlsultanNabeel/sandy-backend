@@ -117,10 +117,30 @@ struct OnboardingView: View {
 
     // بأي لهجة: التطبيق بيصير يحكي فيها من أول ضغطة
     private var dialectPage: some View {
-        StagePage(mood: "listening", title: lang.s("onboarding.dialectTitle"),
-                  line: lang.s("onboarding.dialectBody")) {
+        choices("onboarding.dialectTitle", "onboarding.dialectBody") {
             VStack(spacing: Theme.Spacing.sm) { DialectRows(picked: lang.dialect, pick: speak) }
         }
+    }
+
+    /// A page of things to pick from: she steps aside, so all of them show at once.
+    private func choices<Content: View>(_ title: String, _ line: String,
+                                        @ViewBuilder of content: () -> Content) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text(lang.s(title))
+                        .font(Theme.Typography.title)
+                        .foregroundColor(Theme.Colors.eye)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(lang.s(line)).foregroundColor(Theme.Colors.quiet)
+                }
+                content()
+            }
+            .padding(Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.xl)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     /// The words change at once; what did not reach the server now goes with the last page.
@@ -170,42 +190,29 @@ struct OnboardingView: View {
 
     private var interestsPage: some View {
         let nothing = customInterest.trimmingCharacters(in: .whitespaces).isEmpty
-        return ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text(lang.s("onboarding.interestsLabel"))
-                        .font(Theme.Typography.title)
-                        .foregroundColor(Theme.Colors.eye)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(lang.s("onboarding.interestsHint")).foregroundColor(Theme.Colors.quiet)
-                }
-                ChipWrap(spacing: Theme.Spacing.sm) {
-                    ForEach(chipItems, id: \.self) { item in
-                        let on = interests.contains(item)
-                        Button { toggle(item) } label: { Text(item).chip(on) }
-                            .buttonStyle(PressScale())
-                            .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-                .animation(Animation.sandy.reduced, value: interests)
-                HStack(spacing: Theme.Spacing.sm) {
-                    TextField(lang.s("onboarding.interestsPlaceholder"), text: $customInterest)
-                        .submitLabel(.done)
-                        .focused($focused, equals: .custom)
-                        .onSubmit(addCustom)
-                        .frame(minHeight: 44)
-                    Button(action: addCustom) { Image(systemName: "plus").roundButton(!nothing) }
+        return choices("onboarding.interestsLabel", "onboarding.interestsHint") {
+            ChipWrap(spacing: Theme.Spacing.sm) {
+                ForEach(chipItems, id: \.self) { item in
+                    let on = interests.contains(item)
+                    Button { toggle(item) } label: { Text(item).chip(on) }
                         .buttonStyle(PressScale())
-                        .disabled(nothing)
-                        .accessibilityLabel(lang.s("onboarding.add"))
+                        .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                .writingField(focused == .custom)
             }
-            .padding(Theme.Spacing.lg)
-            .padding(.top, Theme.Spacing.xl)
+            .animation(Animation.sandy.reduced, value: interests)
+            HStack(spacing: Theme.Spacing.sm) {
+                TextField(lang.s("onboarding.interestsPlaceholder"), text: $customInterest)
+                    .submitLabel(.done)
+                    .focused($focused, equals: .custom)
+                    .onSubmit(addCustom)
+                    .frame(minHeight: 44)
+                Button(action: addCustom) { Image(systemName: "plus").roundButton(!nothing) }
+                    .buttonStyle(PressScale())
+                    .disabled(nothing)
+                    .accessibilityLabel(lang.s("onboarding.add"))
+            }
+            .writingField(focused == .custom)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
     }
 
     private func toggle(_ item: String) {
