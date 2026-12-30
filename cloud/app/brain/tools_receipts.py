@@ -74,7 +74,7 @@ def _day(at: Any) -> str:
     """A day on his clock as people say it: «٣١ كانون الأول», «31 Dec»; its year too when it is
     not a near one."""
     local = as_utc(at).astimezone(USER_TZ)
-    shown = f"{lang.number(local.day)} {lang.MONTHS[lang.current()][local.month - 1]}"
+    shown = f"{lang.number(local.day)} {lang.month(local.month)}"
     away = datetime.now(USER_TZ).date() - local.date()
     return f"{shown} {lang.number(local.year)}" if away.days > 180 else shown
 

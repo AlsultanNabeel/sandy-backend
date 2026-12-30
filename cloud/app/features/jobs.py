@@ -328,7 +328,7 @@ def tell(row: Dict[str, Any]) -> None:
         claimed = False
     if not claimed:
         return
-    with lang.using(row.get("lang") or lang.AR):
+    with lang.using(row.get("lang") or lang.AR, uid):
         body = told_text(row)
         where = [_in_chat(uid, row, body, parts_of(uid, row))]
         where.append("call" if _on_call(uid, job_id, body) else "push" if push(uid, body) else "")

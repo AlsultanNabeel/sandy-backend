@@ -213,7 +213,7 @@ def finish(user_id: str, listen_id: str, listened_s: float = 0.0) -> None:
         row = get(listen_id)
         if row is None or row.get("status") != ENDED:
             return
-        with lang.using(row.get("lang") or lang.for_user(user_id)):
+        with lang.using(row.get("lang") or lang.for_user(user_id), user_id):
             out = tools_listen.save_session(row, summary=True)
         logger.info("[listen] session %s of %s kept by itself: %s", listen_id, user_id,
                     "saved" if out.get("ok") else out.get("error"))

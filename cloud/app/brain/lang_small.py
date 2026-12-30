@@ -1,6 +1,8 @@
 """Phrases of `lang` said when something asked for cannot be, with what to do about it; and counted
 words, as they are said with their number (`counted`)."""
 
+from typing import Optional, Sequence
+
 PHRASES = {
     "nudge_no_question": {"ar": "ما في سؤال اليوم لتتخطّاه.", "en": "There's no question today to skip."},
     "rewind_kept_old": {"ar": "انتبه: الرسالة قديمة، فاللي ضفته أو غيّرته بالردود اللي انمسحت يمكن ضل بعضه زي ما هو. راجعه إذا بهمّك.",
@@ -56,9 +58,10 @@ _FORMS = {
 }
 
 
-def counted(n: int, word: str, arabic: bool, shown: str) -> str:
-    """«مهمة وحدة», «مهمتين», «٣ مهام», «١١ مهمة»; "1 task", "3 tasks". ``shown`` is the number as it is written."""
-    (one, two, few, many), (single, several) = _FORMS[word]
+def counted(n: int, word: str, arabic: bool, shown: str, forms: Optional[Sequence[str]] = None) -> str:
+    """«مهمة وحدة», «مهمتين», «٣ مهام», «١١ مهمة»; "1 task", "3 tasks". ``shown`` is the number as it is
+    written, ``forms`` the Arabic words of a dialect that counts otherwise."""
+    (one, two, few, many), (single, several) = forms or _FORMS[word][0], _FORMS[word][1]
     if not arabic:
         return f"{shown} {single if n == 1 else several}"
     if n in (1, 2):

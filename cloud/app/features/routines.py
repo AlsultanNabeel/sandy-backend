@@ -237,7 +237,7 @@ def scan(user_id: str, now: Optional[datetime] = None, seconds: float = SCAN_SEC
     now = now or datetime.now(timezone.utc)
     deadline = time.monotonic() + seconds
     since = now - timedelta(days=WEEKLY_DAYS)
-    with lang.using(lang.for_user(user_id)):
+    with lang.speaking_to(user_id):
         evs = from_events(since)
         _check(deadline)
         used = from_traces(user_id, since)

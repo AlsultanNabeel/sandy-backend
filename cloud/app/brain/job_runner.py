@@ -125,7 +125,7 @@ def run(job_id: str, user_id: str) -> None:
     if not row:
         return
     with trace_store.background(user_id, "job", task_id=f"job:{job_id}", keep=True), \
-            lang.using(row.get("lang") or lang.AR):
+            lang.using(row.get("lang") or lang.AR, user_id):
         ctx = TurnCtx(user_id=str(user_id), message=row.get("request") or "",
                       thread_id=row.get("thread_id") or "", source="chat", turn_id=f"job:{job_id}")
         try:

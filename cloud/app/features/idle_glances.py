@@ -37,10 +37,10 @@ def glance_line(kind: str, user_id: str, local: datetime, state: Optional[Dict[s
     if kind == "date":
         if lang.current() == lang.AR:
             from app.utils.arabic_days import WEEKDAY_TO_AR_NAME
-            weekday, month = WEEKDAY_TO_AR_NAME[local.weekday()], lang.MONTHS[lang.AR][local.month - 1]
+            weekday, month = WEEKDAY_TO_AR_NAME[local.weekday()], lang.month(local.month)
         else:
             import calendar
-            weekday, month = calendar.day_name[local.weekday()], lang.MONTHS[lang.EN][local.month - 1]
+            weekday, month = calendar.day_name[local.weekday()], lang.month(local.month)
         return lang.say("idle_date", weekday=weekday, day=lang.number(local.day), month=month)
     if kind == "next":
         from app.blocks import schedules

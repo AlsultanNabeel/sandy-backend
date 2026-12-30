@@ -5,6 +5,9 @@ letters is English; one with no letters at all («2», «👍»), or only a word
 («ok»), keeps the language the conversation was in. The turn's language is a context variable
 (`using`), set by `loop.run_turn` and read by `say`, so every tool answers in it unasked.
 
+Arabic is said in the user's dialect (`lang_dialects`): `using` starts afresh, and the first
+phrase of it reads whose turn it is.
+
 Every phrase has both languages and the same slots (`tests/test_brain_language.py`). What
 the model reads (notes, instructions) stays in one language; what the user reads is here.
 """
@@ -14,11 +17,11 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Iterator, List, Optional
+from typing import FrozenSet, Iterator, List, Optional
 
 from app.brain import (
-    arabizi, lang_allowance, lang_connections, lang_hub, lang_receipts, lang_self, lang_small,
-    lang_tasks, lang_times, lang_world,
+    arabizi, lang_alerts, lang_allowance, lang_connections, lang_dialects, lang_hub, lang_receipts, lang_robot,
+    lang_self, lang_small, lang_tasks, lang_times, lang_world,
 )
 from app.brain.lang_account import ACCOUNT
 
@@ -31,6 +34,9 @@ _LATIN = re.compile(r"[A-Za-z]")
 # A name the message quotes: «حليب», "milk", “milk”.
 _QUOTED = re.compile(r"«[^»]*»|\"[^\"]*\"|“[^”]*”")
 _current: ContextVar[str] = ContextVar("sandy_lang", default=AR)
+# Whose dialect the Arabic of this `using` is in, and that dialect once it was read (one slot).
+_whose: ContextVar[str] = ContextVar("sandy_whose_dialect", default="")
+_dialect: ContextVar[Optional[List[str]]] = ContextVar("sandy_dialect", default=None)
 # Inside `naming`: every value a phrase was filled with (a device's label, a row's text).
 _named: ContextVar[Optional[List[str]]] = ContextVar("sandy_named", default=None)
 # Slots that hold the model's own words (a web summary), never a name.
@@ -59,12 +65,20 @@ def of(text: str, fallback: Optional[str] = None) -> str:
 
 
 @contextmanager
-def using(language: str) -> Iterator[str]:
-    token = _current.set(EN if language == EN else AR)
+def using(language: str, user_id: str = "") -> Iterator[str]:
+    """What is said inside is in ``language``, its Arabic in the dialect of ``user_id``, else of
+    the one outside it, else of whoever's profile is active."""
+    tokens = (_current.set(EN if language == EN else AR), _whose.set(str(user_id or _whose.get())), _dialect.set([]))
     try:
         yield _current.get()
     finally:
-        _current.reset(token)
+        for var, token in zip((_current, _whose, _dialect), tokens):
+            var.reset(token)
+
+
+def speaking_to(user_id: str):
+    """`using` his own language and dialect: what he is told with no message of his to answer."""
+    return using(for_user(user_id), user_id)
 
 
 @contextmanager
@@ -93,6 +107,26 @@ def current() -> str:
     return _current.get()
 
 
+def dialect() -> str:
+    """The dialect of the Arabic said now, read once for each `using`."""
+    from app.brain.persona import dialect_of
+    from app.utils.user_profiles import current_user_id
+    kept = _dialect.get()
+    if kept:
+        return kept[0]
+    found = dialect_of(_whose.get() or current_user_id())
+    if kept is not None:
+        kept.append(found)
+    return found
+
+
+def dialect_changed() -> None:
+    """He chose another in this very turn: what is said from here on is in it."""
+    kept = _dialect.get()
+    if kept:
+        kept.clear()
+
+
 def for_user(user_id: str) -> str:
     """The user's own language: the app's setting, which starts as the phone's (`note`)."""
     if not user_id:
@@ -119,8 +153,17 @@ def say(key: str, **slots: object) -> str:
     if named is not None:
         named += [v for k, v in slots.items() if isinstance(v, str) and k not in _MODEL_WORDS]
     language = _current.get()
-    text = PHRASES[key][language].format(**slots)
-    return _joined_prefix(text) if language == AR else text
+    if language != AR:
+        return PHRASES[key][language].format(**slots)
+    text = lang_dialects.phrase(dialect(), key) or PHRASES[key][AR]
+    return _joined_prefix(text.format(**slots))
+
+
+def versions(key: str) -> FrozenSet[str]:
+    """Everything ``key`` may have been said as, in either language and any dialect."""
+    from app.brain.persona import DIALECT_PRESETS
+    said = (lang_dialects.phrase(d, key) for d in DIALECT_PRESETS)
+    return frozenset([*PHRASES[key].values(), *(s for s in said if s)])
 
 
 # A one-letter prefix written with a tatweel before a slot («لـ{list}», «بـ{city}») meets the
@@ -150,7 +193,8 @@ def number(n: object) -> str:
 
 def counted(n: int, word: str) -> str:
     """``n`` of ``word`` as it is said: «مهمتين», «٣ مهام», "3 tasks" (`lang_small`)."""
-    return lang_small.counted(n, word, _current.get() == AR, number(n))
+    arabic = _current.get() == AR
+    return lang_small.counted(n, word, arabic, number(n), lang_dialects.counted(dialect(), word) if arabic else None)
 
 
 # The months as they are said where Sandy speaks Arabic, and their English short names.
@@ -159,22 +203,32 @@ MONTHS = {AR: ("كانون الثاني", "شباط", "آذار", "نيسان", 
           EN: ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")}
 
 
+def month(n: int) -> str:
+    """Month ``n`` (1 to 12) as it is named in the turn's language and dialect."""
+    if _current.get() != AR:
+        return MONTHS[EN][n - 1]
+    return lang_dialects.listed(dialect(), "months", MONTHS[AR])[n - 1]
+
+
+def _part_of_day(hour: int) -> str:
+    parts = lang_dialects.listed(dialect(), "parts_of_day", ("الصبح", "الضهر", "المسا"))
+    return parts[0 if hour < 12 else 1 if hour < 15 else 2]
+
+
 def day_and_time(dt) -> str:
     """A moment on his clock as people say it: «٣١ تشرين الأول، ٦:٤٥ المسا», «31 Oct, 6:45 PM»."""
     hour = dt.hour % 12 or 12
     clock = f"{hour}:{dt.minute:02d}"
     if _current.get() == AR:
-        part = "الصبح" if dt.hour < 12 else "الضهر" if dt.hour < 15 else "المسا"
-        return f"{number(dt.day)} {MONTHS[AR][dt.month - 1]}، {number(clock)} {part}"
-    return f"{dt.day} {MONTHS[EN][dt.month - 1]}, {clock} {'AM' if dt.hour < 12 else 'PM'}"
+        return f"{number(dt.day)} {month(dt.month)}، {number(clock)} {_part_of_day(dt.hour)}"
+    return f"{dt.day} {month(dt.month)}, {clock} {'AM' if dt.hour < 12 else 'PM'}"
 
 
 def clock(hour: int, minute: int) -> str:
     """A time of day as people say it: «٨ الصبح», «٧:٤٥ المسا»; «8 AM», «7:45 PM»."""
     shown = f"{hour % 12 or 12}" + (f":{minute:02d}" if minute else "")
     if _current.get() == AR:
-        part = "الصبح" if hour < 12 else "الضهر" if hour < 15 else "المسا"
-        return f"{number(shown)} {part}"
+        return f"{number(shown)} {_part_of_day(hour)}"
     return f"{shown} {'AM' if hour < 12 else 'PM'}"
 
 
@@ -1575,182 +1629,8 @@ PHRASES.update({
     "step_other": {"ar": "عم اشتغل…", "en": "Working on it…"},
     "step_and": {"ar": "{a} و{b}", "en": "{a} and {b}"},
 })
-PHRASES.update(lang_hub.PHRASES)
+PHRASES.update({**lang_hub.PHRASES, **lang_robot.PHRASES, **lang_self.PHRASES})
 
-
-# Phase six (`ARCHITECTURE_MAP.md` §2.4f): the radio. Every sentence the code says of it is here.
-PHRASES.update({
-    "tool_said_radio_play": {"ar": "تشغيل الراديو", "en": "playing the radio"},
-    "tool_said_robot_update": {"ar": "تحديث الروبوت", "en": "your robot's update"},
-    **lang_self.PHRASES, "tool_said_robot_events": {"ar": "سجل الروبوت", "en": "your robot's history"},
-    "tool_said_notifications": {"ar": "إعدادات الإشعارات", "en": "your notification settings"},
-    "tool_said_ir_remote": {"ar": "أزرار الريموت", "en": "your remote's buttons"},
-    "tool_said_photo_change": {"ar": "تعديل صورة", "en": "changing a photo"},
-    "tool_said_device_manage": {"ar": "ترتيب الأجهزة", "en": "arranging your devices"},
-    "tool_said_settings": {"ar": "إعدادات ساندي", "en": "Sandy's settings"},
-    "tool_said_browser_logins": {"ar": "مواقع المتصفح", "en": "your browser's sites"},
-    "tool_said_listen_sessions": {"ar": "جلسات الاستماع", "en": "your listening sessions"},
-    "tool_said_screen_layout": {"ar": "ترتيب الشاشات", "en": "how your screens are arranged"},
-    "tool_said_focus": {"ar": "جلسة التركيز", "en": "your focus session"},
-    "tool_said_radio_control": {"ar": "التحكّم بالراديو", "en": "controlling the radio"},
-    "tool_said_coming_home": {"ar": "استناك عالبيت", "en": "waiting for you to get home"},
-    "tool_said_birthday_set": {"ar": "حفظ عيد ميلادك", "en": "keeping your birthday"},
-    "tool_said_idle_moves": {"ar": "ضبط حركاتي", "en": "setting my moves"},
-    "tool_said_face_move": {"ar": "حركة على وجهي", "en": "a move on my face"},
-    "step_radio_play": {"ar": "بدوّر على محطة", "en": "Finding a station"},
-    "radio_off": {"ar": "الراديو مش شغّال لحسابك لسا.", "en": "The radio isn't on for your account yet."},
-    "radio_playing": {"ar": "شغّلت «{name}».", "en": "Playing «{name}»."},
-    "radio_playing_robot": {"ar": "شغّلت «{name}» عالروبوت.", "en": "Playing «{name}» on the robot."},
-    "radio_already": {"ar": "«{name}» شغّال أصلاً.", "en": "«{name}» is already playing."},
-    "radio_what": {"ar": "شو بدك أشغّل؟ قلّي اسم محطة، أو بلد، أو نوع، أو مزاج.",
-                   "en": "What should I play? Tell me a station, a country, a genre or a mood."},
-    "radio_none_found": {"ar": "ما لقيت «{what}» شغّال هلّق. بدك أشغّلك أخبار عربي؟",
-                         "en": "I couldn't find «{what}» playing right now. Want Arabic news instead?"},
-    "radio_none_found_any": {"ar": "ما لقيت محطة شغّالة هلّق. بدك أشغّلك أخبار عربي؟",
-                             "en": "I couldn't find a station playing right now. Want Arabic news instead?"},
-    "radio_directory_down": {"ar": "دليل المحطات مش متاح هلّق. بقدر أشغّلك من محطاتي: شي هادي، أخبار، قرآن، أو طرب.",
-                             "en": "The station directory isn't there right now. I can play one of mine: "
-                                   "something calm, news, Quran or tarab."},
-    "radio_robot_none": {"ar": "ما عندك روبوت مربوط. بشغّلها عالجوال؟", "en": "You have no robot paired. Play it on the phone?"},
-    "radio_robot_phone_only": {"ar": "«{name}» بتشتغل عالجوال بس. بشغّلها عالجوال؟",
-                               "en": "«{name}» plays on the phone only. Play it on the phone?"},
-    "radio_robot_offline": {"ar": "الروبوت مش متّصل. بشغّلها عالجوال؟", "en": "The robot isn't connected. Play it on the phone?"},
-    "radio_robot_old": {"ar": "الروبوت لسا ما فيه راديو، بدّه تحديث. بشغّلها عالجوال؟",
-                        "en": "The robot can't play the radio until it updates. Play it on the phone?"},
-    "radio_robot_unreached": {"ar": "ما قدرت أوصل للروبوت هلّق. بشغّلها عالجوال؟",
-                              "en": "I couldn't reach the robot just now. Play it on the phone?"},
-    "radio_busy": {"ar": "ما قدرت أشغّل الراديو هلّق. جرّب كمان شوي؟",
-                   "en": "I couldn't start the radio just now. Try again in a bit?"},
-    "radio_nothing": {"ar": "ما في راديو شغّال هلّق.", "en": "Nothing is playing right now."},
-    # Her face's busy line (`features/robot_busy`): one short line each, no full stop.
-    "busy_radio": {"ar": "راديو: {station}", "en": "Radio: {station}"},
-    "busy_job": {"ar": "بشتغل على: {title}", "en": "Working on: {title}"},
-    "busy_browser": {"ar": "بتصفّح {site}", "en": "Browsing {site}"},
-    # His devices and robot arranged from talk (`tools_devices`).
-    "device_which_name": {"ar": "شو الاسم الجديد؟", "en": "What's the new name?"},
-    "device_renamed": {"ar": "صار اسمه {name}.", "en": "It's called {name} now."},
-    "device_roomed": {"ar": "حطّيت {label} بـ {room}.", "en": "Put {label} in {room}."},
-    "device_held_delete": {"ar": "تحذف {label} من أجهزتك", "en": "remove {label} from your devices"},
-    "device_deleted": {"ar": "مسحت {label} من أجهزتك.", "en": "Removed {label} from your devices."},
-    "settings_bad_dialect": {"ar": "اللهجات اللي بعرفها: {names}", "en": "The dialects I know: {names}"},
-    "settings_bad_budget": {"ar": "قلّي المبلغ برقم، و0 بيشيل الميزانية.", "en": "Tell me the amount as a number; 0 removes the limit."},
-    # «Reply on the robot» turned on with no robot that can speak now (`robot_voice`).
-    "robot_voice_none": {"ar": "شغّلتها، بس ما عندك روبوت مربوط، فالرد بضل هون لحد ما تربطه.",
-                         "en": "Turned on, but you have no robot paired, so replies stay here until you pair one."},
-    "robot_voice_offline": {"ar": "شغّلتها، بس الروبوت مش متّصل هلّق، فالرد بضل هون لحد ما يرجع.",
-                            "en": "Turned on, but the robot isn't connected now, so replies stay here until it's back."},
-    "robot_voice_old": {"ar": "شغّلتها، بس الروبوت بدّه تحديث عشان يحكي الردود، فالرد بضل هون لهلّق.",
-                        "en": "Turned on, but the robot needs an update to speak replies, so they stay here for now."},
-    "robot_voice_on_call": {"ar": "شغّلتها. الروبوت بمكالمة هلّق، وبعدها بيصير هو يرد.",
-                            "en": "Turned on. The robot is on a call now; after it, replies come from the robot."},
-    "image_no_photo": {"ar": "ما لقيت الصورة اللي بدك أعدّلها. ابعتها كمان مرة؟", "en": "I couldn't find the photo to edit. Send it again?"},
-    "photo_held_delete": {"ar": "تحذف صورة «{name}» من الألبوم (ما بترجع)", "en": "delete the photo «{name}» from the album (it won't come back)"},
-    "photo_group_held_delete": {"ar": "تحذف مجموعة «{name}» مع قصتها (الصور بتضل بالألبوم، بس المجموعة ما بترجع)",
-                                "en": "delete the group «{name}» with its story (the photos stay in the album, but the group won't come back)"},
-    # A remote's buttons from talk (`tools_ir`).
-    "ir_held_forget": {"ar": "تحذف زر «{button}» من {label} (ليرجع لازم تعلّمني ياه من جديد)",
-                       "en": "remove «{button}» from {label} (to get it back you'd have to teach it to me again)"},
-    "ir_press_now": {"ar": "وجّه الريموت عالروبوت واضغط زر «{button}» هلّق، عندك {seconds} ثانية وبحفظه لحالي.",
-                     "en": "Point the remote at the robot and press «{button}» now. You have {seconds} seconds and I'll save it."},
-    "ir_which_button": {"ar": "شو اسم الزر؟", "en": "What's the button called?"},
-    "ir_no_remote": {"ar": "ما عندك جهاز ريموت مربوط بساندي.", "en": "You have no remote device on Sandy."},
-    "ir_which_remote": {"ar": "أي ريموت؟ {names}", "en": "Which remote? {names}"},
-    "ir_no_such_remote": {"ar": "ما لقيت ريموت اسمه {said}. عندك: {names}", "en": "No remote called {said}. You have: {names}"},
-    "ir_buttons": {"ar": "{label} بيعرف: {names}", "en": "{label} knows: {names}"},
-    "ir_no_buttons": {"ar": "{label} لسا ما تعلّم ولا زر.", "en": "{label} hasn't learned any button yet."},
-    "ir_not_learned": {"ar": "{label} ما بيعرف زر «{button}».", "en": "{label} has no «{button}» button."},
-    "ir_forgot": {"ar": "مسحت زر «{button}» من {label}.", "en": "Removed «{button}» from {label}."},
-    "ir_not_reached": {"ar": "ما قدرت أوصل للروبوت هلّق، فما بلّشت أتعلّم. تأكّد إنه شغّال.",
-                       "en": "I couldn't reach the robot, so I didn't start learning. Check it's on."},
-    "ir_not_saved": {"ar": "ما زبط هلّق، جرّب كمان شوي.", "en": "That didn't work just now. Try again in a bit."},
-    "busy_ir_learn": {"ar": "بستنى زر الريموت: {button}", "en": "Press the remote: {button}"},
-    "busy_ir_saved": {"ar": "حفظت زر الريموت: {button}", "en": "Remote button saved: {button}"},
-    # Her face between tasks (`features/idle_life`): a move shown for the first time.
-    "idle_learned": {"ar": "تعلّمت حركة جديدة!", "en": "I learned a new move!"},
-    # Glances in her pill between tasks: the time, what is next, the weather, the date.
-    "idle_clock": {"ar": "الساعة {time}", "en": "It's {time}"},
-    "idle_next": {"ar": "{time}: {text}", "en": "{time}: {text}"},
-    "idle_weather": {"ar": "{temp} درجة برّا", "en": "{temp} degrees outside"},
-    "idle_date": {"ar": "{weekday} {day} {month}", "en": "{weekday} {day} {month}"},
-    # While he is on his way home (`coming_home`), on his return, and when he has not talked
-    # to her for hours.
-    "idle_waiting_1": {"ar": "ناطرتك!", "en": "Waiting for you!"},
-    "idle_waiting_2": {"ar": "قرّبت توصل؟", "en": "Almost home?"},
-    "idle_waiting_3": {"ar": "البيت ناطرك", "en": "Home is waiting"},
-    "idle_welcome_0": {"ar": "صباح النور! أهلين فيك", "en": "Morning! Welcome home"},
-    "idle_welcome_1": {"ar": "أهلين! نوّرت البيت", "en": "Welcome home!"},
-    "idle_welcome_2": {"ar": "مسا الخير! نوّرت البيت", "en": "Evening! Welcome home"},
-    "idle_bored_1": {"ar": "اشتقتلك!", "en": "I missed you!"},
-    "idle_bored_2": {"ar": "شو عم تعمل؟", "en": "What are you up to?"},
-    "idle_bored_3": {"ar": "بدك نسمع راديو؟", "en": "Want some radio?"},
-    "idle_bored_4": {"ar": "في شي بقدر أساعدك فيه؟", "en": "Anything I can help with?"},
-    "idle_coming_on": {"ar": "تمام، رح أستناك.", "en": "Okay, I'll be waiting."},
-    # Occasions on her face (`idle_glances.occasion`): his birthday, Ramadan, the two Eids, New Year.
-    "idle_birthday": {"ar": "عيد ميلاد سعيد!", "en": "Happy birthday!"},
-    "idle_birthday_soon": {"ar": "باقي {n} أيام لعيد ميلادك", "en": "{n} days to your birthday"},
-    "idle_birthday_tomorrow": {"ar": "بكرا عيد ميلادك!", "en": "Your birthday is tomorrow!"},
-    "idle_ramadan": {"ar": "رمضان كريم", "en": "Ramadan Kareem"},
-    "idle_eid": {"ar": "عيد مبارك!", "en": "Eid Mubarak!"},
-    "idle_new_year": {"ar": "سنة سعيدة!", "en": "Happy New Year!"},
-    "idle_birthday_kept": {"ar": "حفظت عيد ميلادك: {day} {month}.", "en": "Got it, your birthday is {month} {day}."},
-    "idle_birthday_gone": {"ar": "مسحت عيد ميلادك.", "en": "I forgot your birthday, as you asked."},
-    "idle_coming_off": {"ar": "تمام.", "en": "Okay."},
-    # His settings for her moves (`idle_moves`, the app's page), and the moves by name.
-    "idle_moves_on": {"ar": "رجعت أتحرّك بين المهام.", "en": "My moves between tasks are back on."},
-    "idle_moves_off": {"ar": "وقّفت حركاتي بين المهام.", "en": "My moves between tasks are off."},
-    "idle_moves_pace_calm": {"ar": "رح أتحرّك أقل.", "en": "I'll move less often."},
-    "idle_moves_pace_normal": {"ar": "رجعت لوتيرتي العادية.", "en": "Back to my usual pace."},
-    "idle_moves_pace_lively": {"ar": "رح أتحرّك أكتر.", "en": "I'll move more often."},
-    "idle_moves_pace_always": {"ar": "رح أضل أتحرّك طول الوقت.", "en": "I'll keep moving all the time."},
-    "idle_moves_muted": {"ar": "رح أهدى لحد {time}.", "en": "I'll keep still until {time}."},
-    "idle_moves_unmuted": {"ar": "رجعت أتحرّك.", "en": "Moving again."},
-    "idle_moves_talk_on": {"ar": "رح أتحرّك مع كلامي.", "en": "I'll move as I talk."},
-    "idle_moves_talk_off": {"ar": "ما رح أتحرّك مع كلامي.", "en": "No more moves as I talk."},
-    "idle_moves_played": {"ar": "{move}!", "en": "{move}!"},
-    "idle_moment_shown": {"ar": "هيك بتطلع عالشاشة.", "en": "That's how it looks on my screen."},
-    "idle_move_look_around": {"ar": "تتطلّع حواليها", "en": "looking around"},
-    "idle_move_wink": {"ar": "غمزة", "en": "a wink"},
-    "idle_move_yawn": {"ar": "تتثاوب", "en": "a yawn"},
-    "idle_move_stretch": {"ar": "تتمطّى", "en": "a stretch"},
-    "idle_move_think": {"ar": "تفكّر", "en": "thinking"},
-    "idle_move_startle": {"ar": "تتفاجأ", "en": "a startle"},
-    "idle_move_shy": {"ar": "تستحي", "en": "shy"},
-    "idle_move_side_eye": {"ar": "نظرة جانبية", "en": "a side-eye"},
-    "idle_move_hum": {"ar": "تدندن", "en": "humming"},
-    "idle_move_sigh": {"ar": "تتنهّد", "en": "a sigh"},
-    "idle_move_peekaboo": {"ar": "غمّيضة", "en": "peekaboo"},
-    "idle_move_sneeze": {"ar": "عطسة", "en": "a sneeze"},
-    "idle_move_shiver": {"ar": "ترجف من البرد", "en": "a shiver"},
-    "idle_move_hiccup": {"ar": "فواق", "en": "hiccups"},
-    "idle_move_nod_off": {"ar": "تغفى", "en": "nodding off"},
-    "idle_move_cross_eyed": {"ar": "عيون محوّلة", "en": "crossed eyes"},
-    "idle_move_fly": {"ar": "تلحق دبّانة", "en": "chasing a fly"},
-    "idle_move_bubble": {"ar": "تنفخ فقاعة", "en": "a bubble"},
-    "idle_move_giggle": {"ar": "تضحك", "en": "a giggle"},
-    "idle_move_dance": {"ar": "ترقص", "en": "a dance"},
-    "idle_move_stare": {"ar": "تحدّي تحديق", "en": "a staring contest"},
-    "idle_move_dizzy": {"ar": "دايخة", "en": "dizzy eyes"},
-    "idle_move_wonder": {"ar": "منبهرة", "en": "wonder"},
-    "idle_move_nod": {"ar": "تهزّ راسها", "en": "a nod"},
-    "idle_move_blanket": {"ar": "تتلفّح باللحاف", "en": "wraps up in a blanket"},
-    "idle_move_sleep": {"ar": "تنام", "en": "goes to sleep"},
-    "radio_stopped": {"ar": "وقّفت الراديو.", "en": "Radio stopped."},
-    "radio_no_more": {"ar": "ما لقيت محطة تانية من نفس النوع هلّق.", "en": "I couldn't find another station like it right now."},
-    "radio_volume": {"ar": "صار صوت الراديو {n} من مية.", "en": "Radio volume is {n} out of 100."},
-    "radio_volume_bad": {"ar": "الصوت رقم من ١٠ لـ ١٠٠.", "en": "The volume is a number from 10 to 100."},
-    "radio_now_phone": {"ar": "عم يشتغل «{name}» عالجوال.", "en": "«{name}» is playing on the phone."},
-    "radio_now_robot": {"ar": "عم يشتغل «{name}» عالروبوت.", "en": "«{name}» is playing on the robot."},
-    "radio_sleep_set": {"ar": "بطفّي الراديو بعد {minutes} دقيقة.", "en": "I'll turn the radio off in {minutes} minutes."},
-    "radio_sleep_cancelled": {"ar": "لغيت مؤقّت الراديو.", "en": "The radio timer is off."},
-    "radio_sleep_bad": {"ar": "المؤقّت من دقيقة لـ ١٢ ساعة.", "en": "The timer goes from one minute to 12 hours."},
-    "radio_favorite_saved": {"ar": "حفظت «{name}» مفضّلتك.", "en": "Saved «{name}» as your favourite."},
-    "radio_no_favorite": {"ar": "ما عندك محطة مفضّلة لسا. وهي شغّالة قلّي «احفظي هاي مفضّلتي».",
-                          "en": "You have no favourite yet. While one plays, say «save this as my favourite»."},
-    "radio_bad_action": {"ar": "ما فهمت شو بدك بالراديو.", "en": "I didn't get what to do with the radio."},
-    # Said on the robot by the stream itself (`voice_ws/radio_relay.py`), made once a language.
-    "radio_switched": {"ar": "المحطة وقفت، حطّيتلك وحدة تانية.", "en": "That station stopped, here's another one."},
-    "radio_all_dead": {"ar": "ما في ولا محطة شغّالة هلّق.", "en": "No station is playing right now."},
-})
 
 # The parts under a chat reply (`parts.py`, the `chat_parts` switch).
 PHRASES.update({
@@ -1760,4 +1640,4 @@ PHRASES.update({
     "part_budget_over": {"ar": "تعدّيت ميزانية الشهر: صرفت {spent} من {limit}.",
                          "en": "You're past this month's budget: {spent} of {limit}."},
     "part_yes": {"ar": "اه", "en": "Yes"}, "part_no": {"ar": "لا", "en": "No"}, "part_undo": {"ar": "تراجع", "en": "Undo"},
-    **lang_allowance.PHRASES, **lang_world.PHRASES})
+    **lang_alerts.PHRASES, **lang_allowance.PHRASES, **lang_world.PHRASES})

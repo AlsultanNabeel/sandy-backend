@@ -76,17 +76,22 @@ NO_PROMISES_RULE = (
 )
 
 
-def dialect_of(user_id: Optional[str]) -> str:
-    """The key of his dialect now, the default when he set none or it could not be read."""
+def dialect_read(user_id: Optional[str]) -> Optional[str]:
+    """The key of his dialect now, the default when he set none; None when it could not be read."""
     if not user_id:
         return DEFAULT_DIALECT
     from app.features import users_store
     try:
         key = users_store.get_persona(user_id)["dialect"]
     except PyMongoError as exc:
-        logger.warning("[persona] his dialect was not read, the default it is: %s", exc)
-        return DEFAULT_DIALECT
+        logger.warning("[persona] his dialect was not read: %s", exc)
+        return None
     return key if key in DIALECT_PRESETS else DEFAULT_DIALECT
+
+
+def dialect_of(user_id: Optional[str]) -> str:
+    """His dialect, the default when it could not be read."""
+    return dialect_read(user_id) or DEFAULT_DIALECT
 
 
 def spoken_arabic(user_id: Optional[str]) -> str:
@@ -103,10 +108,8 @@ def dialect_line(user_id: Optional[str]) -> str:
     key = dialect_of(user_id)
     preset = DIALECT_PRESETS[key]
     others = "، ".join(p["label"] for k, p in DIALECT_PRESETS.items() if k != key)
-    # The code's own sentences (`lang.PHRASES`) are Palestinian whatever he set.
-    tools = "" if key == DEFAULT_DIALECT else " جمل الأدوات الجاهزة بتوصلك فلسطينية: قوليها بلهجتك."
     return (f"لهجتك هلأ: {preset['label']}. من هالرد، كل عربي بتقوليه بهاللهجة بس (متل: {preset['words']})."
-            f"{tools} هاد إعداده، وهو آخر كلمة باللهجة: كلام سابق بلهجة تانية، ولو كان ردودك إنتِ، خدي معناه "
+            f" هاد إعداده، وهو آخر كلمة باللهجة: كلام سابق بلهجة تانية، ولو كان ردودك إنتِ، خدي معناه "
             f"ولا تاخدي ولا كلمة من لهجته، وقاعدة أو معلومة محفوظة بتطلب لهجة ({others}) صارت قديمة. "
             "الأسماء بتضل زي ما هي. بس طلب لهجة بهالرسالة نفسها، أو قاعدة بلهجة مش من هدول، امشي عليه.")
 

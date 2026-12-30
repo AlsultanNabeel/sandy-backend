@@ -30,6 +30,9 @@ ROLES = ("owner", "user")  # a token of any other is refused
 # never reaches its end; one left unused for AUTH_TOKEN_HOURS does.
 RENEW_AFTER_HOURS = 24
 RENEWED_HEADER = "X-Sandy-Token"
+# His dialect, on every signed-in answer: one changed on a call, in the chat or on another phone
+# reaches the app's own words with the next thing it asks for.
+DIALECT_HEADER = "X-Sandy-Dialect"
 _RATE_WINDOW = 900            # 15 minutes
 _RATE_MAX = 5                 # max login attempts per window
 
@@ -207,13 +210,14 @@ def _consent_refused(uid: str):
     screen have no screen of their own for it, and show any refusal's `message`."""
     from app.brain import lang
     asked = str(request.headers.get("X-Lang") or "").strip().lower()[:2]
-    with lang.using(asked or lang.for_user(uid)):
+    with lang.using(asked or lang.for_user(uid), uid):
         return jsonify({"error": "consent_needed", "message": lang.say("consent_needed")}), 403
 
 
 def require_auth(view):
     """401 unless a valid token is present; passes the claims as ``claims=``. A token due
-    for renewal gets its successor in the ``RENEWED_HEADER`` of the response."""
+    for renewal gets its successor in the ``RENEWED_HEADER`` of the response, and every
+    answer says his dialect (``DIALECT_HEADER``)."""
 
     @functools.wraps(view)
     def _wrapped(*args, **kwargs):
@@ -227,6 +231,7 @@ def require_auth(view):
                 from app.utils.time import note_zone
                 note_zone(claims.get("user_id"), request.headers["X-Timezone"])
             from app.brain import lang
+            from app.brain.persona import dialect_read
             uid = str(claims["user_id"])
             if _waits_for_consent(uid):
                 return _consent_refused(uid)
@@ -234,13 +239,16 @@ def require_auth(view):
                 # The app's language setting (the phone's at first); kept only when it changed.
                 lang.note(uid, request.headers["X-Lang"])
             # A route's own message is in the user's language; a chat reply sets its message's.
-            with lang.using(lang.for_user(uid)):
+            with lang.speaking_to(uid):
                 response = view(*args, claims=claims, **kwargs)
-            renewed = renewed_token(claims)
-            if renewed is None:
-                return response
             response = make_response(response)
-            response.headers[RENEWED_HEADER] = renewed
+            # Read after the view, which may have changed it; one that could not be read says nothing.
+            dialect = dialect_read(uid)
+            if dialect:
+                response.headers[DIALECT_HEADER] = dialect
+            renewed = renewed_token(claims)
+            if renewed is not None:
+                response.headers[RENEWED_HEADER] = renewed
             return response
 
     return _wrapped

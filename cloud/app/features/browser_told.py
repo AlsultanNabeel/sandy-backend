@@ -79,7 +79,7 @@ def _tell(row: Dict[str, Any]) -> None:
         claimed = False
     if not claimed:
         return
-    with lang.using(row.get("lang") or lang.AR):
+    with lang.using(row.get("lang") or lang.AR, uid):
         if row["status"] == HELD:
             summary = question(row)
             held = confirm.with_step(None, "page_fill", row.get("args") or {}, summary, ids=[row["id"]])
