@@ -52,8 +52,9 @@ struct AuthView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(SandyBackground())
-        .overlay(alignment: .topTrailing) {
-            LanguageToggle().frame(width: 116).padding(.trailing, Theme.Spacing.lg)
+        // On the right in both languages: she waves with a sign over her other side.
+        .overlay(alignment: lang.lang == .ar ? .topLeading : .topTrailing) {
+            LanguageToggle().frame(width: 116).padding(.horizontal, Theme.Spacing.lg)
         }
         .sheet(isPresented: $byEmail) { EmailSignInSheet() }
     }

@@ -70,8 +70,10 @@ struct OnboardingView: View {
                     .buttonStyle(PressScale())
                     .accessibilityLabel(lang.s("onboarding.back"))
             }
-            Spacer(minLength: 0)
+            // On the right in both languages: she waves with a sign over her other side.
+            if page == 0, lang.lang == .en { Spacer(minLength: 0) }
             if page == 0 { LanguageToggle().frame(width: 116) }
+            if page > 0 || lang.lang == .ar { Spacer(minLength: 0) }
         }
         .padding(.horizontal, Theme.Spacing.lg)
         .animation(Animation.easeInOut(duration: 0.2).reduced, value: page)
