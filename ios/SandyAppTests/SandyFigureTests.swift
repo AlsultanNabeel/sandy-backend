@@ -113,7 +113,7 @@ final class SandyFigureTests: XCTestCase {
 
     func testTheShaderDrawsHer() throws {
         let painter = try XCTUnwrap(SandyPainter.shared, "nothing to draw with")
-        let calm = try XCTUnwrap(painter.still("calm", .all, ground: .light, pixels: 200))
+        let calm = try XCTUnwrap(painter.still("calm", .all, ground: .screen, pixels: 200))
         let body = try colour(calm, 0.5, 0.75), corner = try colour(calm, 0.02, 0.02)
         XCTAssertGreaterThan(body.w, 0.95, "she can be seen through")
         XCTAssertGreaterThan(body.z, 0.5, "she is not blue")
@@ -121,6 +121,6 @@ final class SandyFigureTests: XCTestCase {
         let love = try XCTUnwrap(painter.still("love", .all, ground: .home, pixels: 200))
         let heart = try colour(love, 0.5, 0.72)
         XCTAssertGreaterThan(heart.x, 0.6, "no heart in her hands")
-        XCTAssertTrue(painter.still("calm", .all, ground: .light, pixels: 200) === calm, "drawn twice")
+        XCTAssertTrue(painter.still("calm", .all, ground: .screen, pixels: 200) === calm, "drawn twice")
     }
 }

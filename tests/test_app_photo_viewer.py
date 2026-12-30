@@ -29,9 +29,10 @@ def test_the_viewer_has_what_he_asked_for():
 def test_delete_is_asked_first():
     viewer = _src("PhotoViewer.swift")
     ask = viewer.index('barButton("photos.delete"')
-    assert "askingDelete = true" in viewer[ask:ask + 120]
-    dialog = viewer[viewer.index(".confirmationDialog("):]
-    assert "deleteCurrent()" in dialog[:dialog.index("message:")]
+    assert 'asking = Ask(id: "delete")' in viewer[ask:ask + 120]
+    card = viewer[viewer.index(".smallSheet(item: $asking)"):]
+    assert "deleteCurrent()" in card[card.index("ConfirmCard("):card.index(".sheet(")]
+    assert viewer.count("deleteCurrent()") == 2, "a photo is deleted without being asked about"
 
 
 def test_asking_sandy_opens_the_chat_with_the_photo_named():

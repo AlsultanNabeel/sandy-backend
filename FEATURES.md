@@ -16,14 +16,17 @@ She has three parts:
 
 - **The app** (iPhone). Chat with her, call her, and see everything she keeps for you: your
   day, your lists, your tables and pages, your devices, her robot. It has three tabs: Today,
-  Sandy (the orb in the middle: tap to chat, hold to call) and My Life. Profile opens from
-  your initial on Today: your name and interests, then what she knows about you, what runs on
+  Sandy (her head in the middle: tap to chat, hold to call) and My Life. Profile opens from
+  the corner of Today: your name and interests, then what she knows about you, what runs on
   its own and your devices, each with its number, and Settings at the bottom (weather is there
-  now; your photos are a card in My Life). Today reads top to bottom: a greeting, one line from her, «بانتظارك»
-  (what she did and what waits for your answer), «الجاي» big (tomorrow's first thing when
-  today has nothing left), the rest of the day, then Focus, Home and Robot by name (Home and
-  Robot only when you have them). The ask bar sits at the bottom by your thumb; its starts of
-  sentences show when you tap it and change with the time of day. «رتّب الصفحة» at the bottom
+  and in the corner of Today). Today opens on one thing: Sandy, and «الجاي» big (tomorrow's first
+  thing when today has nothing left), with a button when it's done. «كمان ٣ لليوم» under it opens the
+  rest of the day: one line from her, «بانتظارك» (what she did and what waits for your answer), what
+  has a time, what can happen whenever, your habits, then Focus, Home and Robot by name (Home and
+  Robot only when you have them). The ask bar sits at the bottom of it by your thumb; its starts of
+  sentences show when you tap it and change with the time of day. My Life opens on what you spent
+  this month against your limit and three numbers of what waits; «كل حياتي» has everything you keep,
+  your photos too, and the search. «رتّب الصفحة» at the bottom
   of any page (Today, Home, My Life and pages of your own) arranges it your way: drag anything
   to a new place, give each thing its own size (a quarter of a row up to the whole row, short or
   tall, tile, icon, card or row, small or large icon), add any of your devices, any of Sandy's
@@ -48,7 +51,7 @@ chat uses Azure OpenAI. Calls use Gemini Live, with the same tools.
 ## How she looks in the app
 
 Sandy is a being of light. Beside words she is a small round window into her home; on a page of her
-own she stands there herself, on a light or a dark screen; on a call you see all of her home. She
+own she stands there herself, in her own light; on a call you see all of her home. She
 has a pose for each of her moods (the robot's 25, and listening and speaking), and she moves from
 one to the next by herself. At rest she plays a small move now and then: a wink, a yawn, a
 stretch, a bubble. With the phone's Reduce Motion on she stays still. The robot's screen
@@ -70,7 +73,7 @@ one chat: «دوّري على…» searches and «ارسميلي…» draws righ
 picture opened full screen can go into your album, be saved or shared, or be changed by your
 words. Reading her replies aloud is a switch in the history.
 
-**Call.** Hold the orb in the app, or say "Hi Andy" to the robot. It's a live voice
+**Call.** Hold her head at the bottom of the app, or say "Hi Andy" to the robot. It's a live voice
 conversation: she hears you, answers in her own voice, and you can talk over her to stop her.
 She does everything on a call that she does in chat. On the app's call screen she stands in her
 home: she listens with a hand to her ear, thinks while she works, and talks with a light that
@@ -85,8 +88,8 @@ or ticked something off, she draws it on her wall. A few things to know:
 - To end a call on the robot, say goodbye («سكّري», "hang up"). On the app's call, ask clearly
   («خلص سكّري، باي», "ok bye, hang up"); «باي» alone doesn't end it there.
 
-**Reply on the robot.** The speaker button beside the chat's input, or at the top of the call
-screen, or just «خلي الروبوت يرد» in chat or on a call. While it's on, you type in the chat and
+**Reply on the robot.** A switch in the chat's history and on her answers' menu (hold one), a
+button at the top of the call screen, or just «خلي الروبوت يرد» in chat or on a call. While it's on, you type in the chat and
 the robot says her reply out loud in her voice; on a call from the app you talk into the phone
 and she answers from the robot. Her words still show in the chat, marked «قالته من الروبوت».
 If the robot is off, offline or on its own call, the reply stays on the phone and says why. On

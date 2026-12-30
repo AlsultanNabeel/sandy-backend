@@ -37,7 +37,7 @@ def test_a_tile_with_more_than_two_buttons_takes_the_whole_row():
     assert "isWide(device)" in rows
     rows_view = VIEW[VIEW.index("struct DeviceTileRows: View {"):]
     assert "ForEach(DeviceTile.rows(devices))" in rows_view
-    rooms = SCREEN[SCREEN.index("private var roomDevices"):SCREEN.index("private var teachCard")]
+    rooms = SCREEN[SCREEN.index("private func roomDevices("):SCREEN.index("private var teachCard")]
     assert "DeviceTileRows(devices: room.devices" in rooms
     assert "LazyVGrid(columns: columns" not in VIEW, "the room is still a plain two-column grid"
 
