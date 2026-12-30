@@ -10,7 +10,7 @@ struct SandyPicture {
     }
 
     /// What is behind her: the picture of her home, or the app's own screen.
-    enum Ground: Double { case home = 1, dark = 0, light = -1 }
+    enum Ground: Double { case home = 1, screen = 0 }
 
     static let rowCount = 28
     /// The most points a drawing can have.
