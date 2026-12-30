@@ -14,7 +14,7 @@ struct TracesView: View {
                 Text(lang.s("developer.tracesEmpty")).foregroundColor(Theme.Colors.quiet)
             }
             ForEach(store.traces) { trace in
-                NavigationLink { TraceDetailView(id: trace.id) } label: { TraceRow(trace: trace) }
+                SandyListLink { TraceDetailView(id: trace.id) } label: { TraceRow(trace: trace) }
             }
         }
         .overlay { if store.loading && store.traces.isEmpty { LoadingDots() } }

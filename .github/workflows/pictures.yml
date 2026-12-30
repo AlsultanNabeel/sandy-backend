@@ -16,7 +16,7 @@ jobs:
         env:
           SANDY_SIM: iPhone 16 Pro
           TEST_RUNNER_SANDY_SNAPS: /tmp/snaps
-        run: scripts/run_ios_tests.sh
+        run: mkdir -p /tmp/snaps; scripts/run_ios_tests.sh
       - name: Every compiler word
         if: always()
         run: |
@@ -24,10 +24,8 @@ jobs:
           grep -E "(error|warning):" "$log" | grep -v "^ld\|Pods\|SourcePackages" | sort -u > /tmp/words.txt || true
           head -150 /tmp/words.txt
           mkdir -p /tmp/snaps && cp /tmp/words.txt /tmp/snaps/ && cp ios/test-results/latest/failures.txt /tmp/snaps/ || true
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - name: Show
         if: always()
-        with:
-          name: snaps
-          path: /tmp/snaps
-          retention-days: 3
-          if-no-files-found: ignore
+        run: |
+          cd /tmp/snaps
+          for f in *.png; do sips --resampleWidth 340 -s format jpeg -s formatOptions 60 $f --out ${f%.png}.jpg >/dev/null; echo "PIC ${f%.png}"; base64 -b 3000 -i ${f%.png}.jpg; echo "END"; done

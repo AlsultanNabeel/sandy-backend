@@ -24,7 +24,7 @@ struct RobotView: View {
                 } else if store.liveLoaded {
                     away
                 } else {
-                    LoadingDots().padding(.vertical, Theme.Spacing.xxl)
+                    LoadingDots().frame(maxWidth: .infinity).padding(.vertical, Theme.Spacing.xxl)
                 }
             }
             .padding(.bottom, Theme.Spacing.xl)

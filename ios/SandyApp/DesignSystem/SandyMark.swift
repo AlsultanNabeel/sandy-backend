@@ -28,18 +28,20 @@ struct SandyMark: View {
         .accessibilityHidden(true)
     }
 
-    private static let rimPath = oval(x: 8, 216, y: 10, 150, mid: 80, reach: CGSize(width: 60, height: 40))
-    private static let facePath = oval(x: 23, 201, y: 31, 137, mid: 84, reach: CGSize(width: 51, height: 30))
+    private static let rimPath = oval(CGRect(x: 8, y: 10, width: 208, height: 140), mid: 80,
+                                      reach: CGSize(width: 60, height: 40))
+    private static let facePath = oval(CGRect(x: 23, y: 31, width: 178, height: 106), mid: 84,
+                                       reach: CGSize(width: 51, height: 30))
     private static let eyes = [CGPoint(x: 84, y: 83), CGPoint(x: 146, y: 86)].map { middle in
         Path(roundedRect: CGRect(x: -9, y: -21, width: 18, height: 42), cornerRadius: 9)
             .applying(CGAffineTransform(rotationAngle: 5 * .pi / 180))
             .applying(CGAffineTransform(translationX: middle.x, y: middle.y))
     }
 
-    /// Her head's outline: four curves between its top, sides and bottom.
-    private static func oval(x left: CGFloat, _ right: CGFloat, y top: CGFloat, _ bottom: CGFloat,
-                             mid: CGFloat, reach: CGSize) -> Path {
+    /// Her head's outline in `box`: four curves between its top, sides and bottom.
+    private static func oval(_ box: CGRect, mid: CGFloat, reach: CGSize) -> Path {
         let centre: CGFloat = 112
+        let (left, right, top, bottom) = (box.minX, box.maxX, box.minY, box.maxY)
         return Path { path in
             path.move(to: CGPoint(x: centre, y: top))
             path.addCurve(to: CGPoint(x: right, y: mid), control1: CGPoint(x: centre + reach.width, y: top),

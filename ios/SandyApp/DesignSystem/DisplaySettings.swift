@@ -47,7 +47,6 @@ private struct SandyEnvironment: ViewModifier {
             .font(Theme.Typography.body)
             .tint(Theme.Colors.ice)
             .toggleStyle(SwitchToggleStyle(tint: Theme.Colors.body))
-            .toggleStyle(SwitchToggleStyle(tint: Theme.Colors.body))
             .dynamicTypeSize(display.textSize(from: deviceSize))
             .preferredColorScheme(.dark)
     }

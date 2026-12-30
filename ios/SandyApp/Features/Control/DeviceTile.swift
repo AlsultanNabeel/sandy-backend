@@ -69,7 +69,7 @@ struct DeviceTile: View {
             }
             .labelsHidden()
             // On the blue of a device that is on, its own switch is the deeper blue.
-            .tint(Theme.Colors.deep)
+            .toggleStyle(SwitchToggleStyle(tint: Theme.Colors.deep))
             .accessibilityLabel(device.label)
         case "cover":
             pair(("control.action.open", "open"), ("control.action.close", "close"))

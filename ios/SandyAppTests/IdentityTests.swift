@@ -10,9 +10,9 @@ final class IdentityTests: XCTestCase {
     /// How far apart two colours are to the eye (WCAG 2.2), 1 to 21.
     private func contrast(_ a: Color, _ b: Color) -> Double {
         func light(_ colour: Color) -> Double {
-            var parts = [CGFloat](repeating: 0, count: 4)
-            UIColor(colour).getRed(&parts[0], green: &parts[1], blue: &parts[2], alpha: &parts[3])
-            let line = parts.prefix(3).map { part -> Double in
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            UIColor(colour).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            let line = [red, green, blue].map { part -> Double in
                 let v = Double(part)
                 return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
             }

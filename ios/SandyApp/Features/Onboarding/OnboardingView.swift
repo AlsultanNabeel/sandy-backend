@@ -79,8 +79,10 @@ struct OnboardingView: View {
                     .buttonStyle(PressScale())
                     .accessibilityLabel(lang.s("onboarding.back"))
             }
-            Spacer(minLength: 0)
+            // On the right in both languages: she waves with a sign over her other side.
+            if page == 0, lang.lang == .en { Spacer(minLength: 0) }
             if page == 0 { LanguageToggle().frame(width: 116) }
+            if page > 0 || lang.lang == .ar { Spacer(minLength: 0) }
         }
         .padding(.horizontal, Theme.Spacing.lg)
         .animation(Animation.easeInOut(duration: 0.2).reduced, value: page)
@@ -109,7 +111,7 @@ struct OnboardingView: View {
 
     // ١ — تعرّف على ساندي
     private var welcomePage: some View {
-        StagePage(mood: "happy", play: SandyPlay(name: "welcome", id: 1), title: lang.s("onboarding.welcomeTitle"),
+        StagePage(mood: "happy", title: lang.s("onboarding.welcomeTitle"),
                   line: lang.s("onboarding.welcomeBody")) { EmptyView() }
     }
 
@@ -147,7 +149,7 @@ struct OnboardingView: View {
 
     // ٣ — اسمك
     private var aboutHim: some View {
-        StagePage(mood: "curious", title: lang.s("onboarding.nameLabel")) {
+        StagePage(mood: "listening", title: lang.s("onboarding.nameLabel")) {
             TextField(lang.s("onboarding.namePlaceholder"), text: $preferredName)
                 .textContentType(.givenName)
                 .submitLabel(.next)

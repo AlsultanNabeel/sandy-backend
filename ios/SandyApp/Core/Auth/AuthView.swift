@@ -12,7 +12,7 @@ struct AuthView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
-                SandyScene(mood: "happy", play: SandyPlay(name: "welcome", id: 1))
+                SandyScene(mood: "happy")
                 VStack(spacing: Theme.Spacing.sm) {
                     Image(lang.lang == .ar ? "WordArabic" : "WordEnglish")
                         .resizable()
@@ -52,8 +52,9 @@ struct AuthView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(SandyBackground())
-        .overlay(alignment: .topTrailing) {
-            LanguageToggle().frame(width: 116).padding(.trailing, Theme.Spacing.lg)
+        // On the right in both languages: she waves with a sign over her other side.
+        .overlay(alignment: lang.lang == .ar ? .topLeading : .topTrailing) {
+            LanguageToggle().frame(width: 116).padding(.horizontal, Theme.Spacing.lg)
         }
         .sheet(isPresented: $byEmail) { EmailSignInSheet() }
     }

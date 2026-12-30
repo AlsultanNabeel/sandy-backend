@@ -221,10 +221,11 @@ struct ItemsView: View {
     }
 
     /// What there is to say under a row: when it was done or is due, his note, a habit's days.
-    private func details(_ item: ListItem, in store: ItemsStore) -> [String] {
-        [item.done ? BlockDate.text(item.doneAt).map { String(format: lang.s("blocks.doneOn"), $0) } : nil,
-         BlockDate.text(item.due), item.notesShown, store.isHabits ? HabitPlan.text(item, lang: lang) : nil]
-            .compactMap { $0 }
+    private func details(_ item: ListItem, in store: ItemsStore) -> [AttributedString] {
+        let done = item.done ? BlockDate.text(item.doneAt).map { String(format: lang.s("blocks.doneOn"), $0) } : nil
+        let plan = store.isHabits ? HabitPlan.text(item, lang: lang) : nil
+        return [done.map { AttributedString($0) }, BlockDate.text(item.due).map { AttributedString($0) },
+                item.notesShown, plan.map { AttributedString($0) }].compactMap { $0 }
     }
 
     private func actions(_ item: ListItem, in store: ItemsStore,
