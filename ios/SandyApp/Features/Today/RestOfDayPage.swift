@@ -92,21 +92,27 @@ struct DayPart: View {
     }
 
     @ViewBuilder private var restOfDay: some View {
-        if !day.moments.isEmpty || !day.anytime.isEmpty { OneTimeTip(tip: RowActionsTip()) }
         if day.isFirstLoad {
             SkeletonList(rows: 3)
-        } else if !day.restOfDay.isEmpty {
-            DayTimes(moments: day.restOfDay,
-                     onDone: { day.done($0, api: state.api) },
-                     onOpen: {
-                         RowActionsTip().invalidate(reason: .actionPerformed)
-                         opened = OpenedDay($0)
-                     },
-                     onSnooze: { r, minutes in
-                         withAnimation { day.reminders.snooze(api: state.api, r, minutes: minutes) }
-                     },
-                     onDelete: { day.delete($0, api: state.api) })
+        } else if !day.moments.isEmpty || !day.anytime.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                OneTimeTip(tip: RowActionsTip())
+                if !day.restOfDay.isEmpty { times }
+            }
         }
+    }
+
+    private var times: some View {
+        DayTimes(moments: day.restOfDay,
+                 onDone: { day.done($0, api: state.api) },
+                 onOpen: {
+                     RowActionsTip().invalidate(reason: .actionPerformed)
+                     opened = OpenedDay($0)
+                 },
+                 onSnooze: { r, minutes in
+                     withAnimation { day.reminders.snooze(api: state.api, r, minutes: minutes) }
+                 },
+                 onDelete: { day.delete($0, api: state.api) })
     }
 
     @ViewBuilder private var anytime: some View {

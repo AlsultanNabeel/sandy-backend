@@ -117,7 +117,7 @@ struct WeatherView: View {
                 if let snap = store.snapshot {
                     today(snap)
                 } else if store.loading {
-                    LoadingDots().padding(.vertical, Theme.Spacing.xxl)
+                    LoadingDots().frame(maxWidth: .infinity).padding(.vertical, Theme.Spacing.xxl)
                 } else {
                     EmptyStage(line: lang.s("weather.empty"), mood: "curious")
                 }

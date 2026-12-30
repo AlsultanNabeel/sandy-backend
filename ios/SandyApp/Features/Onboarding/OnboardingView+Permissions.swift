@@ -6,7 +6,7 @@ import UserNotifications
 extension OnboardingView {
     // ٥ — الأذونات
     var permissionsPage: some View {
-        StagePage(mood: "hopeful", title: lang.s("onboarding.permsTitle"), line: lang.s("onboarding.permsBody")) {
+        StagePage(mood: "calm", title: lang.s("onboarding.permsTitle"), line: lang.s("onboarding.permsBody")) {
             VStack(spacing: Theme.Spacing.md) {
                 permission("bell", "onboarding.notif", notifStatus, allow: allowNotifications) {
                     notifStatus = .skipped

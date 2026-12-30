@@ -10,6 +10,10 @@ enum NavigationLook {
         look.configureWithTransparentBackground()
         look.titleTextAttributes = words(17, .semibold, .headline)
         look.largeTitleTextAttributes = words(32, .bold, .largeTitle)
+        // It starts where the screen's own words do; the bar's margin is narrower.
+        let start = NSMutableParagraphStyle()
+        start.firstLineHeadIndent = Theme.Spacing.lg - 16
+        look.largeTitleTextAttributes[.paragraphStyle] = start
         // The arrow alone: the name of the screen before says nothing new.
         let back = UIBarButtonItemAppearance(style: .plain)
         back.normal.titleTextAttributes = [.foregroundColor: UIColor.clear, .font: UIFont.systemFont(ofSize: 0.1)]
