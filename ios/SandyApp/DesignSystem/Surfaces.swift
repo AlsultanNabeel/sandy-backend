@@ -30,8 +30,7 @@ extension View {
     /// The field he writes to her in, its round button inside its end (and one at its start with a smaller `leading`); it grows with the words.
     func writingField(_ focused: Bool, leading: CGFloat = Theme.Spacing.lg) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Corner.round, style: .continuous)
-        return multilineTextAlignment(.leading)
-            .padding(.leading, leading)
+        return padding(.leading, leading)
             .padding([.trailing, .vertical], Theme.Spacing.xs)
             .frame(minHeight: 52)
             .background(shape.fill(Theme.Colors.surface1))

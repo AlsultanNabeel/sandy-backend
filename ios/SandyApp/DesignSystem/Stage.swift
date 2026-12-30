@@ -38,7 +38,6 @@ private struct SceneLight: View {
 /// can be done. It scrolls only when the text is large.
 struct StagePage<Content: View>: View {
     var mood = "idle"
-    var play: SandyPlay?
     var caption: String?
     /// The word over it needs care.
     var warns = false
@@ -49,7 +48,7 @@ struct StagePage<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
-                SandyScene(mood: mood, play: play)
+                SandyScene(mood: mood)
                 StageWords(caption: caption, warns: warns, title: title, line: line)
                     .padding(.horizontal, Theme.Spacing.lg)
                 content()
