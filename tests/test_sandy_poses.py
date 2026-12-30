@@ -45,8 +45,8 @@ def test_a_mood_goes_on_and_a_move_or_a_scene_ends():
 def test_the_app_asks_only_for_moods_in_the_table():
     asked = {}
     for path in APP.rglob("*.swift"):
-        for call in re.findall(r"Sandy(?:Avatar|Figure)\(.*", path.read_text(encoding="utf-8")):
-            for name in re.findall(r'mood: (?:[^",)]*\? )?"(\w+)"(?: : "(\w+)")?', call):
-                asked.update({n: path.name for n in name if n})
+        for given in re.findall(r"(?:Sandy(?:Avatar|Figure|Scene)|Stage|StagePage)\([^()]*?mood: ([^,)]*)",
+                                path.read_text(encoding="utf-8")):
+            asked.update({n: path.name for n in re.findall(r'"(\w+)"', given)})
     assert len(asked) >= 8, "the calls were not found"
     assert not {n: f for n, f in asked.items() if n not in TABLE["moods"]}
