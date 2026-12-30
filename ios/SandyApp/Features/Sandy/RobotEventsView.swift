@@ -16,34 +16,22 @@ struct RobotEventsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Picker("", selection: $days) {
-                    Text("1").tag(1)
-                    Text("2").tag(2)
-                    Text("7").tag(7)
-                    Text("30").tag(30)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    SandySegments(options: [1, 2, 7, 30].map { ($0, AppLocale.number($0)) }, picked: $days)
+                    QuietNote(String(format: lang.s("robot.events.more"), lang.n("developer.lastDays", days)))
                 }
-                .pickerStyle(.segmented)
-                Text(String(format: lang.s("robot.events.more"), lang.n("developer.lastDays", days)))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let events {
                     if events.isEmpty {
-                        SandyNotice(lang.s("robot.events.empty"), kind: .info)
+                        EmptyStage(line: lang.s("robot.events.empty"))
                     } else {
-                        SandyCard {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                                ForEach(Array(events.enumerated()), id: \.offset) { _, e in
-                                    row(e)
-                                }
+                        ForEach(Array(Self.byDay(events, lang).enumerated()), id: \.offset) { _, group in
+                            SandyGroup(title: group.day) {
+                                ForEach(Array(group.events.enumerated()), id: \.offset) { _, e in row(e) }
                             }
                         }
                         if hasOlder {
-                            Text(String(format: lang.s("robot.events.older"), AppLocale.number(events.count)))
-                                .font(Theme.Typography.caption)
-                                .foregroundColor(Theme.Colors.secondaryText)
-                                .fixedSize(horizontal: false, vertical: true)
+                            QuietNote(String(format: lang.s("robot.events.older"), AppLocale.number(events.count)))
                         }
                     }
                 } else if failed {
@@ -52,7 +40,7 @@ struct RobotEventsView: View {
                     SkeletonList(rows: 4)
                 }
             }
-            .padding(Theme.Spacing.md)
+            .padding(Theme.Spacing.lg)
         }
         .background(SandyBackground())
         .navigationTitle(lang.s("robot.hub.events"))
@@ -71,44 +59,39 @@ struct RobotEventsView: View {
         }
     }
 
-    private func icon(_ kind: String) -> (String, Color) {
-        switch kind {
-        case "crash": return ("exclamationmark.octagon.fill", Theme.Colors.warn)
-        case "boot": return ("power", Theme.Colors.secondaryText)
-        case "offline": return ("icloud.slash", Theme.Colors.warn)
-        case "online": return ("icloud", Theme.Colors.success)
-        case "wifi": return ("wifi", Theme.Colors.secondaryText)
-        case "radio": return ("radio", Theme.Colors.secondaryText)
-        case "call": return ("phone", Theme.Colors.secondaryText)
-        case "wake": return ("ear", Theme.Colors.secondaryText)
-        default: return ("circle", Theme.Colors.secondaryText)
+    /// The events under the day each was, in the order they came.
+    @MainActor
+    static func byDay(_ events: [RobotEvent], _ lang: LanguageManager) -> [(day: String, events: [RobotEvent])] {
+        events.reduce(into: []) { groups, e in
+            let day = NotificationManager.parseISO(e.at).map { TimeWords.day($0, lang: lang) } ?? ""
+            if groups.last?.day == day {
+                groups[groups.count - 1].events.append(e)
+            } else {
+                groups.append((day, [e]))
+            }
         }
     }
 
     private func row(_ e: RobotEvent) -> some View {
-        let (name, color) = icon(e.kind)
-        return HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            Image(systemName: name).foregroundColor(color).accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+            if let at = NotificationManager.parseISO(e.at) {
+                Text(AppLocale.dateTime(at, dateStyle: .none, timeStyle: .short))
+                    .font(Theme.Typography.label)
+                    .foregroundColor(Theme.Colors.ice)
+                    .monospacedDigit()
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.title(in: lang.lang))
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.primaryText)
+                    .foregroundColor(["crash", "offline"].contains(e.kind) ? Theme.Colors.warning : Theme.Colors.text)
                     .fixedSize(horizontal: false, vertical: true)
-                if let when = BlockDate.text(e.at) {
-                    Text(when)
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                }
                 // A status row's detail is only the part's inner name.
                 if !e.detail.isEmpty, e.kind != "status" {
-                    Text(e.detail)
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .environment(\.layoutDirection, .leftToRight)
+                    QuietNote(e.detail).environment(\.layoutDirection, .leftToRight)
                 }
             }
+            Spacer(minLength: 0)
         }
+        .padding(.vertical, Theme.Spacing.xs)
         .accessibilityElement(children: .combine)
     }
 }

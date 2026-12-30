@@ -11,45 +11,21 @@ struct VoiceLearnView: View {
     @State private var unread = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                SandyCard {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        if let s = status {
-                            Label(lang.s(s.enrolled ? "robot.voice.known" : "robot.voice.unknown"),
-                                  systemImage: s.enrolled ? "checkmark.seal.fill" : "person.fill.questionmark")
-                                .foregroundColor(s.enrolled ? Theme.Colors.success : Theme.Colors.primaryText)
-                            if let n = s.collecting {
-                                Text(String(format: lang.s("robot.voice.progress"),
-                                            AppLocale.number(n), AppLocale.number(s.needed)))
-                                    .font(Theme.Typography.headline)
-                                    .foregroundColor(Theme.Colors.accent)
-                            }
-                        } else if unread {
-                            SandyNotice(lang.s("robot.voice.unread"), kind: .gentleWarning)
-                        } else {
-                            SkeletonList(rows: 1)
-                        }
-                        Text(lang.s("robot.voice.howto"))
-                            .font(Theme.Typography.subheadline)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                if failed {
-                    SandyNotice(lang.s("robot.voice.failed"), kind: .gentleWarning)
-                }
-                if status?.collecting == nil {
-                    Button(lang.s(status?.enrolled == true ? "robot.voice.again" : "robot.voice.start")) {
-                        Task { await start() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
+        StagePage(mood: status?.collecting == nil ? "curious" : "listening", caption: lang.s("robot.hub.voice"),
+                  title: title,
+                  line: status.map { lang.s($0.enrolled ? "robot.voice.known" : "robot.voice.unknown") }) {
+            if let s = status, let n = s.collecting {
+                FillLine(share: Double(n) / Double(max(s.needed, 1))).frame(maxWidth: 260)
+            } else {
+                SandyButton(title: lang.s(status?.enrolled == true ? "robot.voice.again" : "robot.voice.start"),
+                            weight: status?.enrolled == true ? .second : .main) { Task { await start() } }
             }
-            .padding(Theme.Spacing.md)
+            QuietNote(lang.s("robot.voice.howto"))
+            if failed { SandyNotice(lang.s("robot.voice.failed"), kind: .gentleWarning) }
+            if unread && status == nil { SandyNotice(lang.s("robot.voice.unread"), kind: .gentleWarning) }
         }
-        .background(SandyBackground())
-        .navigationTitle(lang.s("robot.hub.voice"))
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         // Followed while learning: each robot turn moves it on.
         .task {
             while !Task.isCancelled {
@@ -57,6 +33,12 @@ struct VoiceLearnView: View {
                 try? await Task.sleep(nanoseconds: status?.collecting == nil ? 30_000_000_000 : 3_000_000_000)
             }
         }
+    }
+
+    /// How far the learning is, or what this page does.
+    private var title: String {
+        guard let s = status, let n = s.collecting else { return lang.s("robot.voice.title") }
+        return String(format: lang.s("robot.voice.progress"), AppLocale.number(n), AppLocale.number(s.needed))
     }
 
     private func load() async {

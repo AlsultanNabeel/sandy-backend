@@ -67,12 +67,11 @@ struct DeviceSheet: View {
             }
             fieldCard(title: lang.s("control.field.label")) {
                 TextField(lang.s("control.field.labelPlaceholder"), text: $label)
-                    .font(Theme.Typography.title)
             }
             fieldCard(title: lang.s("control.field.room")) {
                 TextField(lang.s("control.field.roomPlaceholder"), text: $room)
             }
-            SheetSection(title: lang.s("control.field.type")) {
+            SandyGroup(title: lang.s("control.field.type")) {
                 ChipWrap(spacing: Theme.Spacing.sm) {
                     ForEach(ControlType.allCases) { t in
                         let on = controlType == t
@@ -81,11 +80,7 @@ struct DeviceSheet: View {
                             controlType = t
                         } label: {
                             Text(lang.s(t.labelKey))
-                                .font(Theme.Typography.callout)
-                                .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-                                .padding(.horizontal, Theme.Spacing.md)
-                                .frame(minHeight: 44)
-                                .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface))
+                                .chip(on)
                         }
                         .buttonStyle(PressScale())
                         .accessibilityAddTraits(on ? .isSelected : [])
@@ -103,28 +98,27 @@ struct DeviceSheet: View {
     // ── قسم طريقة الوصل ──
     @ViewBuilder
     private var transportSection: some View {
-        SheetSection(title: lang.s("control.field.transport")) {
+        SandyGroup(title: lang.s("control.field.transport")) {
             if nodes.isEmpty {
                 SandyNotice(lang.s("control.transport.needNode"), kind: .gentleWarning)
             } else {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Picker(lang.s("control.transport.pickNode"), selection: $selectedNodeId) {
-                            ForEach(nodes) { n in Text(n.label).tag(n.nodeId) }
+                VStack(alignment: .leading, spacing: 0) {
+                    Picker(lang.s("control.transport.pickNode"), selection: $selectedNodeId) {
+                        ForEach(nodes) { n in Text(n.label).tag(n.nodeId) }
+                    }
+                    .onChange(of: selectedNodeId) { _, _ in
+                        // عند تبديل الوحدة، نختار أول مخرج لها.
+                        selectedOutput = outputsForSelectedNode.first ?? ""
+                    }
+                    if !outputsForSelectedNode.isEmpty {
+                        Picker(lang.s("control.transport.pickOutput"), selection: $selectedOutput) {
+                            ForEach(outputsForSelectedNode, id: \.self) { o in Text(o).tag(o) }
                         }
-                        .pickerStyle(.menu)
-                        .onChange(of: selectedNodeId) { _, _ in
-                            // عند تبديل الوحدة، نختار أول مخرج لها.
-                            selectedOutput = outputsForSelectedNode.first ?? ""
-                        }
-                        if !outputsForSelectedNode.isEmpty {
-                            Picker(lang.s("control.transport.pickOutput"), selection: $selectedOutput) {
-                                ForEach(outputsForSelectedNode, id: \.self) { o in Text(o).tag(o) }
-                            }
-                            .pickerStyle(.menu)
-                        }
+                    }
                 }
-                .tint(Theme.Colors.primaryText)
-                .sheetField()
+                .pickerStyle(.menu)
+                .padding(.horizontal, Theme.Spacing.sm)
+                .cardSurface(fill: Theme.Colors.surface2)
             }
         }
     }
@@ -162,39 +156,18 @@ struct DeviceSheet: View {
     // ── أزرار الريموت المحفوظة ──
     @ViewBuilder
     private var irButtonsSection: some View {
-        SheetSection(title: lang.s("control.ir.buttons")) {
-
+        SandyGroup(title: lang.s("control.ir.buttons"), note: lang.s("control.ir.learnFromCard")) {
             // الأزرار المحفوظة (لكل واحد زر حذف).
-            if irButtons.isEmpty {
-                Text(lang.s("control.ir.noButtons"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            } else {
-                ForEach(irButtons.keys.sorted(), id: \.self) { name in
-                    HStack {
-                        Image(systemName: "dot.radiowaves.left.and.right")
-                            .foregroundColor(Theme.Colors.accent)
-                        Text(name)
-                            .font(Theme.Typography.body)
-                            .foregroundColor(Theme.Colors.primaryText)
-                        Spacer(minLength: 0)
-                        Button {
-                            irButtons.removeValue(forKey: name)
-                        } label: {
-                            Image(systemName: "trash")
-                                .accessibilityLabel(LanguageManager.shared.s("a11y.removeButton"))
-                                .foregroundColor(Theme.Colors.danger)
-                        }
-                        .buttonStyle(.plain)
+            if irButtons.isEmpty { QuietNote(lang.s("control.ir.noButtons")) }
+            ForEach(irButtons.keys.sorted(), id: \.self) { name in
+                SandyRow(icon: "dot.radiowaves.left.and.right", title: name) {
+                    Button { irButtons.removeValue(forKey: name) } label: {
+                        Image(systemName: "trash").cornerButton()
                     }
-                    .padding(.vertical, Theme.Spacing.xs)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(lang.s("a11y.removeButton"))
                 }
             }
-
-            Text(lang.s("control.ir.learnFromCard"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.tertiaryText)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -276,6 +249,6 @@ struct DeviceSheet: View {
     @ViewBuilder
     private func fieldCard<Content: View>(title: String,
                                           @ViewBuilder content: @escaping () -> Content) -> some View {
-        SheetSection(title: title) { content().sheetField() }
+        SandyGroup(title: title) { content().sandyField() }
     }
 }

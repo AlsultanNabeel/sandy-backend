@@ -1,5 +1,7 @@
 import SwiftUI
 
+/// One of his devices as a square: its icon, name and state in a word, and its main one or two
+/// controls. On, it is her body's blue. A tap opens every control it has; a long press edits or deletes it.
 struct DeviceTile: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -13,21 +15,18 @@ struct DeviceTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .top) {
-                Image(systemName: Self.icon(device))
-                    .scaledFont(Theme.Icon.lg, weight: .semibold)
-                    .foregroundColor(isOn ? Theme.Colors.primaryText : Theme.Colors.secondaryText)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 0)
-            }
+            Image(systemName: Self.icon(device))
+                .symbol(Theme.Icon.lg)
+                .foregroundColor(isOn ? Theme.Colors.eye : Theme.Colors.ice)
+                .accessibilityHidden(true)
             Text(device.label)
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
+                .font(Theme.Typography.strong)
+                .foregroundColor(isOn ? Theme.Colors.eye : Theme.Colors.text)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
             Text(device.online ? Self.stateWord(device, lang) : lang.s("control.offline"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(device.online ? Theme.Colors.secondaryText : Theme.Colors.tertiaryText)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(isOn ? Theme.Colors.eye : Theme.Colors.quiet)
                 .lineLimit(1)
                 .contentTransition(.opacity)
             Spacer(minLength: 0)
@@ -35,9 +34,8 @@ struct DeviceTile: View {
         }
         .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-            .fill(isOn ? Theme.Colors.surface : Theme.Colors.card))
-        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .cardSurface(fill: isOn ? Theme.Colors.body : Theme.Colors.surface1)
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous))
         .onTapGesture { open() }
         .opacity(device.online ? 1 : 0.6)
         .animation(Animation.easeInOut(duration: 0.2).reduced, value: device.state)
@@ -70,7 +68,8 @@ struct DeviceTile: View {
                 Text(device.label).accessibilityHidden(true)
             }
             .labelsHidden()
-            .tint(Theme.Colors.accent)
+            // On the blue of a device that is on, its own switch is the deeper blue.
+            .tint(Theme.Colors.deep)
             .accessibilityLabel(device.label)
         case "cover":
             pair(("control.action.open", "open"), ("control.action.close", "close"))
@@ -107,13 +106,13 @@ struct DeviceTile: View {
             run()
         } label: {
             Text(title)
-                .font(Theme.Typography.caption.weight(.semibold))
-                .foregroundColor(Theme.Colors.primaryText)
+                .font(Theme.Typography.label)
+                .foregroundColor(Theme.Colors.eye)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, Theme.Spacing.sm)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(Theme.Colors.background.opacity(0.6)))
+                .background(Capsule().fill(isOn ? Theme.Colors.deep : Theme.Colors.surface2))
         }
         .buttonStyle(PressScale())
         .disabled(!device.online)
@@ -131,10 +130,10 @@ struct DeviceTile: View {
                 } label: {
                     Label(device.state.isEmpty ? lang.s("control.device.choose") : device.state,
                           systemImage: "chevron.up.chevron.down")
-                        .font(Theme.Typography.caption.weight(.semibold))
-                        .foregroundColor(Theme.Colors.primaryText)
+                        .font(Theme.Typography.label)
+                        .foregroundColor(Theme.Colors.text)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Capsule().fill(Theme.Colors.background.opacity(0.6)))
+                        .background(Capsule().fill(isOn ? Theme.Colors.deep : Theme.Colors.surface2))
                 }
                 .disabled(!device.online)
             }
@@ -243,8 +242,8 @@ struct DeviceTile: View {
         case "dimmer":
             switch device.dimmerUnit {
             case "deg": return "arrow.left.and.right.circle"
-            case "percent": return "speaker.wave.2.fill"
-            default: return "lightbulb.fill"
+            case "percent": return "speaker.wave.2"
+            default: return "lightbulb"
             }
         case "cover": return "blinds.horizontal.closed"
         case "media": return "play.rectangle"
@@ -267,9 +266,9 @@ struct DeviceTileRows: View {
     var body: some View {
         // Two squares a row, but a device with more buttons than a square holds takes the row,
         // so every button shows (`DeviceTile.isWide`).
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.Spacing.md) {
             ForEach(DeviceTile.rows(devices)) { row in
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.Spacing.md) {
                     ForEach(row.devices) { device in
                         DeviceTile(device: device, store: store, open: { open(device) }, edit: { edit(device) })
                     }
@@ -303,36 +302,23 @@ struct DeviceDetailSheet: View {
     var body: some View {
         SandySheet(title: device?.label ?? "") {
             if let device {
-                Text(device.online ? DeviceTile.stateWord(device, lang) : lang.s("control.offline"))
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                QuietNote(device.online ? DeviceTile.stateWord(device, lang) : lang.s("control.offline"))
                 DeviceCard(device: device, store: store, chrome: false)
                 HStack(spacing: Theme.Spacing.sm) {
-                    action(lang.s("control.device.edit"), "pencil") {
+                    Button(lang.s("control.device.edit")) {
                         dismiss()
                         Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(350))
                             edit(device)
                         }
                     }
-                    action(lang.s("control.device.delete"), "trash", tint: Theme.Colors.danger) {
+                    Button(lang.s("control.device.delete")) {
                         store.delete(api: state.api, device: device)
                         dismiss()
                     }
                 }
+                .buttonStyle(.sandyLink)
             }
         }
-    }
-
-    private func action(_ title: String, _ icon: String, tint: Color = Theme.Colors.primaryText,
-                        run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Label(title, systemImage: icon)
-                .font(Theme.Typography.button)
-                .foregroundColor(tint)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(Theme.Colors.surface))
-        }
-        .buttonStyle(PressScale())
     }
 }

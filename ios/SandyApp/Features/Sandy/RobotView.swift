@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// The robot screen (owner, 14 Dec): one status line on top, then her face, her neck and her
-/// voice, and a short list of the rest (the parts test, her Wi-Fi, her knowing his voice, why a
-/// part is missing, her key, linking). While she is off every control is dimmed and does
-/// nothing, so no tap looks like it worked. The mics, the speaker sweep and the other parts are
-/// on the parts test. Scenes are not here: they belong to home control.
+/// The robot: her in her home as its screen shows her, the mood she is in, how she is connected,
+/// and her face, her voice, her neck and her Wi-Fi as rows. Looking after her (his voice, the test,
+/// what happened, her key, linking) is a page behind the corner. Off, the screen says since when and
+/// what to do, so no control looks like it worked. Scenes are not here: they belong to home control.
 struct RobotView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -14,55 +13,33 @@ struct RobotView: View {
     /// Her parts are devices: the neck, the screen and the voice, the test and the Wi-Fi read them.
     @StateObject private var devices = DevicesStore()
 
-    @Environment(\.scenePhase) private var scenePhase
-    /// The screen is really shown: the app coming back does not start the pulse for a hidden tab.
-    @State private var visible = false
-
-    /// The board that speaks: the robot.
-    private var robotNode: NodeItem? {
-        devices.nodes.first { $0.capabilities.contains("audio") }
-    }
-
     /// Controls work only while she is on (and before the first pulse, which is quick).
     private var enabled: Bool { store.live?.online ?? !store.liveLoaded }
 
-    private func part(_ name: String) -> DeviceItem? {
-        devices.robotDevices.first { $0.name == name }
-    }
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                if !store.notice.isEmpty {
-                    SandyNotice(store.notice, kind: .info)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                if let node = store.live {
-                    VStack(spacing: Theme.Spacing.sm) {
-                        RobotStatusLine(node: node)
-                        RobotFaultLines(node: node)
-                    }
-                    controls
+            VStack(spacing: Theme.Spacing.xl) {
+                if let node = store.live, enabled {
+                    screen(node)
                 } else if store.liveLoaded {
-                    noRobot
-                } else if !store.liveLoaded {
-                    LoadingDots()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Theme.Spacing.xl)
-                }
-                links
-                if let version = store.live?.firmwareVersion, !version.isEmpty {
-                    Text(String(format: lang.s("robot.version"), version))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                        .frame(maxWidth: .infinity)
+                    away
+                } else {
+                    LoadingDots().padding(.vertical, Theme.Spacing.xxl)
                 }
             }
-            .padding(Theme.Spacing.md)
-            .padding(.bottom, Theme.Spacing.xxl)
+            .padding(.bottom, Theme.Spacing.xl)
         }
         .background(SandyBackground())
-        .navigationTitle(lang.s("tabs.robot"))
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                NavigationLink { RobotCarePage(store: store, devices: devices) } label: {
+                    Image(systemName: "ellipsis").cornerButton()
+                }
+                .accessibilityLabel(lang.s("robot.care"))
+            }
+        }
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: enabled)
         .task { await devices.load(api: state.api) }
@@ -70,369 +47,202 @@ struct RobotView: View {
             await store.refreshLive(api: state.api)
             await devices.load(api: state.api)
         }
-        // A pulse every five seconds while the screen is shown; it stops when it goes or the
-        // app goes to the back, and comes back with it.
-        .onAppear { visible = true; store.startLive(api: state.api) }
-        .onDisappear { visible = false; store.stopLive() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active && visible { store.startLive(api: state.api) } else { store.stopLive() }
-        }
+        .followsRobot(store)
     }
 
-    /// Her face, her neck, her voice: one card each, dimmed and closed while she is off.
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            if store.face != nil || part(RobotPart.screen) != nil || part(RobotPart.newLook) != nil {
-                section("robot.control.face") {
-                    if store.face != nil { RobotMoods(store: store, enabled: enabled) }
-                    if let look = part(RobotPart.newLook) {
-                        RobotLookSwitch(store: devices, device: look, enabled: enabled)
-                    }
-                    if let screen = part(RobotPart.screen) {
-                        RobotScreenControls(store: devices, device: screen, enabled: enabled)
-                    }
-                }
-            }
-            if let head = part(RobotPart.head) {
-                section("robot.control.neck") { NeckDial(store: devices, device: head, enabled: enabled) }
-            }
-            if let volume = part(RobotPart.volume) {
-                section("robot.control.sound") { RobotVolume(store: devices, device: volume, enabled: enabled) }
-            }
-        }
-        .opacity(enabled ? 1 : 0.4)
-        .allowsHitTesting(enabled)
-        .accessibilityHint(enabled ? "" : lang.s("robot.status.offline"))
-    }
-
-    private func section<Content: View>(_ titleKey: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(lang.s(titleKey))
-                .scaledFont(13, weight: .semibold, design: .rounded)
-                .foregroundColor(Theme.Colors.tertiaryText)
-                .accessibilityAddTraits(.isHeader)
-            content()
-        }
-        .sandyCard()
-    }
-
-    private var noRobot: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            SandyFigure(size: 88, mood: "sleepy")
+    /// She is on: her home as she stands in it, in words, and what of her he can change.
+    private func screen(_ node: RobotLiveNode) -> some View {
+        VStack(spacing: Theme.Spacing.xl) {
+            SandyFigure(size: 220, look: .home, mood: store.displayMood)
+                .clipShape(RoundedRectangle(cornerRadius: 56, style: .continuous))
+                .shadow(color: Theme.Colors.body.opacity(0.45), radius: 28)
+                .padding(.top, Theme.Spacing.lg)
                 .accessibilityHidden(true)
-            Text(lang.s("robot.live.noRobot"))
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.lg)
-    }
-
-    /// Everything else about her, one row each, no explaining under them.
-    private var links: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let node = robotNode {
-                link("waveform.badge.magnifyingglass", "robot.test.title") {
-                    RobotTestView(store: devices, node: node)
+            StageWords(caption: lang.s("tabs.robot"), title: RobotMoods.label("mood", store.displayMood, lang),
+                       line: RobotStatus.line(node, lang: lang))
+            RobotNotices(store: store, node: node)
+            VStack(spacing: Theme.Spacing.sm) {
+                if store.face != nil || devices.part(RobotPart.screen) != nil {
+                    row("face.smiling", "robot.control.face",
+                        value: RobotMoods.label("mood", store.displayMood, lang)) {
+                        RobotFacePage(store: store, devices: devices)
+                    }
                 }
-                divider
-                link("wifi", "wifi.title", value: store.live?.ssid ?? "") {
-                    NodeWiFiView(node: node, onFinished: {
-                        await devices.load(api: state.api)
-                        return devices.nodes.first { $0.id == node.id }
-                    })
+                if let volume = devices.part(RobotPart.volume) {
+                    row("speaker.wave.2", "robot.control.sound",
+                        value: RobotVolume.percent(of: volume, at: Int(volume.state) ?? volume.dimmerMin)) {
+                        RobotBodyPage(store: store, devices: devices)
+                    }
                 }
-                divider
+                if let head = devices.part(RobotPart.head) {
+                    row("arrow.left.and.right", "robot.control.neck", value: NeckDial.degrees(head)) {
+                        RobotBodyPage(store: store, devices: devices)
+                    }
+                }
+                if let board = devices.robotNode {
+                    row("wifi", "wifi.title", value: store.live?.ssid ?? "") { devices.wifiPage(board, state.api) }
+                }
             }
-            link("person.wave.2", "robot.hub.voice") { VoiceLearnView() }
-            divider
-            link("stethoscope", "robot.hub.diagnose") { DiagnoseView() }
-            divider
-            link("list.bullet.rectangle", "robot.hub.events") { RobotEventsView() }
-            if let node = store.live {
-                divider
-                RobotRekeyRow(store: store, node: node)
-            }
-            divider
-            link("link", "robot.hub.pairing") { AccountView() }
         }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.xs)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
+        .padding(.horizontal, Theme.Spacing.lg)
     }
 
-    private var divider: some View {
-        Rectangle().fill(Theme.Colors.hairline).frame(height: 1).padding(.leading, 44)
+    /// She is off, or there is no robot yet.
+    private var away: some View {
+        VStack(spacing: Theme.Spacing.lg) {
+            SandyScene(mood: "sleepy")
+            Group {
+                if let node = store.live {
+                    StageWords(caption: lang.s("tabs.robot"), title: RobotStatus.line(node, lang: lang))
+                    NavigationLink(lang.s("robot.status.whatToDo")) { DiagnoseView() }
+                        .buttonStyle(.sandySecond)
+                } else {
+                    StageWords(title: lang.s("tabs.robot"), line: lang.s("robot.live.noRobot"))
+                    NavigationLink(lang.s("robot.hub.pairing")) { AccountView() }
+                        .buttonStyle(.sandyMain)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+        }
     }
 
-    private func link<Destination: View>(_ icon: String, _ titleKey: String, value: String = "",
-                                         @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink(destination: destination) {
-            RobotRow(icon: icon, title: lang.s(titleKey), value: value)
-        }
-        .buttonStyle(.plain)
+    private func row<Page: View>(_ icon: String, _ titleKey: String, value: String,
+                                 @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink(destination: page) { SandyRow(icon: icon, title: lang.s(titleKey), value: value) }
+            .buttonStyle(.plain)
     }
 }
 
-/// Scenes show only for an account with `scenes` in `/api/features`' `on`. Off by default:
-/// the devices the old scenes switched left with the room board on 14 Oct, so a scene's
-/// «play» did nothing real. The code and the data stay for when real devices come back.
-enum ScenesAccess {
-    static let flag = "scenes"
-
-    static func shows(on: Set<String>) -> Bool { on.contains(flag) }
-}
-
-/// المشاهد — بالتحكّم بالبيت: تشغيلها، وإضافتها، وتعديلها، وحذفها. نفس `RobotStore`
-/// اللي بيقرأ منه الفوكس مشاهد البداية والنهاية.
-struct ScenesSection: View {
+/// Everything else about her, one row each: what she knows of him, and looking after her.
+struct RobotCarePage: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var store: RobotStore
-    /// The devices a scene can switch: the same rows as home control.
-    let devices: [DeviceItem]
-    @State private var editing: DeviceScene?
-    @State private var showAdd = false
+    @ObservedObject var devices: DevicesStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            if store.scenes.isEmpty && !store.loading {
-                Text(lang.s("robot.empty"))
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                if !store.notice.isEmpty { SandyNotice(store.notice) }
+                link("mic", "robot.hub.voice") { VoiceLearnView() }
+                if let board = devices.robotNode {
+                    link("waveform.path.ecg", "robot.test.title") { RobotTestView(store: devices, node: board) }
+                    link("wifi", "wifi.title") { devices.wifiPage(board, state.api) }
+                }
+                link("book", "robot.hub.events") { RobotEventsView() }
+                link("info.circle", "robot.hub.diagnose") { DiagnoseView() }
+                Spacer().frame(height: Theme.Spacing.md)
+                if let node = store.live { RobotRekeyRow(store: store, node: node) }
+                link("link", "robot.hub.pairing") { AccountView() }
+                if let version = store.live?.firmwareVersion, !version.isEmpty {
+                    QuietNote(String(format: lang.s("robot.version"), version)).padding(.top, Theme.Spacing.md)
+                }
             }
-            ForEach(store.scenes) { scene in sceneCard(scene) }
-            SandyButton(title: lang.s("robot.add"),
-                        systemImage: "plus.circle.fill", style: .secondary, fillWidth: true) {
-                showAdd = true
-            }
+            .padding(Theme.Spacing.lg)
         }
-        .animation(Animation.spring(response: 0.45, dampingFraction: 0.8).reduced, value: store.scenes.map(\.id))
-        .task { await store.load(api: state.api) }
-        .sheet(item: $editing) { sc in
-            SceneEditorSheet(store: store, scene: sc, devices: devices)
-                .environmentObject(state).environmentObject(lang)
-        }
-        .sheet(isPresented: $showAdd) {
-            SceneEditorSheet(store: store, scene: nil, devices: devices)
-                .environmentObject(state).environmentObject(lang)
-        }
+        .background(SandyBackground())
+        .navigationTitle(lang.s("robot.care"))
+        .followsRobot(store)
     }
 
-    private func sceneCard(_ scene: DeviceScene) -> some View {
-        SandyCard {
-            HStack(spacing: Theme.Spacing.md) {
-                Text(scene.icon).font(.title2)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(scene.label)
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Text(actionsSummary(scene.actions))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Button {
-                    Task { await store.apply(api: state.api, scene: scene) }
-                } label: {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        if store.applying == scene.name {
-                            LoadingDots(color: Theme.Colors.onAccent)
-                        } else {
-                            Image(systemName: "play.fill")
-                                .scaledFont(Theme.Icon.sm, weight: .semibold)
-                        }
-                        Text(lang.s("robot.apply"))
-                    }
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.onAccent)
-                    .padding(.vertical, Theme.Spacing.sm).padding(.horizontal, Theme.Spacing.md)
-                    .background(Capsule().fill(
-                        Theme.Colors.accent))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .contextMenu {
-            Button { editing = scene } label: {
-                Label(lang.s("robot.edit"), systemImage: "slider.horizontal.3")
-            }
-            Button(role: .destructive) {
-                Task { await store.remove(api: state.api, scene: scene) }
-            } label: {
-                Label(lang.s("robot.delete"), systemImage: "trash")
-            }
-        }
-    }
-
-    private func actionsSummary(_ actions: [SceneAction]) -> String {
-        actions.map { a in
-            "\(devices.first { $0.name == a.device }?.label ?? a.device) \(a.value)"
-        }.joined(separator: " · ")
+    private func link<Page: View>(_ icon: String, _ titleKey: String,
+                                  @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink(destination: page) { SandyRow(icon: icon, title: lang.s(titleKey)) }
+            .buttonStyle(.plain)
     }
 }
 
-// MARK: - محرّر مشهد (إضافة/تعديل الأجهزة)
-
-private struct SceneEditorSheet: View {
-    @EnvironmentObject var state: AppState
+/// Her face: the moods to pick from, the look her screen has, and words or a picture on it.
+struct RobotFacePage: View {
     @EnvironmentObject var lang: LanguageManager
-    @Environment(\.dismiss) private var dismiss
-
-    let store: RobotStore
-    /// nil = إضافة مشهد جديد، غير nil = تعديل أفعال مشهد قائم.
-    let scene: DeviceScene?
-    /// His devices, what an action can name.
-    let devices: [DeviceItem]
-
-    @State private var name = ""
-    @State private var label = ""
-    @State private var icon = "🎛️"
-    @State private var actions: [SceneAction] = []
-    @State private var busy = false
-    @State private var err = ""
-
-    private var isEditing: Bool { scene != nil }
+    @ObservedObject var store: RobotStore
+    @ObservedObject var devices: DevicesStore
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                SandyBackground()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        if !err.isEmpty { SandyNotice(err, kind: .gentleWarning) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                if let node = store.live { RobotNotices(store: store, node: node) }
+                if let screen = devices.part(RobotPart.screen) {
+                    RobotScreenControls(store: devices, device: screen)
+                }
+                if let look = devices.part(RobotPart.newLook) { RobotLookSwitch(store: devices, device: look) }
+                if store.face != nil { RobotMoods(store: store) }
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(SandyBackground())
+        .navigationTitle(lang.s("robot.mood"))
+        .followsRobot(store)
+        .onlyWhileOn(store)
+    }
+}
 
-                        if !isEditing {
-                            field(lang.s("robot.labelPlaceholder"), $label)
-                            field(lang.s("robot.namePlaceholder"), $name)
-                        }
+/// Her voice and her neck.
+struct RobotBodyPage: View {
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject var store: RobotStore
+    @ObservedObject var devices: DevicesStore
 
-                        ForEach($actions) { $act in
-                            actionRow($act)
-                        }
-
-                        if devices.isEmpty {
-                            SandyNotice(lang.s("robot.noDevices"), kind: .gentleWarning)
-                        } else {
-                            SandyButton(title: lang.s("robot.addAction"),
-                                        systemImage: "plus", style: .secondary) {
-                                actions.append(Self.firstAction(devices[0]))
-                            }
-                        }
-
-                        SandyButton(title: lang.s("robot.save"),
-                                    systemImage: "checkmark", isLoading: busy, fillWidth: true) {
-                            Task { await save() }
-                        }
-                    }
-                    .padding(Theme.Spacing.md)
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                if let volume = devices.part(RobotPart.volume) { RobotVolume(store: devices, device: volume) }
+                if let head = devices.part(RobotPart.head) {
+                    SandyGroup(title: lang.s("robot.control.neck")) { NeckDial(store: devices, device: head) }
                 }
             }
-            .navigationTitle(scene?.label ?? lang.s("robot.add"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(lang.s("robot.cancel")) { dismiss() }
-                }
-            }
+            .padding(Theme.Spacing.lg)
         }
-        .onAppear {
-            if let scene {
-                label = scene.label; name = scene.name; icon = scene.icon
-                actions = scene.actions
-            } else if let first = devices.first {
-                actions = [Self.firstAction(first)]
-            }
-        }
+        .background(SandyBackground())
+        .navigationTitle(lang.s("robot.voiceAndNeck"))
+        .followsRobot(store)
+        .onlyWhileOn(store)
     }
+}
 
-    private func field(_ placeholder: String, _ value: Binding<String>) -> some View {
-        TextField(placeholder, text: value)
-            .padding(Theme.Spacing.sm)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.Colors.surface))
+extension DevicesStore {
+    /// The board that speaks: the robot.
+    var robotNode: NodeItem? { nodes.first { $0.capabilities.contains("audio") } }
+
+    func part(_ name: String) -> DeviceItem? { robotDevices.first { $0.name == name } }
+
+    /// The page that moves a board to another network, reading the boards afresh after the try.
+    func wifiPage(_ node: NodeItem, _ api: APIClient) -> NodeWiFiView {
+        NodeWiFiView(node: node, onFinished: {
+            await self.load(api: api)
+            return self.nodes.first { $0.id == node.id }
+        })
     }
+}
 
-    /// A new action on this device, with a value it takes.
-    static func firstAction(_ device: DeviceItem) -> SceneAction {
-        SceneAction(device: device.name, value: options(for: device)?.first ?? String(device.dimmerMax))
-    }
+private struct RobotPulse: ViewModifier {
+    @EnvironmentObject private var state: AppState
+    @Environment(\.scenePhase) private var scenePhase
+    let store: RobotStore
 
-    /// The values a device takes, as a list; nil for a level or free text (a field).
-    static func options(for device: DeviceItem) -> [String]? {
-        switch device.controlType {
-        case "switch": return ["on", "off"]
-        case "media":  return ["on", "off", "pause"]
-        case "cover":  return ["open", "close", "stop"]
-        case "enum":   return device.enumValues
-        case "ir":     return device.irButtonNames
-        default:       return nil
+    /// A pulse every five seconds while the page is shown and the app is in front.
+    func body(content: Content) -> some View {
+        content.task(id: scenePhase) {
+            if scenePhase == .active { await store.follow(api: state.api) }
         }
     }
+}
 
-    private func actionRow(_ act: Binding<SceneAction>) -> some View {
-        let device = devices.first { $0.name == act.wrappedValue.device }
-        return HStack(spacing: Theme.Spacing.sm) {
-            Picker("", selection: act.device) {
-                ForEach(devices) { d in Text(d.label).tag(d.name) }
-                // A room word saved before devices were rows, that no device of his answers to.
-                if device == nil {
-                    Text("\(act.wrappedValue.device) — \(lang.s("robot.notADevice"))")
-                        .tag(act.wrappedValue.device)
-                }
-            }
-            .pickerStyle(.menu)
-            .tint(Theme.Colors.accent)
-            .onChange(of: act.wrappedValue.device) { _, name in
-                if let d = devices.first(where: { $0.name == name }) {
-                    act.wrappedValue.value = Self.firstAction(d).value
-                }
-            }
+private struct WhileOn: ViewModifier {
+    @EnvironmentObject private var lang: LanguageManager
+    @ObservedObject var store: RobotStore
 
-            // قيمة: قائمة جاهزة لو الجهاز له خيارات، وإلا حقل حر.
-            if let device, let opts = Self.options(for: device), !opts.isEmpty {
-                Picker("", selection: act.value) {
-                    ForEach(opts, id: \.self) { Text($0).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .tint(Theme.Colors.accent)
-            } else {
-                TextField("0", text: act.value)
-                    .keyboardType(.default)
-                    .multilineTextAlignment(.center)
-                    .padding(Theme.Spacing.sm)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.Colors.surface))
-            }
-            Spacer(minLength: 0)
-            Button {
-                actions.removeAll { $0.id == act.wrappedValue.id }
-            } label: {
-                Image(systemName: "minus.circle.fill").foregroundColor(Theme.Colors.danger)
-                    .accessibilityLabel(LanguageManager.shared.s("a11y.removeAction"))
-            }
-            .buttonStyle(.plain)
-        }
+    /// She went off while the page was open: its controls dim and do nothing.
+    func body(content: Content) -> some View {
+        let on = store.live?.online ?? true
+        content
+            .opacity(on ? 1 : 0.4)
+            .disabled(!on)
+            .accessibilityHint(on ? "" : lang.s("robot.status.offline"))
     }
+}
 
-    private func save() async {
-        busy = true; err = ""
-        let clean = actions.filter {
-            !$0.device.isEmpty && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty
-        }
-        let ok: Bool
-        if let scene {
-            ok = await store.update(api: state.api, scene: scene, actions: clean)
-        } else {
-            let slug = name.trimmingCharacters(in: .whitespaces)
-                .lowercased().replacingOccurrences(of: " ", with: "_")
-            guard !slug.isEmpty else { busy = false; return }
-            ok = await store.add(api: state.api, name: slug,
-                                 label: label.isEmpty ? slug : label,
-                                 icon: icon, actions: clean)
-        }
-        busy = false
-        if ok { dismiss() } else { err = store.notice }
-    }
+private extension View {
+    func followsRobot(_ store: RobotStore) -> some View { modifier(RobotPulse(store: store)) }
+    func onlyWhileOn(_ store: RobotStore) -> some View { modifier(WhileOn(store: store)) }
 }
