@@ -12,6 +12,13 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Every error of the app at once
+        run: |
+          xcodebuild -version
+          find ios/SandyApp -name '*.swift' > /tmp/app.txt
+          xcrun swiftc -typecheck -wmo -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            -target arm64-apple-ios18.5-simulator -swift-version 5 @/tmp/app.txt > /tmp/types.txt 2>&1 || true
+          grep -E "error:" /tmp/types.txt | sort -u | head -80
       - name: Build, test and draw
         env:
           SANDY_SIM: iPhone 16 Pro

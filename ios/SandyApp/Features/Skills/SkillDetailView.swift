@@ -27,7 +27,7 @@ struct SkillDetailView: View {
                 SkillWordsSections(words: detail.words)
                 SandySection(lang.s("skills.versions")) {
                     ForEach(detail.versions) { v in
-                        NavigationLink {
+                        SandyListLink {
                             SkillVersionView(skillId: skillId, version: v,
                                              current: v.version == detail.skill.version, store: store)
                         } label: {

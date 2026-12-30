@@ -44,10 +44,7 @@ struct IdleView: View {
                 }))
             GroupLabel(title: lang.s("idle.pace"))
             SandySegments(options: s.paces.map { ($0, IdleText.pace($0, lang)) }, picked: Binding(
-                get: { s.pace },
-                set: { pace in
-                    Task { await store.change(api: state.api) { try await state.api.setIdle(pace: pace) } }
-                }))
+                get: { s.pace }, set: { setPace($0) }))
             SandyButton(title: lang.s("idle.playAny")) {
                 Task { await store.act(api: state.api) { try await state.api.playIdleMove(nil) } }
             }
@@ -65,6 +62,10 @@ struct IdleView: View {
             }
             QuietNote(lang.s(s.robot ? "idle.footer" : "idle.noRobot"))
         }
+    }
+
+    private func setPace(_ pace: String) {
+        Task { await store.change(api: state.api) { try await state.api.setIdle(pace: pace) } }
     }
 
     private func personal(_ s: IdleSettings) -> some View {
