@@ -99,7 +99,7 @@ struct OnboardingView: View {
 
     // ١ — تعرّف على ساندي
     private var welcomePage: some View {
-        StagePage(mood: "happy", play: SandyPlay(name: "welcome", id: 1), title: lang.s("onboarding.welcomeTitle"),
+        StagePage(mood: "happy", title: lang.s("onboarding.welcomeTitle"),
                   line: lang.s("onboarding.welcomeBody")) { EmptyView() }
     }
 
@@ -119,7 +119,7 @@ struct OnboardingView: View {
 
     // ٣ — اسمك
     private var aboutHim: some View {
-        StagePage(mood: "curious", title: lang.s("onboarding.nameLabel")) {
+        StagePage(mood: "listening", title: lang.s("onboarding.nameLabel")) {
             TextField(lang.s("onboarding.namePlaceholder"), text: $preferredName)
                 .textContentType(.givenName)
                 .submitLabel(.next)

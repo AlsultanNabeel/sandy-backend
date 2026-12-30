@@ -268,12 +268,9 @@ struct SandySection<Content: View>: View {
 
     var body: some View {
         Section {
+            // A row and not the section's header, which a plain list pins to the top on a grey ground.
+            GroupLabel(title: title).padding(.top, Theme.Spacing.lg)
             content()
-        } header: {
-            GroupLabel(title: title)
-                .textCase(nil)
-                .listRowInsets(EdgeInsets(top: Theme.Spacing.lg, leading: Theme.Spacing.lg,
-                                          bottom: Theme.Spacing.xs, trailing: Theme.Spacing.lg))
         }
     }
 }

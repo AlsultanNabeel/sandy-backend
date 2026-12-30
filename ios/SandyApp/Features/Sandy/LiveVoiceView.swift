@@ -15,7 +15,7 @@ struct LiveVoiceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SandyScene(mood: mood, play: live.scene, height: 370, loudness: { live.loudness })
+            SandyScene(mood: mood, play: live.scene, height: 340, loudness: { live.loudness })
             statusLabel
             captions
             Spacer(minLength: Theme.Spacing.md)

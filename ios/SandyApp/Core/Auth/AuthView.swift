@@ -12,7 +12,7 @@ struct AuthView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
-                SandyScene(mood: "happy", play: SandyPlay(name: "welcome", id: 1))
+                SandyScene(mood: "happy")
                 VStack(spacing: Theme.Spacing.sm) {
                     Image(lang.lang == .ar ? "WordArabic" : "WordEnglish")
                         .resizable()
