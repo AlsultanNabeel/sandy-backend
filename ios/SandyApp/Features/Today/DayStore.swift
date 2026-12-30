@@ -36,6 +36,7 @@ final class DayStore: ObservableObject {
     func reload(_ state: AppState) async {
         let api = state.api
         let day = shows("sandy_line", "up_next", "rest_of_day", "anytime")
+        let waiting = state.showsHub && shows("waiting")
         async let a: Void = day ? tasks.load(api: api) : ()
         async let b: Void = shows("sandy_line", "habits") ? habits.load(api: api) : ()
         async let c: Void = day ? reminders.load(api: api) : ()
@@ -45,7 +46,7 @@ final class DayStore: ObservableObject {
         async let f: Void = only == nil ? LifeStatsStore.shared.load(api: api) : ()
         // Once a day; a fetch that failed is tried again on the next reload.
         async let g: Void = shows("sandy_line") ? nudge.loadIfNeeded(api: api) : ()
-        async let h: Void = state.showsHub && shows("waiting") ? hub.refresh(api: api) : ()
+        async let h: Void = waiting ? hub.refresh(api: api) : ()
         _ = await (a, b, c, d, e, f, g, h)
         // Only a real answer moves the buttons: a failed read keeps what was known.
         if only == nil, devices.notice.isEmpty {

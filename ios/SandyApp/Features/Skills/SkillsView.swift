@@ -18,7 +18,7 @@ struct SkillsView: View {
                     EmptyStage(line: lang.s("skills.empty"))
                 }
                 ForEach(store.skills) { skill in
-                    NavigationLink {
+                    SandyListLink {
                         SkillDetailView(skillId: skill.id, store: store)
                     } label: {
                         row(skill)

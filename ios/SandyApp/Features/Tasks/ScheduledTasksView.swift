@@ -18,7 +18,7 @@ struct ScheduledTasksView: View {
                     EmptyStage(line: lang.s("tasks.empty"))
                 }
                 ForEach(store.tasks) { task in
-                    NavigationLink {
+                    SandyListLink {
                         ScheduledTaskView(taskId: task.id, store: store)
                     } label: {
                         row(task)

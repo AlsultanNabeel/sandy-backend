@@ -253,7 +253,7 @@ private struct BoardVersionsSheet: View {
         NavigationStack {
             SandyList {
                 ForEach(kept) { v in
-                    NavigationLink {
+                    SandyListLink {
                         BoardVersionView(store: store, boardID: boardID, version: v.version,
                                          current: v.version == store.board?.version) { dismiss() }
                     } label: {

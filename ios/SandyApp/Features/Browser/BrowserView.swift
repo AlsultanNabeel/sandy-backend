@@ -53,7 +53,7 @@ struct BrowserView: View {
             if !store.jobs.isEmpty {
                 SandySection(lang.s("browser.live")) {
                     ForEach(store.jobs) { job in
-                        NavigationLink {
+                        SandyListLink {
                             LiveBrowserView(jobId: job.id)
                         } label: {
                             SandyRow(icon: "eye", title: job.site, value: lang.s("browser.status." + job.status))
@@ -154,8 +154,7 @@ private struct SiteRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             SandyRow(icon: "globe", title: site.site, value: site.signedIn ? lang.s("browser.signedIn") : nil)
             SandySegments(options: BrowserSite.levels.map { ($0, lang.s("browser.level." + $0)) }, picked: Binding(
-                get: { site.level },
-                set: { new in Task { await store.setLevel(new, site: site.site, api: state.api) } }))
+                get: { site.level }, set: { setLevel($0) }))
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(lang.s("browser.level"))
             if site.signedIn {
@@ -166,6 +165,10 @@ private struct SiteRow: View {
             hosts(site.refused, title: "browser.refused", site: site.site)
         }
         .padding(.vertical, Theme.Spacing.xs)
+    }
+
+    private func setLevel(_ new: String) {
+        Task { await store.setLevel(new, site: site.site, api: state.api) }
     }
 
     /// His answers about the other addresses the site talks to (allowed, or told no), each forgotten here.

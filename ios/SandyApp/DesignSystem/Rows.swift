@@ -242,6 +242,20 @@ struct SandyList<Content: View>: View {
     }
 }
 
+/// A row of such a list that opens a page. A list draws an arrow of its own beside a link, so the
+/// link lies unseen behind the row.
+struct SandyListLink<Destination: View, Label: View>: View {
+    @ViewBuilder let destination: () -> Destination
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        label()
+            .background { NavigationLink { destination() } label: { EmptyView() }.opacity(0) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
 /// A named part of such a list.
 struct SandySection<Content: View>: View {
     let title: String
@@ -271,7 +285,6 @@ private extension View {
             .scrollContentBackground(.hidden)
             .background(SandyBackground())
             .environment(\.defaultMinListRowHeight, 44)
-            .navigationLinkIndicatorVisibility(.hidden)
     }
 }
 
