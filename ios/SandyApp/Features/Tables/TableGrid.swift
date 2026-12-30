@@ -13,7 +13,7 @@ struct TableGrid: View {
     var remove: ((TableRow) -> Void)?
     var moreFailed = false
     var more: () async -> Void = {}
-    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 48
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     private var first: TableField? { TablesStore.pinned(in: table) }
@@ -35,20 +35,19 @@ struct TableGrid: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             fixed
-            Rectangle().fill(Theme.Colors.hairline).frame(width: 1)
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) { ForEach(rest) { header($0) } }
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                    ForEach(rows) { row in
                         HStack(spacing: 0) {
                             ForEach(rest) { f in
                                 TableCell(field: f, value: row.values[f.id])
-                                    .font(Theme.Typography.callout)
+                                    .font(Theme.Typography.label)
                                     .frame(width: width(f), height: rowHeight,
                                            alignment: f.type == "number" ? .trailing : .leading)
                             }
                         }
-                        .background(stripe(i))
+                        .background(line)
                         .contentShape(Rectangle())
                         .onTapGesture { open(row) }
                         .contextMenu { delete(row) }
@@ -67,10 +66,9 @@ struct TableGrid: View {
                 header(first)
             } else {
                 Text(verbatim: "#")
-                    .font(Theme.Typography.caption.weight(.semibold))
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .font(Theme.Typography.label)
+                    .foregroundColor(Theme.Colors.quiet)
                     .frame(width: numberWidth, height: rowHeight)
-                    .background(Theme.Colors.surface)
                     .accessibilityLabel(lang.s("tables.rowNumber"))
             }
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
@@ -78,16 +76,16 @@ struct TableGrid: View {
                     Group {
                         if let first {
                             TableCell(field: first, value: row.values[first.id])
-                                .font(Theme.Typography.callout.weight(.semibold))
+                                .font(Theme.Typography.strong)
                                 .frame(width: width(first), height: rowHeight, alignment: .leading)
                         } else {
                             Text(verbatim: AppLocale.number(i + 1))
-                                .font(Theme.Typography.caption).monospacedDigit()
-                                .foregroundColor(Theme.Colors.secondaryText)
+                                .font(Theme.Typography.quiet).monospacedDigit()
+                                .foregroundColor(Theme.Colors.quiet)
                                 .frame(width: numberWidth, height: rowHeight)
                         }
                     }
-                    .background(stripe(i))
+                    .background(line)
                 }
                 .buttonStyle(.plain)
                 .contextMenu { delete(row) }
@@ -105,23 +103,23 @@ struct TableGrid: View {
             HStack(spacing: 4) {
                 Text(f.name).lineLimit(1)
                 if sortField == f.id {
-                    Image(systemName: sortDown ? "chevron.down" : "chevron.up").font(.caption2.weight(.bold))
+                    Image(systemName: sortDown ? "chevron.down" : "chevron.up").symbol(11, weight: .bold)
                 }
             }
-            .font(Theme.Typography.caption.weight(.semibold))
-            .foregroundColor(sortField == f.id ? Theme.Colors.accent : Theme.Colors.secondaryText)
+            .font(Theme.Typography.label)
+            .foregroundColor(sortField == f.id ? Theme.Colors.ice : Theme.Colors.quiet)
             .padding(.horizontal, Theme.Spacing.sm)
             .frame(width: width(f), height: rowHeight, alignment: f.type == "number" ? .trailing : .leading)
-            .background(Theme.Colors.surface)
-        }
+            }
         .buttonStyle(.plain)
         .accessibilityLabel(f.name)
         .accessibilityValue(sortField == f.id ? lang.s(sortDown ? "tables.sortedDown" : "tables.sortedUp") : "")
         .accessibilityHint(lang.s("tables.sortHint"))
     }
 
-    private func stripe(_ i: Int) -> Color {
-        i.isMultiple(of: 2) ? Color.clear : Theme.Colors.surface.opacity(0.45)
+    /// The line over a row.
+    private var line: some View {
+        Rectangle().fill(Theme.Colors.line).frame(height: 1).frame(maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder
@@ -157,14 +155,14 @@ struct MoreRows: View {
         if failed {
             Button { Task { await more() } } label: {
                 Image(systemName: "arrow.clockwise")
-                    .foregroundColor(Theme.Colors.accent)
+                    .foregroundColor(Theme.Colors.ice)
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(lang.s("common.retry"))
         } else {
             // Still on screen after a page (a short one, or a search): the next one is read too.
-            ProgressView().task(id: have) { await more() }
+            LoadingDots().task(id: have) { await more() }
         }
     }
 }
@@ -182,19 +180,19 @@ private struct TableCell: View {
                 switch (field.type, value) {
                 case (_, .bool(let yes)):
                     Image(systemName: yes ? "checkmark" : "minus")
-                        .foregroundColor(yes ? Theme.Colors.success : Theme.Colors.tertiaryText)
+                        .foregroundColor(yes ? Theme.Colors.ice : Theme.Colors.quiet)
                 case ("choice", _):
                     Text(TablesStore.plain(value))
-                        .font(Theme.Typography.caption)
+                        .font(Theme.Typography.quiet)
                         .padding(.horizontal, Theme.Spacing.sm).padding(.vertical, 2)
-                        .background(Capsule().fill(Theme.Colors.surface))
+                        .background(Capsule().fill(Theme.Colors.surface2))
                 case ("rating", _):
-                    Text(TablesStore.shown(value, field: field)).foregroundColor(Theme.Colors.accent)
+                    Text(TablesStore.shown(value, field: field)).foregroundColor(Theme.Colors.ice)
                 case ("number", _):
                     Text(TablesStore.shown(value, field: field)).monospacedDigit()
-                        .foregroundColor(Theme.Colors.primaryText)
+                        .foregroundColor(Theme.Colors.text)
                 default:
-                    Text(TablesStore.shown(value, field: field)).foregroundColor(Theme.Colors.primaryText)
+                    Text(TablesStore.shown(value, field: field)).foregroundColor(Theme.Colors.text)
                 }
             }
         }
@@ -214,8 +212,8 @@ struct TableRowLine: View {
         let title = TablesStore.title(row, in: table)
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(title.text)
-                .font(Theme.Typography.body.weight(.semibold))
-                .foregroundColor(Theme.Colors.primaryText)
+                .font(Theme.Typography.strong)
+                .foregroundColor(Theme.Colors.text)
             HStack(spacing: Theme.Spacing.sm) {
                 ForEach(table.fields.filter { $0.id != table.keyField && $0.id != title.field }) { f in
                     if let value = row.values[f.id], value != .null {
@@ -233,16 +231,16 @@ struct TableRowLine: View {
         switch f.type {
         case "rating":
             Text(TablesStore.shown(value, field: f))
-                .font(Theme.Typography.caption).foregroundColor(Theme.Colors.accent)
+                .font(Theme.Typography.quiet).foregroundColor(Theme.Colors.ice)
                 .accessibilityLabel("\(f.name) \(TablesStore.plain(value))")
         case "choice":
             Text(TablesStore.plain(value))
-                .font(Theme.Typography.caption)
+                .font(Theme.Typography.quiet)
                 .padding(.horizontal, Theme.Spacing.sm).padding(.vertical, 2)
-                .background(Capsule().fill(Theme.Colors.surface))
+                .background(Capsule().fill(Theme.Colors.surface2))
         default:
             Text("\(f.name): \(TablesStore.shown(value, field: f))")
-                .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+                .font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
                 .lineLimit(1)
         }
     }

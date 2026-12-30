@@ -194,7 +194,7 @@ final class ItemsStore: LoadableStore {
     func addWithUndo(api: APIClient, text: String) async {
         let id = await add(api: api, text: text)
         UndoCenter.shared.offer(String(format: LanguageManager.shared.s("blocks.addedToast"), text),
-                                icon: "plus.circle.fill",
+                                icon: "plus.circle",
                                 undo: { self.takeBack(api: api, id: id) })
     }
 
@@ -341,7 +341,7 @@ final class ItemsStore: LoadableStore {
     /// store, like a delete's does: its screen may close before «تراجع» is tapped.
     private func offerUndo(api: APIClient, _ item: ListItem) {
         UndoCenter.shared.offer(String(format: LanguageManager.shared.s("blocks.doneToast"), item.text),
-                                icon: "checkmark.circle.fill",
+                                icon: "checkmark.circle",
                                 undo: { self.undoDone(api: api, item) })
     }
 

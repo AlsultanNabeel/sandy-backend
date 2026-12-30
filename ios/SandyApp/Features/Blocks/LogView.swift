@@ -7,11 +7,12 @@ struct LogView: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var kinds = KindsStore.shared
     @StateObject private var store: LogStore
-    /// The My Life tab: the cards and search above the log.
+    /// «كل حياتي»: everything he keeps, and the search over all of it, above the log.
     private let isLife: Bool
 
-    init(kind: String? = nil, isLife: Bool = false) {
+    init(kind: String? = nil, isLife: Bool = false, searching: Bool = false) {
         _store = StateObject(wrappedValue: LogStore(kind: kind))
+        _searching = State(initialValue: searching)
         self.isLife = isLife
     }
     @State private var adding = false
@@ -20,10 +21,10 @@ struct LogView: View {
     @State private var summarizing = false
     @State private var bringing = false
     @State private var search = ""
+    @State private var searching: Bool
     @ObservedObject private var lifeStats = LifeStatsStore.shared
-    @State private var spending: SpendingOpen?
     @State private var route: LifeRoute?
-    /// My Life's search also looks in lists, reminders, people and tables.
+    /// The search of «كل حياتي» also looks in lists, reminders, people and tables.
     @StateObject private var lifeSearch = LifeSearchStore()
 
     private var query: String { search.trimmingCharacters(in: .whitespaces) }
@@ -47,35 +48,28 @@ struct LogView: View {
     }
 
     private var title: String {
-        if isLife { return lang.s("life.title") }
+        if isLife { return lang.s("life.all") }
         return store.kind.map { kinds.kindOrBare($0, .log).label(lang.lang) } ?? lang.s("life.title")
     }
 
     var body: some View {
-        List {
+        SandyList {
             if isLife {
                 if query.isEmpty {
-                    // The built-in page `life`: whatever he put above his cards (`LifePageCanvas`).
-                    LifePageCanvas().blockRow()
-                    LifeCards(stats: lifeStats.stats, projects: lifeStats.projects,
-                              route: $route) { spending = SpendingOpen() }
-                    Text(lang.s("life.log"))
-                        .scaledFont(13, weight: .semibold)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                        .padding(.top, Theme.Spacing.md)
-                        .accessibilityAddTraits(.isHeader)
-                        .blockRow()
+                    // The built-in page `life`: whatever he put above his rows (`LifePageCanvas`).
+                    LifePageCanvas()
+                    LifeRows(stats: lifeStats.stats, projects: lifeStats.projects, route: $route)
+                    GroupLabel(title: lang.s("life.log")).padding(.top, Theme.Spacing.lg)
                 } else {
-                    LifeSearchResults(found: lifeSearch.found).blockRow()
+                    LifeSearchResults(found: lifeSearch.found)
                 }
-                filters.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                filters.listRowInsets(EdgeInsets())
             }
-            BlockNotices(store: store).blockRow()
+            BlockNotices(store: store)
             if shown.isEmpty && store.loading && !store.hasSnapshot {
-                SkeletonList().blockRow()
+                SkeletonList()
             } else if shown.isEmpty && !store.loading {
-                LivelyEmptyState(line: lang.s("blocks.emptyLog")).blockRow()
+                EmptyStage(line: lang.s("blocks.emptyLog"))
             }
             ForEach(LogLine.lines(of: shown)) { line in
                 // One view a line, always: with a title or a day's rows behind an `if` or a loop
@@ -86,7 +80,6 @@ struct LogView: View {
                     case .entry(let entry): row(entry)
                     }
                 }
-                .blockRow()
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     if case .entry(let entry) = line {
                         Button(role: .destructive) { store.delete(api: state.api, entry) } label: {
@@ -95,21 +88,19 @@ struct LogView: View {
                     }
                 }
             }
-            if store.hasOlder, query.isEmpty { olderButton.blockRow() }
+            if store.hasOlder, query.isEmpty { olderButton }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
         // Always shown: a search field that slides in on the same pull as the refresh
         // made the list jump.
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+        .searchable(text: $search, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: lang.s(isLife ? "life.search" : "blocks.search"))
-        .bubble(item: $spending) { _, close in SpendingCard(dismiss: close) }
         .navigationDestination(item: $route) { $0.destination }
         .navigationTitle(title)
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) { summaryMenu }
+            ToolbarItem(placement: .navigationBarTrailing) { summaryMenu }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button { adding = true } label: { Image(systemName: "plus.circle.fill") }
+                Button { adding = true } label: { Image(systemName: "plus").cornerButton() }
+                    .accessibilityLabel(lang.s("a11y.add"))
             }
         }
         .task {
@@ -138,19 +129,8 @@ struct LogView: View {
             guard !Task.isCancelled else { return }
             await lifeSearch.search(api: state.api, query, lists: kinds.lists.map(\.name))
         }
-        .sheet(isPresented: $adding) {
-            BlockAddSheet {
-                BlockDetailCard(subject: .entry(LogEntry.blank(kind: store.kind ?? "note")), title: title,
-                                isNew: true, logKinds: kinds.logKinds,
-                                save: { new in
-                                    Task { _ = await store.add(api: state.api, kind: new.kind, text: new.trimmed,
-                                                               amount: new.expenseAmount, currency: new.expenseCurrency,
-                                                               category: new.expenseCategory, at: new.time) }
-                                }, dismiss: { adding = false })
-            }
-            .environmentObject(lang)
-        }
-        .bubble(item: $editing) { entry, close in
+        .sheet(isPresented: $adding) { LogAddSheet(store: store, title: title) }
+        .smallSheet(item: $editing) { entry, close in
             BlockDetailCard(subject: .entry(entry), title: kinds.kindOrBare(entry.kind, .log).label(lang.lang),
                             save: { new in
                                 store.update(api: state.api, entry, text: new.trimmed, amount: new.expenseAmount,
@@ -176,11 +156,7 @@ struct LogView: View {
             if !cal.isDate(day, equalTo: Date(), toGranularity: .year) { style = style.year() }
             text = day.formatted(style)
         }
-        return Text(text)
-            .font(Theme.Typography.subheadline.weight(.semibold))
-            .foregroundColor(Theme.Colors.secondaryText)
-            .padding(.top, Theme.Spacing.sm)
-            .accessibilityAddTraits(.isHeader)
+        return GroupLabel(title: text).padding(.top, Theme.Spacing.md)
     }
 
     private var filters: some View {
@@ -189,7 +165,7 @@ struct LogView: View {
                 chip(nil, title: lang.s("blocks.all"), icon: "square.grid.2x2")
                 ForEach(kinds.logKinds) { k in chip(k.name, title: k.label(lang.lang), icon: k.icon) }
             }
-            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.horizontal, Theme.Spacing.lg)
             .padding(.vertical, Theme.Spacing.sm)
         }
     }
@@ -197,14 +173,9 @@ struct LogView: View {
     private func chip(_ name: String?, title: String, icon: String) -> some View {
         let on = store.kind == name
         return Button { store.kind = name } label: {
-            Label(title, systemImage: icon)
-                .font(Theme.Typography.caption)
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, Theme.Spacing.sm)
-                .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-                .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface.opacity(0.6)))
+            Label(title, systemImage: icon).chip(on)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
     }
 
     private var olderButton: some View {
@@ -215,12 +186,9 @@ struct LogView: View {
                 bringing = false
             }
         } label: {
-            Group { if bringing { LoadingDots() } else { Text(lang.s("blocks.older")) } }
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.accent)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            if bringing { LoadingDots() } else { Text(lang.s("blocks.older")) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.sandyLink)
         .disabled(bringing)
     }
 
@@ -233,12 +201,11 @@ struct LogView: View {
             if summarizing {
                 LoadingDots()
             } else {
-                Label(lang.s("blocks.summarize"), systemImage: "sparkles")
-                    .labelStyle(.titleAndIcon)
-                    .font(Theme.Typography.callout)
+                Image(systemName: "sparkles").cornerButton()
             }
         }
         .disabled(summarizing)
+        .accessibilityLabel(lang.s("blocks.summarize"))
     }
 
     private func summarize(_ period: String) {
@@ -261,38 +228,40 @@ struct LogView: View {
 
     private func row(_ entry: LogEntry) -> some View {
         let k = kinds.kind(entry.kind, .log)
-        return HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            KindIcon(symbol: entry.kind == "expense" ? ExpenseCategory.icon(entry.category) : k?.icon ?? "circle",
-                     color: Theme.Kinds.color(entry.kind))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.text).font(Theme.Typography.body).foregroundColor(Theme.Colors.primaryText)
-                HStack(spacing: Theme.Spacing.sm) {
-                    if let k { Text(k.label(lang.lang)) }
-                    if let at = NotificationManager.parseISO(entry.at ?? "") {
-                        Text(at.formatted(Date.FormatStyle(date: .omitted, time: .shortened)
-                            .locale(AppLocale.current)))
-                    }
-                }
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-            }
-            Spacer(minLength: 0)
-            if let money = Self.money(entry, mine: lifeStats.stats.currency) {
-                Text(money)
-                    .font(Theme.Typography.headline)
-                    .multilineTextAlignment(.trailing)
-                    .foregroundColor(Theme.Colors.success)
-            }
+        let time = NotificationManager.parseISO(entry.at ?? "").map {
+            $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(AppLocale.current))
         }
-        .contentShape(Rectangle())
+        return SandyRow(icon: entry.kind == "expense" ? ExpenseCategory.icon(entry.category) : k?.icon ?? "circle",
+                        title: entry.text,
+                        detail: [k?.label(lang.lang), time].compactMap { $0 }.joined(separator: " · "),
+                        value: Self.money(entry, mine: lifeStats.stats.currency))
         .onTapGesture { editing = entry }
-        .blockCard()
         .rowAccessibility(label: [k?.label(lang.lang) ?? "", entry.text,
                                   Self.money(entry, mine: lifeStats.stats.currency) ?? "",
                                   BlockDate.text(entry.at) ?? ""]
                                     .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
                           hint: lang.s("a11y.rowHint"), open: { editing = entry },
                           actions: [(lang.s("a11y.delete"), { store.delete(api: state.api, entry) })])
+    }
+}
+
+/// Something that happened, written by hand: what, how much, and when.
+struct LogAddSheet: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    let store: LogStore
+    let title: String
+
+    var body: some View {
+        BlockAddSheet {
+            BlockDetailCard(subject: .entry(LogEntry.blank(kind: store.kind ?? "note")), title: title,
+                            isNew: true, logKinds: KindsStore.shared.logKinds,
+                            save: { new in
+                                Task { _ = await store.add(api: state.api, kind: new.kind, text: new.trimmed,
+                                                           amount: new.expenseAmount, currency: new.expenseCurrency,
+                                                           category: new.expenseCategory, at: new.time) }
+                            }, dismiss: { dismiss() })
+        }
     }
 }
 
@@ -328,39 +297,24 @@ private struct SummaryText: Identifiable {
     var id: String { text }
 }
 
-/// A summary Sandy wrote, as a card with her face on it.
+/// A summary Sandy wrote.
 private struct SummarySheet: View {
     @EnvironmentObject var lang: LanguageManager
     let text: String
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    SandyAvatar(size: 36, mood: "focused")
-                    Text(lang.s("blocks.summaryTitle"))
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                    Spacer()
-                    ShareLink(item: text) { Image(systemName: "square.and.arrow.up") }
-                        .foregroundColor(Theme.Colors.accent)
-                }
-                Text(text)
-                    .scaledFont(17, design: .rounded)
-                    .lineSpacing(6)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(Theme.Spacing.lg)
+        SandySheet(title: lang.s("blocks.summaryTitle")) {
+            Text(text)
+                .lineSpacing(6)
+                .foregroundColor(Theme.Colors.text)
+                .textSelection(.enabled)
+            ShareLink(item: text) { Label(lang.s("chat.share"), systemImage: "square.and.arrow.up") }
+                .buttonStyle(.sandySecond)
         }
-        .background(SandyBackground())
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }
 
-/// «🔥 سلسلة ٥ أيام · ١٢ يوم التزام»: days on which every habit due was kept.
+/// «سلسلة ٥ أيام · ١٢ يوم التزام»: days on which every habit due was kept.
 struct HabitProgressLine: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var habits: ItemsStore
@@ -372,13 +326,13 @@ struct HabitProgressLine: View {
         let streak = progress.streak(todayComplete: done)
         let committed = progress.committed(todayComplete: done)
         HStack(spacing: Theme.Spacing.sm) {
-            Label(lang.n("blocks.habitStreak", streak), systemImage: "flame.fill")
-                .foregroundColor(streak > 0 ? Theme.Colors.warn : Theme.Colors.tertiaryText)
-            Text("·").foregroundColor(Theme.Colors.tertiaryText)
+            Label(lang.n("blocks.habitStreak", streak), systemImage: "flame")
+                .foregroundColor(streak > 0 ? Theme.Colors.ice : Theme.Colors.quiet)
+            Text("·").foregroundColor(Theme.Colors.quiet)
             Text(lang.n("blocks.habitCommitted", committed))
-                .foregroundColor(Theme.Colors.secondaryText)
+                .foregroundColor(Theme.Colors.quiet)
         }
-        .font(Theme.Typography.caption.weight(.semibold))
+        .font(Theme.Typography.quiet)
         .contentTransition(.numericText())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(format: lang.s("a11y.habitProgress"),

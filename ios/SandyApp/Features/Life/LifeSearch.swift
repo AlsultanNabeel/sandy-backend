@@ -116,71 +116,43 @@ struct LifeSearchResults: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             if !found.people.isEmpty {
-                group(lang.s("life.people")) {
+                SandyGroup(title: lang.s("life.people")) {
                     ForEach(found.people) { p in
-                        link(p.name, detail: p.line, symbol: "person.fill", color: Theme.Kinds.people) {
+                        link(p.name, detail: p.line, symbol: "person") {
                             PeopleView()
                         }
                     }
                 }
             }
             if !found.items.isEmpty {
-                group(lang.s("life.lists")) {
+                SandyGroup(title: lang.s("life.lists")) {
                     ForEach(found.items) { item in
                         let kind = kinds.kindOrBare(item.list, .list)
-                        link(item.text, detail: kind.label(lang.lang), symbol: kind.icon,
-                             color: Theme.Kinds.color(item.list)) { ItemsView(kind: kind) }
+                        link(item.text, detail: kind.label(lang.lang), symbol: kind.icon) { ItemsView(kind: kind) }
                     }
                 }
             }
             if !found.reminders.isEmpty {
-                group(lang.s("blocks.reminders")) {
+                SandyGroup(title: lang.s("blocks.reminders")) {
                     ForEach(found.reminders) { r in
-                        link(r.text, detail: BlockDate.text(r.fireAt), symbol: "bell.fill",
-                             color: Theme.Kinds.reminders) { SchedulesView(kind: r.kind) }
+                        link(r.text, detail: BlockDate.text(r.fireAt), symbol: "bell") { SchedulesView(kind: r.kind) }
                     }
                 }
             }
             if !found.tables.isEmpty {
-                group(lang.s("life.tablesPages")) {
+                SandyGroup(title: lang.s("life.tablesPages")) {
                     ForEach(found.tables) { t in
                         link(t.name, detail: lang.n("tables.rows", t.rows),
-                             symbol: "tablecells", color: Theme.Kinds.money) { TablesIndexView() }
+                             symbol: "tablecells") { TablesIndexView() }
                     }
                 }
             }
         }
     }
 
-    private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .scaledFont(13, weight: .semibold)
-                .foregroundColor(Theme.Colors.tertiaryText)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) { content() }
-                .padding(.horizontal, Theme.Spacing.md)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Theme.Colors.card))
-        }
-    }
-
-    private func link<Destination: View>(_ title: String, detail: String?, symbol: String, color: Color,
+    private func link<Destination: View>(_ title: String, detail: String?, symbol: String,
                                          @ViewBuilder to destination: @escaping () -> Destination) -> some View {
-        NavigationLink { destination() } label: {
-            HStack(spacing: Theme.Spacing.md) {
-                KindIcon(symbol: symbol, color: color)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Theme.Typography.body).foregroundColor(Theme.Colors.primaryText)
-                    if let detail, !detail.isEmpty {
-                        Text(detail).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        NavigationLink { destination() } label: { SandyRow(icon: symbol, title: title, detail: detail) }
+            .buttonStyle(.plain)
     }
 }

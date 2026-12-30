@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// His tables in «حياتي»: one card each (its name and how many rows), and a card for a new one.
-struct TablesCards: View {
+/// His tables: a row each (its name and how many rows), and one that makes a new one.
+struct TableRows: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @StateObject private var store = TablesStore()
@@ -11,13 +11,12 @@ struct TablesCards: View {
         Group {
             ForEach(store.tables) { t in
                 NavigationLink { TableView(store: store, tableID: t.id) } label: {
-                    TableCard(icon: "tablecells", title: t.name,
-                              detail: lang.n("tables.rows", t.rows))
+                    SandyRow(icon: "tablecells", title: t.name, value: lang.n("tables.rows", t.rows))
                 }
                 .buttonStyle(.plain)
             }
             Button { making = true } label: {
-                TableCard(icon: "plus.rectangle.on.rectangle", title: lang.s("tables.new"), detail: "")
+                SandyRow(icon: "plus", title: lang.s("tables.new"), value: nil)
             }
             .buttonStyle(.plain)
         }
@@ -31,31 +30,6 @@ struct TablesCards: View {
         .sheet(isPresented: $making) {
             TableSchemaSheet(store: store, table: nil).environmentObject(lang)
         }
-    }
-}
-
-struct TableCard: View {
-    let icon: String
-    let title: String
-    let detail: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Image(systemName: icon)
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
-            Text(title)
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.primaryText)
-                .lineLimit(1)
-            if !detail.isEmpty {
-                Text(detail).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
-            }
-        }
-        .frame(width: 84 * DisplaySettings.shared.elementScale, alignment: .leading)
-        .padding(Theme.Spacing.sm + 2)
-        .cardSurface(cornerRadius: Theme.Radius.card)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -102,14 +76,15 @@ struct TableView: View {
         Group {
             if asCards { cards } else { grid }
         }
+        .background(SandyBackground())
         .searchable(text: $search, prompt: lang.s("tables.search"))
         .navigationTitle(table?.name ?? "")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button { adding = true } label: { Image(systemName: "plus.circle.fill") }
+                Button { adding = true } label: { Image(systemName: "plus").cornerButton() }
                     .accessibilityLabel(lang.s("tables.addRow"))
             }
-            ToolbarItem(placement: .navigationBarLeading) { menu }
+            ToolbarItem(placement: .navigationBarTrailing) { menu }
         }
         .task { await store.open(tableID, api: state.api) }
         // A search or a sort looks in every row, so the pages left are read.
@@ -146,14 +121,14 @@ struct TableView: View {
     @ViewBuilder
     private var notice: some View {
         if !store.notice.isEmpty {
-            Text(store.notice).font(Theme.Typography.callout).foregroundColor(Theme.Colors.secondaryText)
+            QuietNote(store.notice)
         }
     }
 
     @ViewBuilder
     private var empty: some View {
         if shown.isEmpty && !store.loading && !store.hasMore {
-            LivelyEmptyState(line: lang.s("tables.emptyRows"))
+            EmptyStage(line: lang.s("tables.emptyRows"))
         }
     }
 
@@ -173,7 +148,7 @@ struct TableView: View {
     }
 
     private var cards: some View {
-        List {
+        SandyList {
             notice
             if let table {
                 empty
@@ -192,7 +167,6 @@ struct TableView: View {
                 }
             }
         }
-        .listStyle(.plain)
     }
 
     private var menu: some View {
@@ -223,7 +197,7 @@ struct TableView: View {
                 Label(lang.s("tables.versions"), systemImage: "clock.arrow.circlepath")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis").cornerButton()
         }
         .accessibilityLabel(lang.s("tables.more"))
     }
@@ -264,21 +238,22 @@ private struct TableVersionsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            SandyList {
                 Section {
-                    Button(lang.s("tables.restore")) { asking = true }
-                } footer: { Text(lang.s("tables.restoreHint")) }
-                Section(lang.s("tables.versions")) {
+                    Button(lang.s("tables.restore")) { asking = true }.buttonStyle(.sandySecond)
+                    QuietNote(lang.s("tables.restoreHint"))
+                }
+                SandySection(lang.s("tables.versions")) {
                     if kept.isEmpty {
                         Text(lang.s(failed ? "boards.versionsFailed" : "tables.noVersions"))
-                            .foregroundColor(Theme.Colors.secondaryText)
+                            .foregroundColor(Theme.Colors.quiet)
                     }
                     ForEach(kept) { v in
                         VStack(alignment: .leading) {
                             Text(String(format: lang.s("tables.version"), AppLocale.number(v.version)))
-                                .font(Theme.Typography.callout.weight(.semibold))
+                                .font(Theme.Typography.strong)
                             Text((v.fields ?? []).map(\.name).joined(separator: lang.s("common.listSeparator")))
-                                .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+                                .font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
                         }
                     }
                 }
