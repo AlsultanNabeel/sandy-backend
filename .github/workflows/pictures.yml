@@ -28,4 +28,4 @@ jobs:
         if: always()
         run: |
           cd /tmp/snaps
-          for f in *.png; do sips -Z 700 -s format jpeg -s formatOptions 60 $f --out ${f%.png}.jpg >/dev/null; echo "PIC ${f%.png}"; base64 -b 3000 -i ${f%.png}.jpg; echo "END"; done
+          for f in *.png; do sips --resampleWidth 340 -s format jpeg -s formatOptions 60 $f --out ${f%.png}.jpg >/dev/null; echo "PIC ${f%.png}"; base64 -b 3000 -i ${f%.png}.jpg; echo "END"; done

@@ -309,7 +309,7 @@ private struct BoardVersionView: View {
                 } else if failed {
                     SandyNotice(lang.s("boards.loadFailed"), kind: .gentleWarning)
                 } else {
-                    LoadingDots()
+                    LoadingDots().frame(maxWidth: .infinity)
                 }
             }
             .padding(Theme.Spacing.lg)
