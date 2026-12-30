@@ -257,51 +257,16 @@ final class LanguageManager: ObservableObject {
     }
 }
 
-// MARK: - LanguageToggle (reusable control — Profile drops it in)
+// MARK: - LanguageToggle (reusable control)
 
-/// A small segmented control switching ar ↔ en. Mirrors the web navbar language
-/// switch. Drop into any screen (e.g. ProfileView). RTL-aware via the app's
-/// layout direction. Labels show each language in its own script.
+/// Arabic or English for the whole app, each in its own script.
 struct LanguageToggle: View {
     @EnvironmentObject var lang: LanguageManager
 
     var body: some View {
-        HStack(spacing: 0) {
-            segment(title: "ع", isOn: lang.lang == .ar) { lang.setLang(.ar) }
-            segment(title: "EN", isOn: lang.lang == .en) { lang.setLang(.en) }
-        }
-        .padding(3)
-        .background(Theme.Colors.surface)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .stroke(Theme.Colors.border, lineWidth: 1)
-        )
-        .animation(Animation.easeInOut(duration: 0.2).reduced, value: lang.lang)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(lang.s("common.language"))
-    }
-
-    @ViewBuilder
-    private func segment(title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.Typography.callout)
-                .foregroundColor(isOn ? Theme.Colors.primaryText : Theme.Colors.secondaryText)
-                .padding(.vertical, Theme.Spacing.sm)
-                .padding(.horizontal, Theme.Spacing.md)
-                .frame(maxWidth: .infinity)
-                .background(
-                    Group {
-                        if isOn {
-                            Theme.Colors.card
-                        } else {
-                            Color.clear
-                        }
-                    }
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control - 3, style: .continuous))
-        }
-        .buttonStyle(.plain)
+        SandySegments(options: [(.ar, "ع"), (.en, "EN")],
+                      picked: Binding(get: { lang.lang }, set: { lang.setLang($0) }))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(lang.s("common.language"))
     }
 }

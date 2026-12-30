@@ -21,8 +21,6 @@ final class RobotStore: LoadableStore {
     /// مزاج اخترناه للتو: بيظهر فورًا لحد ما النبضة تأكّده (أو تمرق ثماني ثواني).
     @Published private var pendingMood: (mood: String, at: Date)?
 
-    private var pollTask: Task<Void, Never>?
-
     /// المزاج المعروض: المختار للتو، وإلا اللي قاله اللوح، وإلا آخر أمر محفوظ.
     var displayMood: String {
         if let p = pendingMood, Date().timeIntervalSince(p.at) < 8, live?.mood != p.mood {
@@ -39,24 +37,13 @@ final class RobotStore: LoadableStore {
         return known.isEmpty ? SandyMood.all : known
     }
 
-    /// يبدأ نبضًا لطيفًا كل خمس ثواني وهي الشاشة ظاهرة. آمن للنداء أكتر من مرّة.
-    func startLive(api: APIClient) {
-        guard pollTask == nil else { return }
-        pollTask = Task { @MainActor [weak self] in
-            await self?.loadBody(api: api)
-            while !Task.isCancelled {
-                // مرجع قوي لدورة وحدة بس، فالستور بيقدر يتحرّر بين الدورات.
-                guard let store = self else { return }
-                await store.refreshLive(api: api)
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-            }
+    /// Her state every five seconds until the caller's task ends (`RobotPulse`).
+    func follow(api: APIClient) async {
+        if face == nil { await loadBody(api: api) }
+        while !Task.isCancelled {
+            await refreshLive(api: api)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
         }
-    }
-
-    /// يوقف النبض (اختفت الشاشة أو راح التطبيق للخلفية).
-    func stopLive() {
-        pollTask?.cancel()
-        pollTask = nil
     }
 
     func refreshLive(api: APIClient) async {

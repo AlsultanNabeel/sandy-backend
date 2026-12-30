@@ -1,0 +1,33 @@
+name: Pictures of the app
+# Temporary, only on this branch: builds the app, draws its screens and keeps the pictures.
+on:
+  push:
+permissions:
+  contents: read
+concurrency:
+  group: pictures-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pictures:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Build, test and draw
+        env:
+          SANDY_SIM: iPhone 16 Pro
+          TEST_RUNNER_SANDY_SNAPS: /tmp/snaps
+        run: scripts/run_ios_tests.sh
+      - name: Every compiler word
+        if: always()
+        run: |
+          log=ios/test-results/latest/log.txt
+          grep -E "(error|warning):" "$log" | grep -v "^ld\|Pods\|SourcePackages" | sort -u > /tmp/words.txt || true
+          head -150 /tmp/words.txt
+          mkdir -p /tmp/snaps && cp /tmp/words.txt /tmp/snaps/ && cp ios/test-results/latest/failures.txt /tmp/snaps/ || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: snaps
+          path: /tmp/snaps
+          retention-days: 3
+          if-no-files-found: ignore

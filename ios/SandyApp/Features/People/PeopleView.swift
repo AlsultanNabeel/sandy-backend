@@ -9,15 +9,13 @@ struct PeopleView: View {
     @State private var editing: PersonSheet?
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
             Section {
                 if store.people.isEmpty && !store.loading {
-                    Text(lang.s("people.empty"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    EmptyStage(line: lang.s("people.empty"))
                 }
                 ForEach(store.people) { person in
                     row(person)
@@ -28,18 +26,16 @@ struct PeopleView: View {
                             Button(lang.s("people.remove"), role: .destructive) { store.remove(person, api: state.api) }
                         }
                 }
-            } footer: {
                 if !store.people.isEmpty {
-                    Text(String(format: lang.s("people.count"), number(store.people.count), number(store.max)))
+                    QuietNote(String(format: lang.s("people.count"), number(store.people.count), number(store.max)))
                 }
             }
         }
-        .overlay { if store.loading && store.people.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.people.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("people.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { editing = .add } label: { Image(systemName: "plus") }
+                Button { editing = .add } label: { Image(systemName: "plus").cornerButton() }
                     .accessibilityLabel(lang.s("people.add"))
             }
         }
@@ -54,31 +50,10 @@ struct PeopleView: View {
     }
 
     private func row(_ person: Person) -> some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            KindIcon(symbol: "person.fill", color: Theme.Kinds.people)
-            details(person)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func details(_ person: Person) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(person.name)
-                .font(Theme.Typography.body)
-                .foregroundColor(Theme.Colors.primaryText)
-            if !person.line.isEmpty {
-                Text(person.line)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-            }
-            // His newest note, from the same notes his file shows: nothing here that the file lacks.
-            if let note = person.notes.last {
-                Text(note)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-                    .lineLimit(2)
-            }
-        }
+        // His newest note, from the same notes his file shows: nothing here that the file lacks.
+        SandyRow(icon: "person", title: person.name,
+                 detail: [person.line, person.notes.last ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
+            .accessibilityElement(children: .combine)
     }
 
     private func number(_ n: Int) -> String { n.formatted(.number.locale(AppLocale.current)) }
@@ -122,42 +97,29 @@ private struct PersonEditSheet: View {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
             VStack(spacing: Theme.Spacing.sm) {
-                TextField(lang.s("people.name"), text: $name).sheetField()
-                TextField(lang.s("people.relation"), text: $relation).sheetField()
-                TextField(lang.s("people.work"), text: $work).sheetField()
+                TextField(lang.s("people.name"), text: $name).sandyField()
+                TextField(lang.s("people.relation"), text: $relation).sandyField()
+                TextField(lang.s("people.work"), text: $work).sandyField()
             }
             if !isAdd {
-                SheetSection(title: lang.s("people.notes")) {
+                SandyGroup(title: lang.s("people.notes")) {
                     ForEach(Array(notes.enumerated()), id: \.offset) { i, note in
-                        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                            Text(note)
-                                .font(Theme.Typography.body)
-                                .foregroundColor(Theme.Colors.primaryText)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button { removeNote(at: i) } label: {
-                                Image(systemName: "minus.circle.fill")
-                                    .foregroundColor(Theme.Colors.tertiaryText)
-                                    .frame(minWidth: 44, minHeight: 44)
-                            }
-                            .buttonStyle(PressScale())
-                            .accessibilityLabel(lang.s("a11y.delete"))
+                        SandyRow(title: note) {
+                            Button { removeNote(at: i) } label: { Image(systemName: "minus.circle").cornerButton() }
+                                .buttonStyle(PressScale())
+                                .accessibilityLabel(lang.s("a11y.delete"))
                         }
-                        .padding(.leading, Theme.Spacing.md)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                            .fill(Theme.Colors.surface))
                         .transition(.move(edge: .leading).combined(with: .opacity))
                     }
                     TextField(lang.s("people.addNote"), text: $newNote)
                         .submitLabel(.done)
                         .onSubmit(addNote)
-                        .sheetField()
+                        .sandyField()
                 }
                 .animation(Animation.spring(response: 0.35).reduced, value: notes)
                 if case .edit(let person) = sheet, let about = person.last?.about, !about.isEmpty {
-                    SheetSection(title: lang.s("people.lastTalked")) {
-                        Text(about)
-                            .font(Theme.Typography.body)
-                            .foregroundColor(Theme.Colors.secondaryText)
+                    SandyGroup(title: lang.s("people.lastTalked")) {
+                        QuietNote(about)
                     }
                 }
             }

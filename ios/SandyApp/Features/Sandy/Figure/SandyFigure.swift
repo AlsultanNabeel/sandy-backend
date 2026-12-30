@@ -6,7 +6,7 @@ struct SandyFigure: View {
     enum Look {
         /// Her head and shoulders in a round window into her home: small, beside words.
         case portrait
-        /// All of her on the app's own screen, light or dark.
+        /// All of her on the app's own screen.
         case whole
         /// All of her in her home, a square picture.
         case home
@@ -23,7 +23,6 @@ struct SandyFigure: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
@@ -78,9 +77,7 @@ struct SandyFigure: View {
         }
     }
 
-    private var ground: SandyPicture.Ground {
-        look != .whole ? .home : colorScheme == .light ? .light : .dark
-    }
+    private var ground: SandyPicture.Ground { look == .whole ? .screen : .home }
 
     private var pixels: Int { Int((drawn * displayScale).rounded()) }
 }

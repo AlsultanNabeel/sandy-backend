@@ -3,8 +3,8 @@ import UIKit
 import AVFAudio
 import UserNotifications
 
-/// أول تشغيل: أربع صفحات قصيرة — تعرّف على ساندي، شو بتعمل، اسمك واهتماماتك،
-/// والأذونات وقت الحاجة. العقد مع باقي التطبيق ما تغيّر: نحفظ الاسم والاهتمامات
+/// أول تشغيل: خمس صفحات قصيرة — تعرّف على ساندي، شو بتعمل، اسمك، اهتماماتك،
+/// والأذونات وقت الحاجة. كل صفحة عن إشي واحد. العقد مع باقي التطبيق ما تغيّر: نحفظ الاسم والاهتمامات
 /// عبر `saveOnboarding`، ثم `onboardingDoneCached = true` و`stage = .chat`.
 ///
 /// التنقّل بأزرار (مش سحب) عن قصد: اتجاه اللغة مفروض من البيئة، والسحب داخل
@@ -29,7 +29,7 @@ struct OnboardingView: View {
     private enum Field { case name, custom }
     enum PermissionState { case idle, granted, denied, skipped }
 
-    private let pageCount = 4
+    private let pageCount = 5
     private let namePage = 2
 
     private var trimmedName: String {
@@ -39,79 +39,41 @@ struct OnboardingView: View {
     private var isLastPage: Bool { page == pageCount - 1 }
 
     var body: some View {
-        ZStack {
-            SandyBackground()
-
-            VStack(spacing: 0) {
-                topBar
-                pageContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                bottomBar
-            }
+        pageContent
             .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-        .task {
-            await refreshNotifStatus()
-            refreshMicStatus()
-        }
-        .onAppear(perform: resume)
-        .onChange(of: draft) { _, new in new.save(userId: state.api.currentUserId) }
-        // رجعنا من نافذة الإذن أو من الإعدادات → نحدّث حالة البطاقات.
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            Task { await refreshNotifStatus() }
-            refreshMicStatus()
-        }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom) { bottomBar }
+            .background(SandyBackground())
+            .overlay(alignment: .top) { topBar }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            .task {
+                await refreshNotifStatus()
+                refreshMicStatus()
+            }
+            .onAppear(perform: resume)
+            .onChange(of: draft) { _, new in new.save(userId: state.api.currentUserId) }
+            // رجعنا من نافذة الإذن أو من الإعدادات → نحدّث حالة البطاقات.
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                Task { await refreshNotifStatus() }
+                refreshMicStatus()
+            }
     }
 
     // MARK: - الشريط العلوي
 
+    /// Back, and the language where he first meets her.
     private var topBar: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Group {
-                if page > 0 {
-                    Button(action: goBack) {
-                        Image(systemName: "chevron.backward")
-                            .accessibilityLabel(LanguageManager.shared.s("a11y.back"))
-                            .scaledFont(Theme.Icon.md, weight: .semibold)
-                            .foregroundColor(Theme.Colors.primaryText)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(LiquidGlassButtonStyle())
+        HStack {
+            if page > 0 {
+                Button(action: goBack) { Image(systemName: "chevron.backward").cornerButton() }
+                    .buttonStyle(PressScale())
                     .accessibilityLabel(lang.s("onboarding.back"))
-                    .transition(.opacity)
-                } else {
-                    Color.clear.frame(width: 44, height: 44)
-                }
             }
-            .frame(minWidth: 72, alignment: .leading)
-
             Spacer(minLength: 0)
-            LanguageToggle().frame(width: 110)
-            Spacer(minLength: 0)
-
-            Group {
-                if page < namePage {
-                    Button(action: skipToName) {
-                        Text(lang.s("onboarding.skip"))
-                            .font(.callout.weight(.medium))
-                            .foregroundColor(Theme.Colors.secondaryText)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.opacity)
-                } else {
-                    Color.clear.frame(width: 44, height: 44)
-                }
-            }
-            .frame(minWidth: 72, alignment: .trailing)
+            if page == 0 { LanguageToggle().frame(width: 116) }
         }
         .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.top, Theme.Spacing.sm)
         .animation(Animation.easeInOut(duration: 0.2).reduced, value: page)
     }
 
@@ -128,119 +90,47 @@ struct OnboardingView: View {
             switch page {
             case 0: welcomePage.transition(pageTransition)
             case 1: featuresPage.transition(pageTransition)
-            case 2: aboutPage.transition(pageTransition)
+            case 2: aboutHim.transition(pageTransition)
+            case 3: interestsPage.transition(pageTransition)
             default: permissionsPage.transition(pageTransition)
             }
         }
-        .clipped()
-    }
-
-    /// غلاف موحّد: كل صفحة بتتمرّر لو ما وسعتها الشاشة (شاشات صغيرة/خط كبير).
-    func pageScroll<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.xl) {
-                content()
-            }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.lg)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
-    }
-
-    func header(_ titleKey: String, _ bodyKey: String?) -> some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            Text(lang.s(titleKey))
-                .font(.system(.title, design: .rounded, weight: .bold))
-                .foregroundColor(Theme.Colors.primaryText)
-                .multilineTextAlignment(.center)
-            if let bodyKey {
-                Text(lang.s(bodyKey))
-                    .font(.body)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity)
     }
 
     // ١ — تعرّف على ساندي
     private var welcomePage: some View {
-        pageScroll {
-            Spacer(minLength: Theme.Spacing.lg)
-            SandyFigure(size: 200, mood: "happy")
-                .accessibilityHidden(true)
-
-            VStack(spacing: Theme.Spacing.md) {
-                Text(lang.s("onboarding.welcomeTitle"))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .multilineTextAlignment(.center)
-                Text(lang.s("onboarding.welcomeBody"))
-                    .font(.title3)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-        }
+        StagePage(mood: "happy", play: SandyPlay(name: "welcome", id: 1), title: lang.s("onboarding.welcomeTitle"),
+                  line: lang.s("onboarding.welcomeBody")) { EmptyView() }
     }
 
     // ٢ — شو بتعمل
     private var featuresPage: some View {
-        pageScroll {
-            SandyAvatar(size: 88, mood: "excited")
-                .accessibilityHidden(true)
-            header("onboarding.featuresTitle", nil)
+        StagePage(mood: "proud", title: lang.s("onboarding.featuresTitle")) {
             VStack(spacing: Theme.Spacing.md) {
-                featureRow(icon: "waveform.and.mic",
-                           title: lang.s("onboarding.featChatTitle"),
-                           body: lang.s("onboarding.featChatBody"))
-                featureRow(icon: "checklist",
-                           title: lang.s("onboarding.featTasksTitle"),
-                           body: lang.s("onboarding.featTasksBody"))
-                featureRow(icon: "house.fill",
-                           title: lang.s("onboarding.featRobotTitle"),
-                           body: lang.s("onboarding.featRobotBody"))
+                SandyRow(icon: "text.bubble", title: lang.s("onboarding.featChatTitle"),
+                         detail: lang.s("onboarding.featChatBody"))
+                SandyRow(icon: "calendar", title: lang.s("onboarding.featTasksTitle"),
+                         detail: lang.s("onboarding.featTasksBody"))
+                SandyRow(icon: "house", title: lang.s("onboarding.featRobotTitle"),
+                         detail: lang.s("onboarding.featRobotBody"))
             }
         }
     }
 
-    private func featureRow(icon: String, title: String, body: String) -> some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            iconBadge(icon)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Text(body)
-                    .font(.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+    // ٣ — اسمك
+    private var aboutHim: some View {
+        StagePage(mood: "curious", title: lang.s("onboarding.nameLabel")) {
+            TextField(lang.s("onboarding.namePlaceholder"), text: $preferredName)
+                .textContentType(.givenName)
+                .submitLabel(.next)
+                .focused($focused, equals: .name)
+                .onSubmit(goNext)
+                .sandyField()
         }
-        .sandyCard()
-        .accessibilityElement(children: .combine)
+        .scrollDismissesKeyboard(.interactively)
     }
 
-    func iconBadge(_ icon: String) -> some View {
-        Image(systemName: icon)
-            .scaledFont(Theme.Icon.md, weight: .semibold)
-            .foregroundColor(Theme.Colors.accent)
-            .frame(width: 42, height: 42)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                    .fill(Theme.Colors.accent.opacity(0.12)))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                    .stroke(Theme.Colors.border, lineWidth: 1))
-            .accessibilityHidden(true)
-    }
-
-    // ٣ — اسمك واهتماماتك
+    // ٤ — اهتماماتك
     private var suggestions: [String] { lang.list("onboarding.suggestions") }
 
     /// الاقتراحات + أي اهتمام مختار مش منها (مخصّص، أو من اللغة التانية).
@@ -248,93 +138,44 @@ struct OnboardingView: View {
         suggestions + interests.filter { !suggestions.contains($0) }
     }
 
-    private var aboutPage: some View {
-        pageScroll {
-            SandyAvatar(size: 88, mood: "curious")
-                .accessibilityHidden(true)
-            header("onboarding.title", nil)
-
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text(lang.s("onboarding.nameLabel"))
-                    .font(.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                TextField(lang.s("onboarding.namePlaceholder"), text: $preferredName)
-                    .textFieldStyle(.plain)
-                    .textContentType(.givenName)
-                    .submitLabel(.next)
-                    .focused($focused, equals: .name)
-                    .onSubmit { focused = .custom }
-                    .modifier(OnboardingField())
-            }
-
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text(lang.s("onboarding.interestsLabel"))
-                    .font(.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Text(lang.s("onboarding.interestsHint"))
-                    .font(.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-
+    private var interestsPage: some View {
+        let nothing = customInterest.trimmingCharacters(in: .whitespaces).isEmpty
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text(lang.s("onboarding.interestsLabel"))
+                        .font(Theme.Typography.title)
+                        .foregroundColor(Theme.Colors.eye)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(lang.s("onboarding.interestsHint")).foregroundColor(Theme.Colors.quiet)
+                }
                 ChipWrap(spacing: Theme.Spacing.sm) {
                     ForEach(chipItems, id: \.self) { item in
-                        chip(item)
+                        let on = interests.contains(item)
+                        Button { toggle(item) } label: { Text(item).chip(on) }
+                            .buttonStyle(PressScale())
+                            .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xs)
-                .animation(Animation.spring(response: 0.3, dampingFraction: 0.8).reduced, value: interests)
-
+                .animation(Animation.sandy.reduced, value: interests)
                 HStack(spacing: Theme.Spacing.sm) {
                     TextField(lang.s("onboarding.interestsPlaceholder"), text: $customInterest)
-                        .textFieldStyle(.plain)
                         .submitLabel(.done)
                         .focused($focused, equals: .custom)
                         .onSubmit(addCustom)
-                        .modifier(OnboardingField())
-                    Button(action: addCustom) {
-                        Image(systemName: "plus")
-                            .accessibilityLabel(LanguageManager.shared.s("a11y.add"))
-                            .scaledFont(Theme.Icon.md, weight: .bold)
-                            .foregroundColor(Theme.Colors.onAccent)
-                            .frame(width: 48, height: 48)
-                            .background(
-                                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                                    .fill(Theme.Colors.accent))
-                    }
-                    .buttonStyle(LiquidGlassButtonStyle())
-                    .disabled(customInterest.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .opacity(customInterest.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
-                    .accessibilityLabel(lang.s("onboarding.add"))
+                        .frame(minHeight: 44)
+                    Button(action: addCustom) { Image(systemName: "plus").roundButton(!nothing) }
+                        .buttonStyle(PressScale())
+                        .disabled(nothing)
+                        .accessibilityLabel(lang.s("onboarding.add"))
                 }
+                .writingField(focused == .custom)
             }
+            .padding(Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.xl)
         }
-    }
-
-    private func chip(_ item: String) -> some View {
-        let on = interests.contains(item)
-        return Button { toggle(item) } label: {
-            HStack(spacing: Theme.Spacing.xs) {
-                if on {
-                    Image(systemName: "checkmark")
-                        .font(.caption.weight(.bold))
-                }
-                Text(item)
-                    .font(.subheadline.weight(.medium))
-            }
-            .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-            .padding(.vertical, Theme.Spacing.sm)
-            .padding(.horizontal, Theme.Spacing.md)
-            .background {
-                if on {
-                    Capsule().fill(Theme.Colors.accent)
-                } else {
-                    Capsule().fill(Theme.Colors.surface)
-                }
-            }
-            .overlay(Capsule().stroke(on ? Color.clear : Theme.Colors.border, lineWidth: 1))
-        }
-        .buttonStyle(LiquidGlassButtonStyle())
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func toggle(_ item: String) {
@@ -361,30 +202,31 @@ struct OnboardingView: View {
     // MARK: - الشريط السفلي
 
     private var bottomBar: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            pageDots
-            SandyButton(title: lang.s(isLastPage ? "onboarding.save" : "onboarding.next"),
-                        systemImage: isLastPage ? "sparkles" : nil,
-                        isLoading: saving,
-                        fillWidth: true,
+        VStack(spacing: Theme.Spacing.sm) {
+            SandyButton(title: lang.s(isLastPage ? "onboarding.save" : "onboarding.next"), isLoading: saving,
                         action: goNext)
                 .disabled(!canAdvance)
-                .opacity(canAdvance ? 1 : 0.5)
+            if page < namePage {
+                Button(lang.s("onboarding.skip"), action: skipToName).buttonStyle(.sandyLink)
+            }
+            pageDots.padding(.vertical, Theme.Spacing.sm)
         }
         .padding(.horizontal, Theme.Spacing.lg)
         .padding(.top, Theme.Spacing.sm)
-        .padding(.bottom, Theme.Spacing.md)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+        .background(SandyBackground())
     }
 
     private var pageDots: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.sm) {
             ForEach(0..<pageCount, id: \.self) { i in
                 Capsule()
-                    .fill(i == page ? Theme.Colors.accent : Theme.Colors.primaryText.opacity(0.18))
-                    .frame(width: i == page ? 22 : 7, height: 7)
+                    .fill(i == page ? Theme.Colors.rim : Theme.Colors.surface2)
+                    .frame(width: i == page ? 24 : 8, height: 8)
             }
         }
-        .animation(Animation.spring(response: 0.35, dampingFraction: 0.8).reduced, value: page)
+        .animation(Animation.sandy.reduced, value: page)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(lang.s("onboarding.progress"))
         .accessibilityValue("\(page + 1) / \(pageCount)")
@@ -410,7 +252,7 @@ struct OnboardingView: View {
         forward = target > page
         Haptics.play(.selection)
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2)
-                                   : .spring(response: 0.45, dampingFraction: 0.88)) {
+                                   : Animation.sandy) {
             page = target
         }
     }
@@ -447,24 +289,5 @@ struct OnboardingView: View {
             }
             saving = false
         }
-    }
-}
-
-// MARK: - حقل إدخال
-
-/// نفس مظهر حقول شاشة الدخول: سطح داكن + حدّ كهربائي خفيف.
-private struct OnboardingField: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .font(.body)
-            .foregroundColor(Theme.Colors.primaryText)
-            .tint(Theme.Colors.accent)
-            .padding(.vertical, Theme.Spacing.md)
-            .padding(.horizontal, Theme.Spacing.md)
-            .background(Theme.Colors.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                    .stroke(Theme.Colors.border, lineWidth: 1))
     }
 }

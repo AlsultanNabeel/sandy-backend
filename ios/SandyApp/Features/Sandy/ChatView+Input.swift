@@ -9,61 +9,49 @@ extension ChatView {
             if !composer.items.isEmpty { AttachmentStrip(composer: composer) }
             if !composer.notice.isEmpty {
                 Text(composer.notice)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.warn)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.warning)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             RobotVoiceNotice()
             inputRow
         }
-        .padding(Theme.Spacing.md)
-        // The input bar: the screen's own colour with a hairline over it.
-        .background(
-            Rectangle()
-                .fill(Theme.Colors.background)
-                .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(Theme.Colors.accent.opacity(0.18)).frame(height: 1)
-                }
-        )
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.vertical, Theme.Spacing.sm)
+        .background(Theme.Colors.home.ignoresSafeArea(edges: .bottom))
     }
 
     private var editBanner: some View {
         HStack {
             // An older line: he is told what goes with it before he sends.
             Label(lang.s(store.editingOlder ? "chat.editingOlder" : "chat.editing"), systemImage: "pencil")
-                .font(Theme.Typography.caption)
-                .foregroundColor(store.editingOlder ? Theme.Colors.warn : Theme.Colors.secondaryText)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(store.editingOlder ? Theme.Colors.warning : Theme.Colors.quiet)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button(lang.s("chat.cancelEdit")) {
                 store.editing = nil
                 input = ""
             }
-            .font(Theme.Typography.caption)
-            .foregroundColor(Theme.Colors.accent)
+            .buttonStyle(.sandy(.link, wide: false))
         }
     }
 
     private var inputRow: some View {
-        HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
+        HStack(alignment: .bottom, spacing: 0) {
             AttachButton(composer: composer)
-            // His «reply on the robot» switch: she answers from the robot's speaker.
-            RobotVoiceButton(size: ChatMetrics.control)
-            if inputFocused { hideKeyboardButton } else { liveCallButton }
-
+            if inputFocused {
+                Button(action: dismissKeyboard) {
+                    Image(systemName: "keyboard.chevron.compact.down").cornerButton()
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(lang.s("common.done"))
+            }
             TextField(lang.s("chat.placeholder"), text: $input, axis: .vertical)
                 .focused($inputFocused)
-                .font(Theme.Typography.body)
                 .lineLimit(1...5)
-                .padding(.vertical, Theme.Spacing.sm)
-                .padding(.horizontal, Theme.Spacing.md)
-                .background(Theme.Colors.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
-                        .stroke(Theme.Colors.border, lineWidth: 1)
-                )
+                .frame(minHeight: 44)
+                .padding(.horizontal, Theme.Spacing.xs)
                 // إصلاح (2): Return (submit) ما يضيف سطر فاضي ولا يرسل لو النص فاضي —
                 // نطمّن أولًا ثم نرسل فقط لو في نص فعلي.
                 .onSubmit { handleReturn() }
@@ -71,118 +59,80 @@ extension ChatView {
                 .onChange(of: input) { _, value in
                     if sentEcho?.isEcho(value) == true { input = "" }
                 }
+            mainButton
+        }
+        .writingField(inputFocused, leading: Theme.Spacing.xs)
+    }
 
-            if store.replying {
-                stopButton
-            } else {
-                sendButton
+    /// The one round button at the field's end: stops a reply on its way (keeping what already
+    /// arrived), sends what is written, or calls her when nothing is.
+    @ViewBuilder private var mainButton: some View {
+        if store.replying {
+            round("stop", "a11y.stop") { store.stop(api: state.api) }
+        } else if trimmedInput.isEmpty && composer.items.isEmpty {
+            round("mic", "chat.liveCall") {
+                dismissKeyboard()
+                showLive = true
             }
+        } else {
+            // إصلاح (3): مستحيل ترسل رسالة فاضية — الزر معطّل ما لم يوجد نص فعلي.
+            round("arrow.up", "chat.send", action: send)
+                .disabled(!canSend)
+                .opacity(canSend ? 1 : 0.4)
         }
     }
 
-    /// While a reply is coming: stops it, keeping what already arrived.
-    private var stopButton: some View {
-        Button { store.stop(api: state.api) } label: {
-            ZStack {
-                Circle()
-                    .fill(Theme.Colors.accent)
-                    .frame(width: ChatMetrics.control, height: ChatMetrics.control)
-                Image(systemName: "stop.fill")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(Theme.Colors.onAccent)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(lang.s("a11y.stop"))
-    }
-
-    /// He found the menu: the tip that teaches it goes.
-    private func usedMenu() { MessageActionsTip().invalidate(reason: .actionPerformed) }
-
-    /// Copy, share and pick text on every message; write the last reply again; edit a
-    /// line of yours.
-    @ViewBuilder
-    private func menu(for m: ChatMessage) -> some View {
-        Button { usedMenu(); UIPasteboard.general.string = words(m) } label: {
-            Label(lang.s("chat.copy"), systemImage: "doc.on.doc")
-        }
-        ShareLink(item: words(m)) { Label(lang.s("chat.share"), systemImage: "square.and.arrow.up") }
-        Button { usedMenu(); selecting = SelectableMessage(text: words(m)) } label: {
-            Label(lang.s("chat.selectText"), systemImage: "selection.pin.in.out")
-        }
-        if !store.replying, !store.stopping, m.role == "sandy", m.id == store.messages.last?.id {
-            Button { usedMenu(); regenerate() } label: {
-                Label(lang.s("chat.regenerate"), systemImage: "arrow.clockwise")
-            }
-        }
-        if !store.replying, !store.stopping, store.canEdit(m) {
-            Button {
-                usedMenu()
-                sentEcho = nil              // the line he edits is no echo
-                input = m.text
-                store.editing = m.id
-                inputFocused = true
-            } label: {
-                Label(lang.s("chat.editMessage"), systemImage: "pencil")
-            }
-        }
-        if !store.replying, !store.stopping, m.offlineSince != nil {
-            Button(role: .destructive) { store.dropWaiting(state.api, m) } label: {
-                Label(lang.s("chat.offline.delete"), systemImage: "trash")
-            }
-        }
+    private func round(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).roundButton(true) }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(lang.s(label))
     }
 
     /// A message as it reads: Sandy's without its Markdown marks, his as he typed it.
-    private func words(_ m: ChatMessage) -> String {
+    func words(_ m: ChatMessage) -> String {
         m.role == "user" ? m.text : ChatMarkdown.plain(m.text)
     }
 
-    /// One message: its bubble with the long-press menu, and «أعد المحاولة» under a failed one.
+    /// One message: held down it opens what can be done with it, and what belongs to it stands under it.
     @ViewBuilder
     func messageRow(_ m: ChatMessage) -> some View {
+        let newest = m.id == store.messages.last?.id
         // Equatable row: a streamed chunk re-renders only the growing bubble.
         ChatBubbleRow(isUser: m.role == "user", text: m.role == "user" ? m.text : m.parts.shownText(m.text),
                       failed: m.failed, attachments: m.attachments,
-                      liveJob: m.liveJob, boards: m.boards, jobs: m.jobs,
-                      newest: m.id == store.messages.last?.id)
+                      liveJob: m.liveJob, boards: m.boards, jobs: m.jobs, large: newest && m.isShort)
             .equatable()
-            .contextMenu { menu(for: m) }
+            .contentShape(Rectangle())
+            .onLongPressGesture {
+                Haptics.play(.selection)
+                MessageActionsTip().invalidate(reason: .actionPerformed)
+                acting = m
+            }
             .accessibilityAction(named: lang.s("chat.copy")) { UIPasteboard.general.string = words(m) }
+            .accessibilityAction(named: lang.s("control.node.more")) { acting = m }
             .id(m.id)
         if m.role == "sandy", !m.parts.isEmpty {
-            // Under the words, in line with them (past the avatar).
             ChatPartsView(parts: m.parts, text: m.text,
                           enabled: !store.replying && !store.stopping && services.busy == nil) { part in
                 if case .send = part { speech.stopSpeaking() }
                 speak { await tapped(part, on: m.id) }
             }
-            .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
         }
         if m.role == "sandy", let heard = m.robotVoice {
-            Label(lang.s(heard.lineKey), systemImage: heard.spoken ? "hifispeaker" : "hifispeaker.slash")
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            under(lang.s(heard.lineKey), heard.spoken ? "hifispeaker" : "hifispeaker.slash")
         }
-        if let line = m.allowanceLine {
-            Label(line, systemImage: "chart.pie")
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        if let line = m.undoneLine {
-            Label(line, systemImage: "arrow.uturn.backward")
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .padding(.leading, ChatMetrics.avatar + Theme.Spacing.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-        }
+        if let line = m.allowanceLine { under(line, "chart.pie") }
+        if let line = m.undoneLine { under(line, "arrow.uturn.backward").transition(.opacity) }
         if m.failed { retryButton(m) }
+    }
+
+    /// A quiet line under one of her replies.
+    private func under(_ line: String, _ icon: String) -> some View {
+        Label(line, systemImage: icon)
+            .font(Theme.Typography.quiet)
+            .foregroundColor(Theme.Colors.quiet)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tapped(_ part: ChatPart, on id: UUID) async -> String? {
@@ -200,34 +150,40 @@ extension ChatView {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let (words, icon) = m.offlineSince == nil ? ("chat.retry", "arrow.clockwise")
                 : store.asksFirst(m) ? ("chat.offline.ask", "paperplane") : ("chat.offline.waiting", "wifi.slash")
-            HStack {
+            HStack(spacing: 0) {
                 Spacer()
                 Button {
                     speak { await store.retry(api: state.api, m) }
                 } label: {
                     Label(lang.s(words), systemImage: icon)
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.warn)
+                        .font(Theme.Typography.label)
+                        .foregroundColor(Theme.Colors.warning)
+                        .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
-                .disabled(store.replying || store.stopping)
                 if m.offlineSince != nil {
                     Button { store.dropWaiting(state.api, m) } label: {
                         Image(systemName: "trash")
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                            .padding(.horizontal, Theme.Spacing.sm)
+                            .symbol(Theme.Icon.sm)
+                            .foregroundColor(Theme.Colors.quiet)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(store.replying || store.stopping)
                     .accessibilityLabel(lang.s("chat.offline.delete"))
                 }
             }
+            .buttonStyle(PressScale())
+            .disabled(store.replying || store.stopping)
         }
     }
 
-    private func regenerate() {
+    func edit(_ m: ChatMessage) {
+        sentEcho = nil              // the line he edits is no echo
+        input = m.text
+        store.editing = m.id
+        inputFocused = true
+    }
+
+    func regenerate() {
         speech.stopSpeaking()
         speak { await store.regenerate(api: state.api) }
     }
@@ -243,69 +199,6 @@ extension ChatView {
                 }
             }
         }
-    }
-
-    /// زر المكالمة الحيّة — يفتح شاشة الصوت (تحكي وساندي ترد بصوتها).
-    private var liveCallButton: some View {
-        Button {
-            dismissKeyboard()
-            showLive = true
-        } label: {
-            ZStack {
-                Circle()
-                    .fill(Theme.Colors.surface)
-                    .frame(width: ChatMetrics.control, height: ChatMetrics.control)
-                    .overlay(Circle().stroke(Theme.Colors.border, lineWidth: 1))
-
-                Image(systemName: "waveform")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(Theme.Colors.secondaryText)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(lang.s("chat.liveCall"))
-    }
-
-    /// While typing, in the live call's place: puts the keyboard away.
-    private var hideKeyboardButton: some View {
-        Button(action: dismissKeyboard) {
-            ZStack {
-                Circle()
-                    .fill(Theme.Colors.surface)
-                    .frame(width: ChatMetrics.control, height: ChatMetrics.control)
-                    .overlay(Circle().stroke(Theme.Colors.border, lineWidth: 1))
-
-                Image(systemName: "keyboard.chevron.compact.down")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(lang.s("common.done"))
-    }
-
-    private var sendButton: some View {
-        Button(action: send) {
-            ZStack {
-                Circle()
-                    .fill(
-                        canSend
-                            ? AnyShapeStyle(Theme.Colors.accent)
-                            : AnyShapeStyle(Theme.Colors.accent.opacity(0.18))
-                    )
-                    .frame(width: ChatMetrics.control, height: ChatMetrics.control)
-
-                // While she replies the stop button stands here instead.
-                Image(systemName: "paperplane.fill")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(canSend ? Theme.Colors.onAccent : Theme.Colors.accentDeep.opacity(0.5))
-            }
-        }
-        .buttonStyle(.plain)
-        // إصلاح (3): مستحيل ترسل رسالة فاضية — الزر معطّل ما لم يوجد نص فعلي.
-        .disabled(!canSend)
-        .animation(Animation.easeInOut(duration: 0.2).reduced, value: canSend)
-        .accessibilityLabel(lang.s("chat.send"))
     }
 
     // MARK: - الأفعال
@@ -377,6 +270,51 @@ extension ChatView {
         DispatchQueue.main.async {
             if sentEcho?.isEcho(input) == true { input = "" }
         }
+    }
+}
+
+/// What can be done with a message: copy, share and pick text on every one; write the last reply
+/// again; have the robot say the next ones; edit a line of his; drop one that waits for the internet.
+struct MessageActions: View {
+    let chat: ChatView
+    let message: ChatMessage
+    let close: () -> Void
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var robot = RobotVoice.shared
+
+    private var store: ChatStore { chat.store }
+    private var free: Bool { !store.replying && !store.stopping }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            SheetTitle(lang.s(message.role == "sandy" ? "chat.herAnswer" : "chat.yourLine"))
+            row("chat.copy", "doc.on.doc") { UIPasteboard.general.string = chat.words(message) }
+            ShareLink(item: chat.words(message)) {
+                SandyRow(icon: "square.and.arrow.up", title: lang.s("chat.share"))
+            }
+            row("chat.selectText", "text.cursor") { chat.selecting = SelectableMessage(text: chat.words(message)) }
+            if message.role == "sandy" {
+                if free, message.id == store.messages.last?.id {
+                    row("chat.regenerate", "arrow.clockwise") { chat.regenerate() }
+                }
+                row(robot.on ? "chat.robotVoice.turnOff" : "chat.robotVoice.turnOn", "hifispeaker") {
+                    Task { await robot.toggle(api: state.api) }
+                }
+            }
+            if free, store.canEdit(message) { row("chat.editMessage", "pencil") { chat.edit(message) } }
+            if free, message.offlineSince != nil {
+                row("chat.offline.delete", "trash") { store.dropWaiting(state.api, message) }
+            }
+        }
+        .buttonStyle(PressScale())
+    }
+
+    private func row(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
+        Button {
+            close()
+            run()
+        } label: { SandyRow(icon: icon, title: lang.s(title)) }
     }
 }
 

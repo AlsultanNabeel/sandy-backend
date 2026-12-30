@@ -1,52 +1,14 @@
 import SwiftUI
 
-/// The robot screen's one status line (owner, 14 Dec): connected, or how long she has been
-/// off with «شو أعمل؟» opening the check. Read from `RobotStore`'s pulse.
-struct RobotStatusLine: View {
-    @EnvironmentObject var lang: LanguageManager
-    let node: RobotLiveNode
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Circle()
-                .fill(node.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
-                .frame(width: 9, height: 9)
-                .accessibilityHidden(true)
-            Text(Self.line(node, lang: lang))
-                .font(Theme.Typography.headline)
-                .foregroundColor(node.online ? Theme.Colors.primaryText : Theme.Colors.secondaryText)
-                .contentTransition(.opacity)
-            Spacer(minLength: Theme.Spacing.sm)
-            if node.online {
-                if let rssi = node.rssi {
-                    Label(lang.s(Self.wifiKey(rssi)), systemImage: rssi >= -75 ? "wifi" : "wifi.exclamationmark")
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .accessibilityLabel(lang.s("robot.live.wifi") + " " + lang.s(Self.wifiKey(rssi)))
-                }
-            } else {
-                NavigationLink { DiagnoseView() } label: {
-                    Text(lang.s("robot.status.whatToDo"))
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.accent)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScale())
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.xs)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-            .fill(Theme.Colors.card))
-        .animation(Animation.easeInOut(duration: 0.25).reduced, value: node.online)
-    }
-
-    /// «متّصل», or «مفصول من ٣ ساعات» from her last heartbeat.
+/// How she is connected, in a line: «متّصل · الواي فاي ممتازة», or how long she has been off.
+enum RobotStatus {
     @MainActor
     static func line(_ node: RobotLiveNode, now: Date = Date(), lang: LanguageManager = .shared) -> String {
-        if node.online { return lang.s("robot.status.online") }
+        if node.online {
+            let on = lang.s("robot.status.online")
+            guard let rssi = node.rssi else { return on }
+            return on + " · " + lang.s("robot.live.wifi") + " " + lang.s(wifiKey(rssi))
+        }
         guard let seen = node.lastSeen else { return lang.s("robot.status.offline") }
         return String(format: lang.s("robot.status.offlineSince"), AppLocale.span(now.timeIntervalSince(seen)))
     }
@@ -61,30 +23,17 @@ struct RobotStatusLine: View {
     }
 }
 
-/// Her face: the mood she shows now, big, and the moods to pick from in one row.
+/// Her moods as small windows into her home, the one she is in ringed.
 struct RobotMoods: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var store: RobotStore
-    let enabled: Bool
+
+    private let columns = [GridItem(.adaptive(minimum: 88), spacing: Theme.Spacing.md)]
 
     var body: some View {
-        let moods = store.moods
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(spacing: Theme.Spacing.md) {
-                SandyFigure(size: 84, mood: store.displayMood, moves: enabled)
-                    .accessibilityHidden(true)
-                Text(String(format: lang.s("robot.live.currentMood"), Self.label("mood", store.displayMood, lang)))
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Spacer(minLength: 0)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    ForEach(moods, id: \.self) { mood in moodButton(mood) }
-                }
-                .padding(.vertical, 2)
-            }
+        LazyVGrid(columns: columns, spacing: Theme.Spacing.lg) {
+            ForEach(store.moods, id: \.self) { mood in moodButton(mood) }
         }
     }
 
@@ -94,22 +43,19 @@ struct RobotMoods: View {
             Haptics.play(.selection)
             Task { await store.show(mood: mood, api: state.api) }
         } label: {
-            VStack(spacing: Theme.Spacing.xs) {
-                SandyFigure(size: 44, look: .portrait, mood: mood, moves: false)
+            VStack(spacing: Theme.Spacing.sm) {
+                SandyFigure(size: 72, look: .portrait, mood: mood, moves: false)
+                    .overlay(Circle().stroke(selected ? Theme.Colors.rim : .clear, lineWidth: 3).padding(-4))
                 Text(Self.label("mood", mood, lang))
-                    .scaledFont(11, weight: .medium, design: .rounded)
-                    .foregroundColor(selected ? Theme.Colors.primaryText : Theme.Colors.secondaryText)
-                    .lineLimit(1)
+                    .font(selected ? Theme.Typography.label : Theme.Typography.quiet)
+                    .foregroundColor(selected ? Theme.Colors.eye : Theme.Colors.quiet)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
             }
-            .frame(width: 64)
-            .padding(.vertical, Theme.Spacing.sm)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(selected ? Theme.Colors.surface : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .stroke(selected ? Theme.Colors.accent.opacity(0.6) : Theme.Colors.hairline, lineWidth: 1))
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(PressScale())
-        .disabled(!enabled)
         .accessibilityLabel(Self.label("mood", mood, lang))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

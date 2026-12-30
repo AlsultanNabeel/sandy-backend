@@ -2,10 +2,10 @@ import SwiftUI
 import XCTest
 @testable import SandyApp
 
-/// The detail bubbles, Today, the stock sheets and the chat, drawn like the others.
+/// The detail sheets, Today, the stock sheets and the chat, drawn like the others.
 extension ScreenSnapshots {
-    /// The one detail card, as the bubble it opens in, for a reminder, a task and an expense.
-    func testDetailBubbles() async throws {
+    /// The one detail card, in the sheet it opens in, for a reminder, a task and an expense.
+    func testDetailSheets() async throws {
         let iso = ISO8601DateFormatter()
         let soon = iso.string(from: Date().addingTimeInterval(2 * 3600 + 600))
         let made = iso.string(from: Date().addingTimeInterval(-3 * 3600))
@@ -15,30 +15,30 @@ extension ScreenSnapshots {
             let reminder = ScheduleItem(id: "r1", kind: "reminder", text: ar ? "خد الدوا" : "Take the pills",
                                         fireAt: soon, recurrence: "FREQ=DAILY", status: "pending",
                                         payload: ["important": .bool(true)], createdAt: made, source: "voice")
-            try await snap("detail-reminder", lang, BubbleHost(close: {}, content: { close in
+            try await snap("detail-reminder", lang, FittedSheet {
                 BlockDetailCard(subject: .reminder(reminder, allowRepeat: true),
-                                title: ar ? "التذكيرات" : "Reminders", save: { _ in }, delete: {}, dismiss: close)
-            }))
+                                title: ar ? "التذكيرات" : "Reminders", save: { _ in }, delete: {}, dismiss: {})
+            })
             let task = ListItem(id: "t1", list: "tasks", text: ar ? "اتصل بالبنك" : "Call the bank", done: false,
                                 due: soon, priority: "high", data: ["repeat": .string("weekly")],
                                 createdAt: made, source: "chat")
-            try await snap("detail-task", lang, BubbleHost(close: {}, content: { close in
+            try await snap("detail-task", lang, FittedSheet {
                 BlockDetailCard(subject: .item(task, isHabit: false, hasNotes: true),
-                                title: ar ? "اليوم" : "Today", save: { _ in }, delete: {}, dismiss: close)
-            }))
+                                title: ar ? "اليوم" : "Today", save: { _ in }, delete: {}, dismiss: {})
+            })
             let spent = LogEntry(id: "e1", kind: "expense", text: ar ? "غدا" : "Lunch", at: made,
                                  data: ["amount": .number(35), "category": .string("food")], source: "app")
-            try await snap("detail-expense", lang, BubbleHost(close: {}, content: { close in
+            try await snap("detail-expense", lang, FittedSheet {
                 BlockDetailCard(subject: .entry(spent), title: ar ? "مصروف" : "Expense",
-                                save: { _ in }, delete: {}, dismiss: close)
-            }))
+                                save: { _ in }, delete: {}, dismiss: {})
+            })
             let abroad = LogEntry(id: "e3", kind: "expense", text: ar ? "تكسي" : "Taxi", at: made,
                                   data: ["amount": .number(72), "currency": .string("ILS"), "paid": .number(20),
                                          "paid_currency": .string("USD"), "rate": .number(3.6)], source: "chat")
-            try await snap("detail-expense-abroad", lang, BubbleHost(close: {}, content: { close in
+            try await snap("detail-expense-abroad", lang, FittedSheet {
                 BlockDetailCard(subject: .entry(abroad), title: ar ? "مصروف" : "Expense",
-                                save: { _ in }, delete: {}, dismiss: close)
-            }))
+                                save: { _ in }, delete: {}, dismiss: {})
+            })
             try await snap("add-expense", lang, BlockAddSheet {
                 BlockDetailCard(subject: .entry(LogEntry.blank(kind: "expense")), title: ar ? "مصروف" : "Expense",
                                 isNew: true, save: { _ in }, dismiss: {})
@@ -53,10 +53,10 @@ extension ScreenSnapshots {
                                    data: ["amount": .number(110.95), "category": .string("food"),
                                           "lines": .array(bought), "lines_rest": .number(4.5),
                                           "tax": .number(9.2)], source: "chat")
-            try await snap("detail-receipt", lang, BubbleHost(close: {}, content: { close in
+            try await snap("detail-receipt", lang, FittedSheet {
                 BlockDetailCard(subject: .entry(receipt), title: ar ? "مصروف" : "Expense",
-                                save: { _ in }, delete: {}, dismiss: close)
-            }))
+                                save: { _ in }, delete: {}, dismiss: {})
+            })
             try await snap("add-task", lang, BlockAddSheet {
                 BlockDetailCard(subject: .item(ListItem.blank(list: "tasks"), isHabit: false, hasNotes: true),
                                 title: ar ? "المهام" : "Tasks", isNew: true,
@@ -145,11 +145,14 @@ extension ScreenSnapshots {
         for lang in [AppLang.ar, .en] {
             for empty in [false, true] {
                 StubNetwork.install(Self.todayAnswers(lang, empty: empty))
-                try await snap(empty ? "today-empty" : "today", lang, wait: 4, height: empty ? 852 : 1500,
-                               state: { state in
+                try await snap(empty ? "today-empty" : "today", lang, wait: 4, state: { state in
                     state.serverFeatures = ServerFeatures(on: ["hub"])
                     state.onboarding.name = lang == .ar ? "نبيل" : "Nabeel"
                 }, NavigationStack { TodayView() })
+                let day = DayStore()
+                try await snap(empty ? "rest-of-day-empty" : "rest-of-day", lang, wait: 4, height: empty ? 852 : 1500,
+                               state: { $0.serverFeatures = ServerFeatures(on: ["hub"]) },
+                               NavigationStack { RestOfDayPage(day: day) })
             }
         }
     }
@@ -196,9 +199,9 @@ extension ScreenSnapshots {
         }
     }
 
-    /// The leftovers given Sandy's look: a table's row and fields, a task's page, the chat
+    /// A table's row and fields, a task's page, the chat
     /// history, the photo and site sheets, the paywall and the developer screen, and the
-    /// small name bubbles (a city, a remote button) drawn as their cards.
+    /// small name cards (a city, a remote button).
     func testStockSheets() async throws {
         for lang in [AppLang.ar, .en] {
             let ar = lang == .ar
@@ -252,13 +255,13 @@ extension ScreenSnapshots {
             let tasks = ScheduledTasksStore()
             await tasks.load(api: TestClient.make())
             try await snap("task-detail", lang, NavigationStack { ScheduledTaskView(taskId: "t1", store: tasks) })
-            try await snap("chat-history", lang, ChatHistorySheet(store: ChatStore()))
+            try await snap("chat-history", lang, NavigationStack { ChatHistoryPage(store: ChatStore()) })
             try await snap("photo-add", lang, PhotoAddSheet { _, _, _, _ in nil })
             try await snap("site-add", lang, AddSiteSheet(typed: "", store: BrowserStore()))
             try await snap("paywall", lang, NavigationStack { PaywallView(subs: SubscriptionManager()) })
             try await snap("developer", lang, NavigationStack { DeveloperView() })
             try await snap("usage", lang, NavigationStack { UsageView() })
-            try await snap("name-bubbles", lang, VStack(spacing: Theme.Spacing.lg) {
+            try await snap("name-cards", lang, VStack(spacing: Theme.Spacing.lg) {
                 RenameCard(heading: LanguageManager.shared.s("weather.change"),
                            placeholder: LanguageManager.shared.s("weather.cityPlaceholder"),
                            current: ar ? "رام الله" : "Ramallah", dismiss: {}, save: { _ in })
@@ -282,7 +285,7 @@ extension ScreenSnapshots {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             StubNetwork.install(Self.chatAnswers(lang))
-            try await snap("chat", lang, wait: 4, NavigationStack { ChatView() })
+            try await snap("chat", lang, wait: 4, NavigationStack { ChatView {} })
         }
     }
 
@@ -326,9 +329,9 @@ extension ScreenSnapshots {
             })
             let page = Self.todayAnswers(lang)(URLRequest(url: URL(fileURLWithPath: "/api/hub"))).body
             let hub = try JSONDecoder().decode(HubPage.self, from: page)
-            try await snap("today-result", lang, BubbleHost(close: {}, content: { close in
-                HubResultCard(item: hub.results[0], dismiss: close)
-            }))
+            try await snap("today-result", lang, FittedSheet {
+                HubResultCard(item: hub.results[0], dismiss: {})
+            })
         }
     }
 }

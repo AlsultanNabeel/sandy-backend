@@ -45,9 +45,9 @@ struct ComponentPicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            SandyList {
                 ForEach(groups) { group in
-                    Section(lang.s(group.id)) {
+                    SandySection(lang.s(group.id)) {
                         ForEach(group.items) { item in
                             Button {
                                 Haptics.play(.selection)
@@ -56,14 +56,14 @@ struct ComponentPicker: View {
                                 editor.add(placed)
                                 dismiss()
                             } label: {
-                                HStack {
-                                    Label(LayoutText.title(item, lang: lang, devices: devices, doc: editor.draft),
-                                          systemImage: LayoutText.icon(item, devices: devices, doc: editor.draft))
-                                        .foregroundColor(Theme.Colors.primaryText)
-                                    Spacer(minLength: 0)
-                                    Image(systemName: "plus.circle.fill").foregroundColor(Theme.Colors.accent)
+                                SandyRow(icon: LayoutText.icon(item, devices: devices, doc: editor.draft),
+                                         title: LayoutText.title(item, lang: lang, devices: devices,
+                                                                 doc: editor.draft)) {
+                                    Image(systemName: "plus").symbol(Theme.Icon.md).foregroundColor(Theme.Colors.ice)
+                                        .accessibilityHidden(true)
                                 }
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -95,10 +95,10 @@ struct ComponentSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            SandyList {
                 if let c = component {
                     let caps = ComponentCatalog.caps(c.kind)
-                    Section(lang.s("layout.size")) {
+                    SandySection(lang.s("layout.size")) {
                         Picker(lang.s("layout.width"), selection: binding(c.span) { v, doc in
                             try doc.resize(componentID, span: v)
                         }) {
@@ -108,14 +108,11 @@ struct ComponentSettingsSheet: View {
                             }
                         }
                         if caps.heights.count > 1 {
-                            Picker(lang.s("layout.height"), selection: binding(c.height) { v, doc in
-                                try doc.resize(componentID, height: v)
-                            }) {
-                                ForEach(caps.heights, id: \.self) { h in
-                                    Text(lang.s("layout.height." + h.rawValue)).tag(h)
-                                }
-                            }
-                            .pickerStyle(.segmented)
+                            GroupLabel(title: lang.s("layout.height"))
+                            SandySegments(options: caps.heights.map { ($0, lang.s("layout.height." + $0.rawValue)) },
+                                          picked: binding(c.height) { v, doc in
+                                              try doc.resize(componentID, height: v)
+                                          })
                         }
                         if caps.styles.count > 1 {
                             Picker(lang.s("layout.style"), selection: binding(c.style) { v, doc in
@@ -125,23 +122,21 @@ struct ComponentSettingsSheet: View {
                             }
                         }
                         if caps.hasIcon {
-                            Picker(lang.s("layout.icon"), selection: binding(c.iconSize) { v, doc in
-                                try doc.resize(componentID, iconSize: v)
-                            }) {
-                                ForEach(IconSize.allCases, id: \.self) { size in
-                                    Text(lang.s("layout.icon." + size.rawValue)).tag(size)
-                                }
-                            }
-                            .pickerStyle(.segmented)
+                            GroupLabel(title: lang.s("layout.icon"))
+                            SandySegments(options: IconSize.allCases.map { ($0, lang.s("layout.icon." + $0.rawValue)) },
+                                          picked: binding(c.iconSize) { v, doc in
+                                              try doc.resize(componentID, iconSize: v)
+                                          })
                         }
                         Toggle(lang.s("layout.newline"), isOn: binding(c.newline) { v, doc in
                             try doc.resize(componentID, newline: v)
                         })
                     }
                     if c.kind != .section {
-                        Section(lang.s("layout.name")) {
+                        SandySection(lang.s("layout.name")) {
                             TextField(LayoutText.title(c, lang: lang, devices: devices, doc: editor.draft)
                                       .replacingOccurrences(of: "\n", with: " "), text: $label)
+                                .sandyField()
                                 .onSubmit { editor.edit { try $0.configure(componentID, "label", label) } }
                         }
                     }
@@ -173,7 +168,7 @@ struct ComponentSettingsSheet: View {
                             }
                         }
                         .disabled(otherPages.isEmpty)
-                        Button(lang.s("layout.remove"), role: .destructive) {
+                        Button(lang.s("layout.remove")) {
                             editor.remove(componentID)
                             dismiss()
                         }
@@ -237,19 +232,21 @@ struct PagesSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section(lang.s("layout.pages.new")) {
+            SandyList {
+                SandySection(lang.s("layout.pages.new")) {
                     HStack {
                         TextField(lang.s("layout.pages.name"), text: $newTitle)
+                            .sandyField()
                             .onSubmit(create)
                         Button(lang.s("layout.pages.create"), action: create)
+                            .buttonStyle(.sandy(.link, wide: false))
                             .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
                 if !pages.isEmpty {
-                    Section(lang.s("layout.pages.mine")) {
+                    SandySection(lang.s("layout.pages.mine")) {
                         ForEach(pages) { page in
-                            Label(page.title, systemImage: page.icon.isEmpty ? "square.grid.2x2" : page.icon)
+                            SandyRow(icon: page.icon.isEmpty ? "square.grid.2x2" : page.icon, title: page.title)
                                 .swipeActions(edge: .leading) {
                                     Button(lang.s("layout.pages.rename")) {
                                         renameTo = page.title
@@ -269,11 +266,11 @@ struct PagesSheet: View {
                     }
                 }
                 Section {
-                    Button(lang.s("layout.resetPage"), role: .destructive) {
+                    Button(lang.s("layout.resetPage")) {
                         editor.edit { try $0.resetPage(editor.pageID) }
                         dismiss()
                     }
-                    Button(lang.s("layout.resetAll"), role: .destructive) {
+                    Button(lang.s("layout.resetAll")) {
                         editor.edit { doc in
                             let rev = doc.rev
                             doc = .initial

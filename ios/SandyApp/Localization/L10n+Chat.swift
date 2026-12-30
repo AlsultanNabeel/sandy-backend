@@ -163,6 +163,11 @@ enum L10nChat {
             "yesterday":    .text("أمس"),
             "week":         .text("آخر سبعة أيام"),
             "older":        .text("أقدم"),
+            "herAnswer": .text("جواب ساندي"),
+            "yourLine": .text("رسالتك"),
+            "howSheAnswers": .text("كيف بترد"),
+            "part.openCompare": .text("شوف المقارنة"),
+            "part.sources": .text("من وين"),
         ],
         en: [
             "title":        .text("Sandy"),
@@ -319,6 +324,11 @@ enum L10nChat {
             "yesterday":    .text("Yesterday"),
             "week":         .text("Last 7 days"),
             "older":        .text("Older"),
+            "herAnswer": .text("Sandy's answer"),
+            "yourLine": .text("Your message"),
+            "howSheAnswers": .text("How she answers"),
+            "part.openCompare": .text("See the comparison"),
+            "part.sources": .text("Sources"),
         ]
     )
 }

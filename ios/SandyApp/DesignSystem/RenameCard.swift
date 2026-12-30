@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A new name for one thing (a chat, a device, a board, a city, a remote button), in a bubble: the field is focused,
-/// «احفظ» saves and closes, a tap outside leaves it as it was.
+/// A new name for one thing (a chat, a device, a board, a city, a remote button), in a small sheet:
+/// the field is focused, «احفظ» saves and closes, leaving it changes nothing.
 struct RenameCard: View {
     @EnvironmentObject var lang: LanguageManager
     let heading: String
@@ -20,23 +20,15 @@ struct RenameCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(heading)
-                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
-                .foregroundColor(Theme.Colors.primaryText)
-                .accessibilityAddTraits(.isHeader)
-            if let note {
-                Text(note)
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            SheetTitle(heading)
+            if let note { QuietNote(note) }
             TextField(placeholder, text: $text)
                 .focused($typing)
                 .submitLabel(.done)
                 .onSubmit(done)
-                .sheetField()
-            BubbleActions(title: actionTitle ?? lang.s("common.save"), enabled: !name.isEmpty && name != current,
-                          cancel: dismiss, run: done)
+                .sandyField()
+            SheetActions(title: actionTitle ?? lang.s("common.save"), enabled: !name.isEmpty && name != current,
+                         cancel: dismiss, run: done)
         }
         .onAppear {
             text = current

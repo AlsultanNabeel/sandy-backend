@@ -216,7 +216,7 @@ struct SandyTasksWidgetView: View {
             .environment(\.layoutDirection, ar ? .rightToLeft : .leftToRight)
             // A tap outside the buttons opens his tasks.
             .widgetURL(SandyLinks.tasksList)
-            .containerBackground(for: .widget) { onLockScreen ? Color.clear : Color.black }
+            .containerBackground(for: .widget) { onLockScreen ? Color.clear : Theme.Colors.home }
     }
 
     @ViewBuilder
@@ -236,13 +236,13 @@ struct SandyTasksWidgetView: View {
             header
             if !entry.signedIn {
                 Spacer(minLength: 0)
-                Text(signIn).font(.subheadline).foregroundStyle(.secondary)
+                Text(signIn).font(Theme.Typography.quiet).foregroundStyle(Theme.Colors.quiet)
                 Spacer(minLength: 0)
             } else if entry.tasks.isEmpty {
                 Spacer(minLength: 0)
-                Label(allDone, systemImage: "checkmark.seal.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.cyan)
+                Label(allDone, systemImage: "checkmark")
+                    .font(Theme.Typography.strong)
+                    .foregroundStyle(Theme.Colors.ice)
                 Spacer(minLength: 0)
             } else {
                 ForEach(entry.tasks.prefix(family == .systemLarge ? SandyTasksEntry.most : 3)) { task in
@@ -267,7 +267,7 @@ struct SandyTasksWidgetView: View {
                 Image(systemName: "checklist").font(.system(size: 13, weight: .semibold))
                 if entry.signedIn {
                     Text(number(entry.total))
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .font(Theme.Typography.font(17, .bold, relativeTo: .body))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                 }
@@ -284,17 +284,17 @@ struct SandyTasksWidgetView: View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
                 Image(systemName: "checklist")
-                Text(ar ? "مهامي" : "Tasks").bold()
+                Text(ar ? "مهامي" : "Tasks")
                 Spacer(minLength: 0)
-                if entry.signedIn, entry.total > 0 { Text(number(entry.total)).bold() }
+                if entry.signedIn, entry.total > 0 { Text(number(entry.total)) }
             }
-            .font(.caption)
+            .font(Theme.Typography.font(12, .semibold, relativeTo: .caption))
             .widgetAccentable()
             if !entry.signedIn || entry.tasks.isEmpty {
-                Text(entry.signedIn ? allDone : signIn).font(.headline).lineLimit(2)
+                Text(entry.signedIn ? allDone : signIn).font(Theme.Typography.strong).lineLimit(2)
             } else {
                 ForEach(entry.tasks.prefix(2)) { task in
-                    Text(verbatim: task.text).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(verbatim: task.text).font(Theme.Typography.label).lineLimit(1)
                 }
             }
         }
@@ -317,21 +317,21 @@ struct SandyTasksWidgetView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "checklist").foregroundStyle(.cyan)
-            Text(ar ? "مهامي" : "Tasks").font(.caption).bold()
+            SandyMark(width: 22)
+            Text(ar ? "مهامي" : "Tasks").font(Theme.Typography.label).foregroundStyle(Theme.Colors.eye)
             Spacer(minLength: 0)
             if entry.total > 0 {
                 Text(number(entry.total))
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Capsule().fill(Color.cyan))
+                    .font(Theme.Typography.label)
+                    .foregroundStyle(Theme.Colors.ice)
             }
             if family != .systemSmall {
                 Link(destination: SandyLinks.quickAdd) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 18))
-                        .foregroundStyle(.cyan)
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.Colors.eye)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Theme.Colors.body))
                 }
                 .accessibilityLabel(ar ? "مهمة جديدة" : "New task")
             }
@@ -349,19 +349,19 @@ struct WidgetTaskRow: View {
             Button(intent: CompleteTaskIntent(taskId: task.id)) {
                 Image(systemName: "circle")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(Theme.Colors.ice)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isArabic ? "خلّصت: \(task.text)" : "Complete: \(task.text)")
 
             Text(task.text)
-                .font(.system(size: 14, weight: .medium, design: .rounded))
-                .foregroundStyle(.white)
+                .font(Theme.Typography.quiet)
+                .foregroundStyle(Theme.Colors.text)
                 .lineLimit(1)
                 .invalidatableContent()
             Spacer(minLength: 0)
             if task.priority == "high" {
-                Circle().fill(Color.orange).frame(width: 6, height: 6)
+                Circle().fill(Theme.Colors.warning).frame(width: 6, height: 6)
             }
         }
     }

@@ -9,15 +9,13 @@ struct ScheduledTasksView: View {
     @StateObject private var store = ScheduledTasksStore()
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
             Section {
                 if store.tasks.isEmpty && !store.loading {
-                    Text(lang.s("tasks.empty"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    EmptyStage(line: lang.s("tasks.empty"))
                 }
                 ForEach(store.tasks) { task in
                     NavigationLink {
@@ -31,30 +29,18 @@ struct ScheduledTasksView: View {
                 EmailSection(mail: mail, store: store)
             }
         }
-        .overlay { if store.loading && store.tasks.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.tasks.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("tasks.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
         .modifier(TasksFollow(store: store))
     }
 
     private func row(_ task: ScheduledTask) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(task.title).font(Theme.Typography.headline).lineLimit(1)
-                Spacer(minLength: 0)
-                if task.unseen > 0 {
-                    Text(String(format: lang.s("tasks.unseen"), number(task.unseen)))
-                        .font(Theme.Typography.caption.weight(.semibold))
-                        .foregroundColor(Theme.Colors.accent)
-                }
-            }
-            Text(TaskFormat.state(task, lang))
-                .font(Theme.Typography.caption)
-                .foregroundColor(task.paused ? Theme.Colors.tertiaryText : Theme.Colors.secondaryText)
-        }
-        .accessibilityElement(children: .combine)
+        SandyRow(icon: "clock", title: task.title, detail: TaskFormat.state(task, lang),
+                 value: task.unseen > 0 ? String(format: lang.s("tasks.unseen"), number(task.unseen)) : nil,
+                 dimmed: task.paused)
+            .accessibilityElement(children: .combine)
     }
 
     private func number(_ n: Int) -> String { n.formatted(.number.locale(AppLocale.current)) }
@@ -70,31 +56,31 @@ private struct EmailSection: View {
     @State private var sending = false
 
     var body: some View {
-        Section {
+        SandySection(lang.s("tasks.email")) {
             if !mail.ready {
-                Text(lang.s("tasks.notReady")).foregroundColor(Theme.Colors.secondaryText)
+                QuietNote(lang.s("tasks.notReady"))
             } else if !mail.address.isEmpty {
-                LabeledContent(mail.address,
-                               value: lang.s(mail.confirmed ? "tasks.confirmed" : "tasks.waiting"))
+                SandyRow(icon: "envelope", title: mail.address,
+                         detail: lang.s(mail.confirmed ? "tasks.confirmed" : "tasks.waiting"))
                 if !mail.confirmed {
-                    Button(lang.s("tasks.sendLink")) { ask(mail.address) }.disabled(sending)
+                    Button(lang.s("tasks.sendLink")) { ask(mail.address) }
+                        .buttonStyle(.sandySecond)
+                        .disabled(sending)
                 }
-                Button(lang.s("tasks.stopEmail"), role: .destructive) {
-                    Task { await store.forgetEmail(api: state.api) }
-                }
+                Button(lang.s("tasks.stopEmail")) { Task { await store.forgetEmail(api: state.api) } }
+                    .buttonStyle(.sandyLink)
             } else {
                 TextField(lang.s("tasks.emailPlaceholder"), text: $address)
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .sandyField()
                 Button(lang.s("tasks.sendLink")) { ask(address) }
+                    .buttonStyle(.sandySecond)
                     .disabled(sending || address.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-        } header: {
-            Text(lang.s("tasks.email"))
-        } footer: {
-            Text(lang.s("tasks.emailNote"))
+            QuietNote(lang.s("tasks.emailNote"))
         }
     }
 
@@ -120,85 +106,35 @@ struct ScheduledTaskView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 if !store.notice.isEmpty {
                     SandyNotice(store.notice, kind: .gentleWarning)
                 }
                 if let task {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Text(task.instructions)
-                            .scaledFont(20, weight: .semibold, design: .rounded, relativeTo: .title3)
-                            .foregroundColor(Theme.Colors.primaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                        Text(TaskFormat.state(task, lang))
-                            .font(Theme.Typography.subheadline)
-                            .foregroundColor(task.paused ? Theme.Colors.tertiaryText : Theme.Colors.secondaryText)
-                        Label(TaskFormat.how(task.way, lang), systemImage: "bell")
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                            .accessibilityLabel(lang.s("tasks.how") + " " + TaskFormat.how(task.way, lang))
-                        if task.failures > 0 && !task.lastError.isEmpty {
-                            Text(task.lastError)
-                                .font(Theme.Typography.caption)
-                                .foregroundColor(Theme.Colors.warn)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityLabel(lang.s("tasks.lastError") + " " + task.lastError)
-                        }
-                    }
-                    HStack(spacing: Theme.Spacing.sm) {
-                        action(lang.s("tasks.edit"), "pencil") { editing = true }
-                        action(lang.s(task.paused ? "tasks.resume" : "tasks.pause"),
-                               task.paused ? "play.fill" : "pause.fill") {
-                            Haptics.play(.selection)
-                            Task { await store.setPaused(!task.paused, id: task.id, api: state.api) }
-                        }
-                        // At once, with «تراجع» on the bar (`ScheduledTasksStore.remove`).
-                        action(lang.s("tasks.remove"), "trash", tint: Theme.Colors.danger) {
-                            store.remove(task, api: state.api)
-                            dismiss()
-                        }
-                    }
+                    about(task)
+                    actions(task)
                 }
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text(lang.s("tasks.results"))
-                        .scaledFont(13, weight: .semibold, design: .rounded)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                        .accessibilityAddTraits(.isHeader)
-                    if store.results.isEmpty && !store.loading {
-                        Text(lang.s("tasks.noResults"))
-                            .font(Theme.Typography.subheadline)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                    }
+                SandyGroup(title: lang.s("tasks.results")) {
+                    if store.results.isEmpty && !store.loading { QuietNote(lang.s("tasks.noResults")) }
                     ForEach(store.results) { result in
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            if let date = result.date {
-                                Text(TimeWords.text(date))
-                                    .font(Theme.Typography.caption)
-                                    .foregroundColor(Theme.Colors.tertiaryText)
-                            }
+                            if let date = result.date { QuietNote(TimeWords.text(date)) }
                             Text(result.body)
-                                .font(Theme.Typography.body)
-                                .foregroundColor(Theme.Colors.primaryText)
+                                .foregroundColor(Theme.Colors.text)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(Theme.Spacing.md)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                            .fill(Theme.Colors.card))
+                        .padding(.vertical, Theme.Spacing.sm)
                     }
                 }
             }
-            .padding(Theme.Spacing.md)
-            .padding(.bottom, Theme.Spacing.xl)
+            .padding(Theme.Spacing.lg)
         }
         .background(SandyBackground())
         .sheet(isPresented: $editing) {
             if let task { TaskEditSheet(task: task, store: store) }
         }
         .navigationTitle(task?.title ?? lang.s("tasks.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .task {
             store.results = []
             await store.open(taskId, api: state.api)
@@ -206,18 +142,36 @@ struct ScheduledTaskView: View {
         .pullToRefresh { await store.open(taskId, api: state.api) }
     }
 
-    private func action(_ title: String, _ icon: String, tint: Color = Theme.Colors.primaryText,
-                        run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Label(title, systemImage: icon)
-                .font(Theme.Typography.callout.weight(.semibold))
-                .foregroundColor(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(Theme.Colors.surface))
+    /// What it does in his words, where it stands and how it tells him.
+    private func about(_ task: ScheduledTask) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(task.instructions)
+                .foregroundColor(Theme.Colors.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            SandyRow(icon: "clock", title: TaskFormat.state(task, lang),
+                     detail: task.failures > 0 ? task.lastError : nil, warns: true)
+            SandyRow(icon: "bell", title: TaskFormat.how(task.way, lang))
+                .accessibilityLabel(lang.s("tasks.how") + " " + TaskFormat.how(task.way, lang))
         }
-        .buttonStyle(PressScale())
+    }
+
+    private func actions(_ task: ScheduledTask) -> some View {
+        VStack(spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Spacing.sm) {
+                SandyButton(title: lang.s("tasks.edit"), weight: .second) { editing = true }
+                SandyButton(title: lang.s(task.paused ? "tasks.resume" : "tasks.pause"), weight: .second) {
+                    Haptics.play(.selection)
+                    Task { await store.setPaused(!task.paused, id: task.id, api: state.api) }
+                }
+            }
+            // At once, with «تراجع» on the bar (`ScheduledTasksStore.remove`).
+            Button(lang.s("tasks.remove")) {
+                store.remove(task, api: state.api)
+                dismiss()
+            }
+            .buttonStyle(.sandyLink)
+        }
     }
 }
 

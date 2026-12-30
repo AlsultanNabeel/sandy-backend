@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What Sandy noticed he does again and again, and offers to do on her own: a card for each
+/// What Sandy noticed he does again and again, and offers to do on her own: one for each
 /// with her question and three answers («اعمليها», «لأ», «ولا مرة»); below, what was set up
 /// and what he did not want, to read only; between them his weekly summary's switch, day and time.
 /// Opened from Profile, `sandy://suggestions` or the weekly summary's push.
@@ -11,66 +11,68 @@ struct SuggestionsView: View {
     @State private var answering: String?
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
             if !store.done.isEmpty {
-                SandyNotice(store.done, kind: .info).listRowBackground(Color.clear)
+                SandyNotice(store.done, kind: .info)
             }
             Section {
                 if store.open.isEmpty && !store.loading {
-                    Text(lang.s("learning.suggestionsEmpty"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    EmptyStage(line: lang.s("learning.suggestionsEmpty"))
                 }
-                ForEach(store.open) { card($0) }
-            } footer: {
-                Text(String(format: lang.s("learning.today"), number(store.today.offered),
+                ForEach(store.open) { offer($0) }
+                QuietNote(String(format: lang.s("learning.today"), number(store.today.offered),
                             number(store.today.max)))
             }
             weeklySection
             if !store.accepted.isEmpty {
-                Section(lang.s("learning.accepted")) {
+                SandySection(lang.s("learning.accepted")) {
                     ForEach(store.accepted) { quiet($0) }
                 }
             }
             if !store.unwanted.isEmpty {
-                Section(lang.s("learning.unwanted")) {
+                SandySection(lang.s("learning.unwanted")) {
                     ForEach(store.unwanted) { quiet($0) }
                 }
             }
         }
-        .overlay { if store.loading && store.suggestions.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.suggestions.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("learning.suggestionsTitle"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
     }
 
-    private func card(_ s: Suggestion) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(s.text).font(Theme.Typography.body)
-            HStack(spacing: Theme.Spacing.sm) {
-                Button(lang.s("learning.doIt")) { answer(s.id) { await store.accept(id: s.id, api: state.api) } }
-                    .buttonStyle(.borderedProminent)
-                Button(lang.s("learning.no")) {
-                    answer(s.id) { await store.refuse(id: s.id, never: false, api: state.api) }
-                }
-                .buttonStyle(.bordered)
-                Button(lang.s("learning.never"), role: .destructive) {
-                    answer(s.id) { await store.refuse(id: s.id, never: true, api: state.api) }
-                }
-                .buttonStyle(.bordered)
+    /// One thing she offers: her beside the newest, her question, and his three answers.
+    private func offer(_ s: Suggestion) -> some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            if s.id == store.open.first?.id { SandyFigure(size: 180, mood: "curious").accessibilityHidden(true) }
+            Text(s.text)
+                .font(Theme.Typography.answer)
+                .foregroundColor(Theme.Colors.eye)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, Theme.Spacing.sm)
+            SandyButton(title: lang.s("learning.doIt")) {
+                answer(s.id) { await store.accept(id: s.id, api: state.api) }
             }
-            .disabled(answering == s.id)
+            SandyButton(title: lang.s("learning.no"), weight: .second) {
+                answer(s.id) { await store.refuse(id: s.id, never: false, api: state.api) }
+            }
+            Button(lang.s("learning.never")) {
+                answer(s.id) { await store.refuse(id: s.id, never: true, api: state.api) }
+            }
+            .buttonStyle(.sandyLink)
         }
-        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .disabled(answering == s.id)
+        .padding(.vertical, Theme.Spacing.md)
     }
 
     /// His weekly summary: on or off, its day and its time; each change saved at once.
     private var weeklySection: some View {
-        Section {
+        SandySection(lang.s("learning.weeklyTitle")) {
             Toggle(lang.s("learning.weeklyOn"), isOn: Binding(
                 get: { store.weekly.on },
                 set: { on in
@@ -88,10 +90,7 @@ struct SuggestionsView: View {
                     set: { save(WeeklySummary(on: true, weekday: store.weekly.weekday, at: Self.clock($0))) }),
                            displayedComponents: .hourAndMinute)
             }
-        } header: {
-            Text(lang.s("learning.weeklyTitle"))
-        } footer: {
-            Text(lang.s("learning.weeklyNote"))
+            QuietNote(lang.s("learning.weeklyNote"))
         }
     }
 
@@ -115,9 +114,7 @@ struct SuggestionsView: View {
     }
 
     private func quiet(_ s: Suggestion) -> some View {
-        Text(s.text)
-            .font(Theme.Typography.caption)
-            .foregroundColor(Theme.Colors.secondaryText)
+        QuietNote(s.text)
     }
 
     private func answer(_ id: String, _ work: @escaping () async -> Void) {

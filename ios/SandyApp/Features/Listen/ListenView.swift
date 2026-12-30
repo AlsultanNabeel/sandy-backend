@@ -11,15 +11,13 @@ struct ListenView: View {
     @State private var open: ListenSession?
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice).listRowBackground(Color.clear)
+                SandyNotice(store.notice)
             }
             Section {
                 if store.sessions.isEmpty && !store.loading {
-                    Text(lang.s("listen.empty"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    EmptyStage(line: lang.s("listen.empty"))
                 }
                 ForEach(store.sessions) { session in
                     row(session)
@@ -27,13 +25,11 @@ struct ListenView: View {
                         .onTapGesture { open = session }
                         .accessibilityAddTraits(.isButton)
                 }
-            } footer: {
-                Text(lang.s("listen.kept"))
+                QuietNote(lang.s("listen.kept"))
             }
         }
-        .overlay { if store.loading && store.sessions.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.sessions.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("listen.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $open) { session in
             ListenSessionSheet(session: session, store: store)
                 .environmentObject(state)
@@ -44,19 +40,8 @@ struct ListenView: View {
     }
 
     private func row(_ session: ListenSession) -> some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            KindIcon(symbol: "ear", color: Theme.Kinds.quiet)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(ListenText.title(session, lang))
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .lineLimit(2)
-                Text(ListenText.line(session, lang))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-            }
-        }
-        .accessibilityElement(children: .combine)
+        SandyRow(icon: "ear", title: ListenText.title(session, lang), detail: ListenText.line(session, lang))
+            .accessibilityElement(children: .combine)
     }
 }
 
@@ -100,21 +85,15 @@ private struct ListenSessionSheet: View {
 
     var body: some View {
         SandySheet(title: ListenText.title(shown, lang), detents: [.large]) {
-            Text(ListenText.line(shown, lang))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+            QuietNote(ListenText.line(shown, lang))
             if !store.notice.isEmpty { SandyNotice(store.notice) }
             if !shown.summary.isEmpty {
                 Text(shown.summary)
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
+                    .foregroundColor(Theme.Colors.text)
             }
             if !shown.points.isEmpty {
-                SectionHeader(title: lang.s("listen.points"))
-                ForEach(shown.points, id: \.self) { point in
-                    Text("• " + point)
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.primaryText)
+                SandyGroup(title: lang.s("listen.points")) {
+                    ForEach(shown.points, id: \.self) { SandyRow(title: "• " + $0) }
                 }
             }
             if !shown.tasks.isEmpty { tasks }
@@ -125,25 +104,18 @@ private struct ListenSessionSheet: View {
     }
 
     private var tasks: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            SectionHeader(title: lang.s("listen.tasks"))
+        SandyGroup(title: lang.s("listen.tasks")) {
             ForEach(shown.tasks) { task in
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                    Image(systemName: task.added ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(task.added ? Theme.Colors.success : Theme.Colors.tertiaryText)
-                        .accessibilityHidden(true)
-                    Text(task.due.isEmpty ? task.text : task.text + " (" + task.due + ")")
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Spacer(minLength: 0)
+                SandyRow(icon: task.added ? "checkmark" : "circle",
+                         title: task.due.isEmpty ? task.text : task.text + " (" + task.due + ")", dimmed: task.added) {
                     if !task.added {
-                        Button(lang.s("listen.addOne")) { run { try await state.api.addListenTasks(id: session.id,
-                                                                                                   which: [task.n]) } }
-                            .font(Theme.Typography.caption)
-                            .disabled(store.working)
+                        Button(lang.s("listen.addOne")) {
+                            run { try await state.api.addListenTasks(id: session.id, which: [task.n]) }
+                        }
+                        .buttonStyle(.sandy(.link, wide: false))
+                        .disabled(store.working)
                     }
                 }
-                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -157,9 +129,8 @@ private struct ListenSessionSheet: View {
             }
             if !shown.saved {
                 actionButton("listen.save") { try await state.api.saveListen(id: session.id) }
-                Button(role: .destructive) { askingDiscard = true } label: {
-                    Text(lang.s("listen.discard")).frame(maxWidth: .infinity, minHeight: 44)
-                }
+                Button(lang.s("listen.discard")) { askingDiscard = true }
+                    .buttonStyle(.sandyLink)
                 .disabled(store.working)
                 .confirmationDialog(lang.s("listen.discardAsk"), isPresented: $askingDiscard,
                                     titleVisibility: .visible) {
@@ -177,14 +148,7 @@ private struct ListenSessionSheet: View {
     }
 
     private func actionButton(_ key: String, _ call: @escaping () async throws -> ListenOutcome) -> some View {
-        Button { run(call) } label: {
-            Text(lang.s(key))
-                .font(Theme.Typography.button)
-                .foregroundColor(Theme.Colors.onAccent)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(Theme.Colors.accent))
-        }
-        .buttonStyle(PressScale())
+        SandyButton(title: lang.s(key), weight: key == "listen.save" ? .main : .second) { run(call) }
         .disabled(store.working)
     }
 
@@ -198,12 +162,10 @@ private struct ListenSessionSheet: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Button(lang.s(showWords ? "listen.hideWords" : "listen.showWords")) { showWords.toggle() }
-                .font(Theme.Typography.callout)
+                .buttonStyle(.sandyLink)
             if showWords {
                 ForEach(Array(shown.lines.enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    QuietNote(line)
                         .textSelection(.enabled)
                 }
             }

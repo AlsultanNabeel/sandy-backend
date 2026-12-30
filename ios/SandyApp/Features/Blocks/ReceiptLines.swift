@@ -51,11 +51,7 @@ struct ReceiptLines: View {
     let receipt: ReceiptDetails
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(lang.s("blocks.receipt.title"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .accessibilityAddTraits(.isHeader)
+        SandyGroup(title: lang.s("blocks.receipt.title")) {
             ForEach(Array(receipt.lines.enumerated()), id: \.offset) { _, line in
                 row(line.name.isEmpty ? lang.s("blocks.receipt.unnamed") : line.name,
                     quantity: line.quantity.map { said($0, line.unit) }, amount: line.price,
@@ -63,16 +59,13 @@ struct ReceiptLines: View {
             }
             if let rest = receipt.rest { row(lang.s("blocks.receipt.rest"), amount: rest, quiet: true) }
             if receipt.tax != nil || receipt.discount != nil {
-                Rectangle().fill(Theme.Colors.hairline).frame(height: 1).accessibilityHidden(true)
+                Rectangle().fill(Theme.Colors.line).frame(height: 1).accessibilityHidden(true)
             }
             if let tax = receipt.tax { row(lang.s("blocks.receipt.tax"), amount: tax, quiet: true) }
             if let discount = receipt.discount {
                 row(lang.s("blocks.receipt.discount"), amount: discount, quiet: true)
             }
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Colors.surface))
     }
 
     /// «×3» for pieces, «390 غرام» for what is weighed.
@@ -84,17 +77,16 @@ struct ReceiptLines: View {
     private func row(_ name: String, quantity: String? = nil, amount: Double?, quiet: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
             Text(name)
-                .foregroundColor(quiet ? Theme.Colors.secondaryText : Theme.Colors.primaryText)
+                .foregroundColor(quiet ? Theme.Colors.quiet : Theme.Colors.text)
                 .fixedSize(horizontal: false, vertical: true)
             if let quantity {
                 Text(quantity)
-                    .foregroundColor(Theme.Colors.tertiaryText)
+                    .foregroundColor(Theme.Colors.quiet)
             }
             Spacer(minLength: Theme.Spacing.sm)
             Text(amount.map { AppLocale.number($0, maxFraction: 3) } ?? "—")
-                .foregroundColor(quiet ? Theme.Colors.secondaryText : Theme.Colors.primaryText)
+                .foregroundColor(quiet ? Theme.Colors.quiet : Theme.Colors.text)
         }
-        .font(Theme.Typography.callout.monospacedDigit())
         .accessibilityElement(children: .combine)
     }
 }

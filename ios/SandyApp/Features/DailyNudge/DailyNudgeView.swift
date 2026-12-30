@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The answer to Sandy's question of the day, under her line on Today: a field and «أرسل», a
-/// plain word when it did not go, and a way to stop her questions for good.
+/// The answer to Sandy's question of the day, under her line: a field and «أرسل», a plain word when
+/// it did not go, a way past it for today and one that stops her questions for good.
 struct NudgeAnswerField: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -9,51 +9,25 @@ struct NudgeAnswerField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: Theme.Spacing.sm) {
-                TextField(lang.s("nudge.answer.placeholder"), text: $store.answer)
-                    .textFieldStyle(.plain)
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .focused($focused)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .frame(minHeight: 44)
-                    .background(Theme.Colors.card,
-                                in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-                    .submitLabel(.send)
-                    .onSubmit(send)
-                Button(action: send) {
-                    Group {
-                        if store.submitting { ProgressView() } else { Text(lang.s("nudge.answer.send")) }
-                    }
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.onAccent)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .frame(minHeight: 44)
-                    .background(Capsule().fill(Theme.Colors.accent))
-                }
-                .buttonStyle(PressScale())
-                .disabled(store.submitting)
-            }
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            TextField(lang.s("nudge.answer.placeholder"), text: $store.answer)
+                .focused($focused)
+                .sandyField()
+                .submitLabel(.send)
+                .onSubmit(send)
             if store.sendFailed {
                 Text(lang.s("nudge.answer.failed"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.warn)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.warning)
             }
-            Button {
-                focused = false
-                Task { await store.stopQuestions(api: state.api) }
-                NoticeCenter.shared.post(lang.s("nudge.stopped"))
-            } label: {
-                Text(lang.s("nudge.stop"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+            SandyButton(title: lang.s("nudge.answer.send"), isLoading: store.submitting, action: send)
+            HStack(spacing: 0) {
+                Button(lang.s("nudge.skip"), action: skip)
+                Button(lang.s("nudge.stop"), action: stop)
             }
-            .buttonStyle(PressScale())
-            .disabled(store.submitting)
+            .buttonStyle(.sandyLink)
         }
+        .disabled(store.submitting)
     }
 
     private func send() {
@@ -63,29 +37,18 @@ struct NudgeAnswerField: View {
             if store.answered { Haptics.play(.success) }
         }
     }
-}
 
-/// The X beside the question of the day: not today.
-struct NudgeSkipButton: View {
-    @EnvironmentObject var state: AppState
-    @EnvironmentObject var lang: LanguageManager
-    @ObservedObject var store: DailyNudgeStore
-
-    var body: some View {
-        Button {
-            Haptics.play(.selection)
-            Task {
-                if await !store.skip(api: state.api) { NoticeCenter.shared.post(lang.s("nudge.skip.failed")) }
-            }
-        } label: {
-            Image(systemName: "xmark")
-                .scaledFont(13, weight: .semibold)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+    private func skip() {
+        Haptics.play(.selection)
+        focused = false
+        Task {
+            if await !store.skip(api: state.api) { NoticeCenter.shared.post(lang.s("nudge.skip.failed")) }
         }
-        .buttonStyle(PressScale())
-        .disabled(store.submitting)
-        .accessibilityLabel(lang.s("nudge.skip"))
+    }
+
+    private func stop() {
+        focused = false
+        Task { await store.stopQuestions(api: state.api) }
+        NoticeCenter.shared.post(lang.s("nudge.stopped"))
     }
 }

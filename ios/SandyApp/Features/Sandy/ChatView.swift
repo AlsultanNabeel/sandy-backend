@@ -11,14 +11,15 @@ import SwiftUI
 ///  3) رسائل فاضية كانت توصل الباك-إند — صار الإرسال مستحيل لو النص فاضي:
 ///     الزر معطّل و send() يرجع مبكّرًا.
 ///
-/// + حيوية: ظهور الفقاعات بحركة (scale+opacity)، مؤشّر "ساندي تكتب…" بنقاط
-/// متحرّكة أثناء الانتظار، وفقاعات بألوان/حواف ساندي مع أفاتار صغير لها،
-/// والأخطاء تظهر كـ SandyNotice دافئ بدل فقاعة حمراء.
+/// ساندي واقفة فوق الكلام: بتسمع، بتفكر وبتحكي معه. آخر جواب قصير بيطلع كبير، والباقي نص عادي.
 struct ChatView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.webAuthenticationSession) var webSignIn
+
+    /// Back to the tab he came from: the chat has no tab bar.
+    let leave: () -> Void
 
     /// مصدر الحقيقة للمحادثة: الرسائل + الإرسال + الحفظ + سجل السيشنات، مستقل عن
     /// دورة حياة الشاشة (التنقّل بين التبويبات ما يمسح المحادثة، وتُحفظ تلقائيًا).
@@ -38,7 +39,7 @@ struct ChatView: View {
     /// Bumped to put a fresh, empty field in place: a send while dictating ends the dictation
     /// with the old field, so nothing it still holds lands in the new one.
     @State var fieldID = 0
-    /// While he types, the title bar steps aside, so the last reply and the line before it stay
+    /// While he types, she and the bar step aside, so the last reply and the line before it stay
     /// in view (11 Dec).
     @State private var chromeHidden = false
     /// The list shows its end (or near it).
@@ -56,6 +57,8 @@ struct ChatView: View {
     @AppStorage("sandy_voice_replies") var voiceReplies = true
     /// عرض شاشة المكالمة الصوتية الحيّة.
     @State var showLive = false
+    /// A message held down: what can be done with it.
+    @State var acting: ChatMessage?
     /// A message opened for picking part of its text.
     @State var selecting: SelectableMessage?
 
@@ -74,39 +77,35 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if !chromeHidden {
+                SandyScene(mood: mood, height: sceneHeight)
+                    .padding(.top, -Theme.Spacing.xl)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
             messageList
             inputBar
         }
-        // With the bar away while he types, the lines went up under the clock.
-        .overlay(alignment: .top) {
-            if chromeHidden { Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top) }
-        }
-        // الخلفية موحّدة على مستوى MainTabView — لا نكرّرها هون (طبقة مهدورة).
-        .navigationTitle(lang.s("chat.title"))
+        .animation(Animation.sandy.reduced, value: sceneHeight)
+        .background(SandyBackground())
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         // No bar over the keyboard: its «تم» sometimes sat on top of the send button (11 Dec).
-        // The input row has its own button to put the keyboard away while typing.
+        // The field has its own button to put the keyboard away while typing.
         .toolbar {
-            // سجل المحادثات — يفتح قائمة السيشنات السابقة + بحث.
             ToolbarItem(placement: .navigationBarLeading) {
-                Button { showHistory = true } label: {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .foregroundColor(Theme.Colors.accent)
-                }
-                .accessibilityLabel(lang.s("chat.history"))
+                Button(action: leave) { Image(systemName: "chevron.backward").cornerButton() }
+                    .accessibilityLabel(lang.s("a11y.back"))
             }
+            // سجل المحادثات — السيشنات السابقة + بحث + محادثة جديدة.
             ToolbarItem(placement: .navigationBarTrailing) {
-                // محادثة جديدة — يحفظ الحالية بالسجل ويبدأ نظيفة.
-                Button { store.startNew(api: state.api) } label: {
-                    Image(systemName: "square.and.pencil")
-                        .foregroundColor(Theme.Colors.accent)
-                }
-                .accessibilityLabel(lang.s("chat.new"))
+                Button { showHistory = true } label: { Image(systemName: "clock").cornerButton() }
+                    .accessibilityLabel(lang.s("chat.history"))
             }
         }
         .toolbar(chromeHidden ? .hidden : .automatic, for: .navigationBar)
         .onChange(of: inputFocused) { _, focused in
-            withAnimation(Animation.easeInOut(duration: 0.25).reduced) { chromeHidden = focused }
+            withAnimation(Animation.sandy.reduced) { chromeHidden = focused }
         }
         .task { await store.bootstrap(api: state.api) }
         .task { await RobotVoice.shared.pull(api: state.api) }
@@ -158,6 +157,8 @@ struct ChatView: View {
         }
         // Read aloud turned off in the history sheet: what she is saying stops now.
         .onChange(of: voiceReplies) { _, on in if !on { speech.stopSpeaking() } }
+        .onChange(of: store.sending) { _, now in SandyLight.shared.show(now ? .thinking : nil, from: .chat) }
+        .smallSheet(item: $acting) { m, close in MessageActions(chat: self, message: m, close: close) }
         .sheet(item: $selecting) { m in
             SelectTextSheet(text: m.text).environmentObject(lang)
         }
@@ -166,10 +167,7 @@ struct ChatView: View {
             store.userName = state.onboarding.preferredName.isEmpty ? state.onboarding.name
                                                                    : state.onboarding.preferredName
         }
-        .sheet(isPresented: $showHistory) {
-            ChatHistorySheet(store: store)
-                .environmentObject(state).environmentObject(lang)
-        }
+        .navigationDestination(isPresented: $showHistory) { ChatHistoryPage(store: store) }
         // شاشة المكالمة الصوتية الحيّة (جيميني لايف — محرّكها الخاص).
         .sheet(isPresented: $showLive) {
             LiveVoiceView()
@@ -179,34 +177,42 @@ struct ChatView: View {
         }
     }
 
+    // MARK: - ساندي فوق الكلام
+
+    private var mood: String {
+        if !store.errorMessage.isEmpty { return "worried" }
+        return store.sending ? "thinking" : store.replying ? "speaking" : "idle"
+    }
+
+    /// She has the room while the talk is short, and gives it to the words when they are many.
+    private var sceneHeight: CGFloat {
+        guard let last = store.messages.last(where: { $0.role == "sandy" }) else { return 320 }
+        return last.isShort ? 280 : 150
+    }
+
     // MARK: - قائمة الرسائل
 
     private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 // Lazy: a long thread builds only the rows on screen.
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                     // A long thread comes a page at a time: the one before goes above.
                     if store.olderFrom != nil {
                         Button(lang.s("chat.olderLines")) { Task { await store.loadOlderLines(api: state.api) } }
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.accent)
-                            .frame(maxWidth: .infinity)
+                            .buttonStyle(.sandyLink)
                     }
                     if store.messages.count >= 2 { OneTimeTip(tip: MessageActionsTip()) }
                     ForEach(store.messages) { m in
                         messageRow(m)
-                            // حيوية: كل فقاعة تظهر بتكبير لطيف + تلاشٍ.
-                            .transition(
-                                .scale(scale: 0.85, anchor: .bottom)
-                                    .combined(with: .opacity)
-                            )
+                            // حيوية: كل رسالة تطلع من تحت بلطف.
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
 
-                    // حيوية: مؤشّر "ساندي تكتب…" بنقاط متحرّكة أثناء الانتظار.
+                    // شو عم تعمل ساندي أثناء الانتظار.
                     if store.sending {
                         TypingIndicator(activity: store.activity)
-                            .transition(.scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity))
+                            .transition(.opacity)
                     }
 
                     // خطأ دافئ بصوت ساندي بدل فقاعة حمراء.
@@ -218,7 +224,8 @@ struct ChatView: View {
                     // The very end of the chat, whatever is last: where «to the bottom» goes.
                     Color.clear.frame(height: 1).id(Self.bottomID)
                 }
-                .padding(Theme.Spacing.md)
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             // Pulling down fetches what was written here meanwhile (her lines from a job, a fill).
@@ -248,8 +255,8 @@ struct ChatView: View {
                 if keepBottom || atBottom { scrollToBottom(proxy) }
             }
             // حيوية: حركة نابضة عند تغيّر عدد الرسائل أو ظهور مؤشّر الكتابة.
-            .animation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced, value: store.messages.count)
-            .animation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced, value: store.sending)
+            .animation(Animation.sandy.reduced, value: store.messages.count)
+            .animation(Animation.sandy.reduced, value: store.sending)
             .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.errorMessage)
             // إصلاح (1): نقر بأي مكان بالخلفية/القائمة يخفي الكيبورد.
             .contentShape(Rectangle())
@@ -278,7 +285,7 @@ struct ChatView: View {
 
     /// ينزّل العرض لآخر عنصر (مؤشّر الكتابة لو شغّال، وإلا آخر رسالة).
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced) {
+        withAnimation(Animation.sandy.reduced) {
             proxy.scrollTo(Self.bottomID, anchor: .bottom)
         }
     }

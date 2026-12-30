@@ -10,32 +10,31 @@ struct RadioHealthView: View {
     @State private var loading = false
 
     var body: some View {
-        List {
+        SandyList {
             if !notice.isEmpty {
-                SandyNotice(notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(notice, kind: .gentleWarning)
             }
             Section {
                 Button(lang.s("radio.check")) { checkNow() }
             }
             ForEach(Self.moods(rows), id: \.self) { mood in
-                Section(mood) {
+                SandySection(mood) {
                     ForEach(rows.filter { $0.mood == mood }) { row in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(row.name).font(Theme.Typography.headline).lineLimit(1)
+                            Text(row.name).font(Theme.Typography.strong).lineLimit(1)
                             Text(Self.line(row.link))
-                                .font(Theme.Typography.caption)
-                                .foregroundColor(row.link.benched ? Theme.Colors.danger : Theme.Colors.secondaryText)
+                                .font(Theme.Typography.quiet)
+                                .foregroundColor(row.link.benched ? Theme.Colors.ice : Theme.Colors.quiet)
                             Text(lang.s("radio.backup") + ": " + Self.line(row.backup))
-                                .font(Theme.Typography.caption)
-                                .foregroundColor(row.backup.benched ? Theme.Colors.danger : Theme.Colors.secondaryText)
+                                .font(Theme.Typography.quiet)
+                                .foregroundColor(row.backup.benched ? Theme.Colors.ice : Theme.Colors.quiet)
                         }
                     }
                 }
             }
         }
-        .overlay { if loading && rows.isEmpty { ProgressView() } }
+        .overlay { if loading && rows.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("radio.health"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .pullToRefresh { await load() }
     }

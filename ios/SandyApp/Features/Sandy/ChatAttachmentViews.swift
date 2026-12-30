@@ -78,20 +78,20 @@ struct AttachmentPicture: View {
                 Image(uiImage: shown).resizable().scaledToFill()
             } else if loaded == .expired {
                 VStack(spacing: Theme.Spacing.sm) {
-                    Image(systemName: "clock.badge.xmark").scaledFont(28)
-                    Text(lang.s("chat.photoExpired")).font(Theme.Typography.caption)
+                    Image(systemName: "clock.badge.xmark").symbol(28)
+                    Text(lang.s("chat.photoExpired")).font(Theme.Typography.quiet)
                         .multilineTextAlignment(.center)
                 }
-                .foregroundColor(Theme.Colors.secondaryText)
+                .foregroundColor(Theme.Colors.quiet)
                 .padding(Theme.Spacing.md)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.Colors.surface)
+                .background(Theme.Colors.surface2)
             } else {
                 SkeletonBlock()
             }
         }
         .frame(width: 220, height: 220)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { if image != nil { open = true } }
         .task(id: attachment.id) {
@@ -125,15 +125,11 @@ struct AttachmentFileChip: View {
         Button {
             Task { await open() }
         } label: {
-            HStack(spacing: Theme.Spacing.xs) {
-                Label(attachment.name, systemImage: "doc.text.fill").lineLimit(1)
-                if loading { ProgressView().controlSize(.small) }
+            HStack(spacing: Theme.Spacing.sm) {
+                Label(attachment.name, systemImage: "doc.text").lineLimit(1)
+                if loading { LoadingDots() }
             }
-            .font(Theme.Typography.callout)
-            .foregroundColor(Theme.Colors.primaryText)
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .background(Capsule().fill(Theme.Colors.surface))
+            .chip()
         }
         .buttonStyle(.plain)
         .disabled(loading)
@@ -227,7 +223,7 @@ struct ImageViewer: View {
                 .scaleEffect(scale)
                 .offset(offset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black)
+                .background(Theme.Colors.home)
                 .overlay { if working { SandyWaiting(compact: true) } }
                 .gesture(MagnificationGesture()
                     .onChanged { scale = max(1, lastScale * $0) }
@@ -276,9 +272,9 @@ struct ImageViewer: View {
                         .accessibilityLabel(lang.s("chat.share"))
                     }
                 }
-                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarBackground(.hidden, for: .navigationBar)
         }
-        .tint(Theme.Colors.onFill)
+        .tint(Theme.Colors.eye)
     }
 
     /// Under the picture: keep it in his album, or tell her what to change in it.
@@ -286,59 +282,39 @@ struct ImageViewer: View {
         VStack(spacing: Theme.Spacing.sm) {
             if let failed {
                 Text(failed)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.warn)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.warning)
             }
             if editing {
-                HStack(spacing: Theme.Spacing.sm) {
+                HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
                     TextField(lang.s("chat.editImagePrompt"), text: $words, axis: .vertical)
                         .lineLimit(1...3)
                         .focused($wordsFocused)
                         .submitLabel(.send)
                         .onSubmit(edit)
-                        .foregroundColor(Theme.Colors.onFill)
-                        .padding(.horizontal, Theme.Spacing.md)
                         .frame(minHeight: 44)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
-                    Button(action: edit) {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .scaledFont(30)
-                            .foregroundColor(Theme.Colors.accent)
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(PressScale())
-                    .disabled(working || words.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityLabel(lang.s("a11y.send"))
+                    Button(action: edit) { Image(systemName: "arrow.up").roundButton(true) }
+                        .buttonStyle(PressScale())
+                        .disabled(working || words.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityLabel(lang.s("a11y.send"))
                 }
+                .writingField(wordsFocused)
             } else {
                 HStack(spacing: Theme.Spacing.sm) {
-                    viewerButton(album.kept ? "chat.keptInAlbum" : "chat.keepInAlbum",
-                                 album.kept ? "checkmark" : "photo.stack", busy: keeping || album.kept) {
-                        Task { await keep() }
-                    }
-                    viewerButton("chat.editImage", "wand.and.stars", busy: working) {
-                        withAnimation(Animation.spring(response: 0.35,
-                                                       dampingFraction: 0.85).reduced) { editing = true }
+                    SandyButton(title: lang.s("chat.editImage"), systemImage: "wand.and.stars") {
+                        withAnimation(Animation.sandy.reduced) { editing = true }
                         wordsFocused = true
                     }
+                    .disabled(working)
+                    SandyButton(title: lang.s(album.kept ? "chat.keptInAlbum" : "chat.keepInAlbum"),
+                                systemImage: album.kept ? "checkmark" : "photo.stack", weight: .second,
+                                isLoading: keeping) { Task { await keep() } }
+                        .disabled(album.kept)
                 }
             }
         }
         .padding(.horizontal, Theme.Spacing.lg)
         .padding(.bottom, Theme.Spacing.sm)
-    }
-
-    private func viewerButton(_ key: String, _ icon: String, busy: Bool,
-                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(lang.s(key), systemImage: icon)
-                .font(Theme.Typography.button)
-                .foregroundColor(Theme.Colors.onFill)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
-        }
-        .buttonStyle(PressScale())
-        .disabled(busy)
     }
 
     /// Into his album with Sandy (the photos in My Life).

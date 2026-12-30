@@ -93,9 +93,7 @@ struct BrowserLoginView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Text(lang.s("browser.loginNote"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                QuietNote(lang.s("browser.loginNote"))
                     .padding(Theme.Spacing.sm)
                 if failed {
                     SandyNotice(lang.s("browser.loginFailed"), kind: .gentleWarning)
@@ -186,14 +184,9 @@ struct LiveBrowserView: View {
                     .allowsHitTesting(live.control)
                     .zoomable()
                 if let ask = job?.ask { asking(ask) }
-                Button {
+                SandyButton(title: lang.s(live.control ? "browser.giveBack" : "browser.takeOver")) {
                     Task { await (live.control ? giveBack() : takeOver()) }
-                } label: {
-                    Label(lang.s(live.control ? "browser.giveBack" : "browser.takeOver"),
-                          systemImage: live.control ? "arrow.uturn.backward.circle.fill" : "hand.raised.fill")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
                 .padding(Theme.Spacing.md)
             } else if gone, let ask = job?.ask {
                 // It closed asking for what it needs: asked here as in the chat.
@@ -204,23 +197,16 @@ struct LiveBrowserView: View {
                 BrowserEndedView(job: job, ended: ended, jobId: jobId)
             } else if gone {
                 VStack(spacing: Theme.Spacing.md) {
-                    Image(systemName: "checkmark.circle")
-                        .font(.largeTitle)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .accessibilityHidden(true)
-                    Text(lang.s("browser.liveGone"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .multilineTextAlignment(.center)
-                    Button(lang.s("browser.back")) { dismiss() }
-                        .buttonStyle(.borderedProminent)
+                    EmptyStage(line: lang.s("browser.liveGone"), mood: "happy")
+                    SandyButton(title: lang.s("browser.back")) { dismiss() }
                 }
                 .padding(Theme.Spacing.lg)
                 .frame(maxHeight: .infinity)
             } else {
-                ProgressView().frame(maxHeight: .infinity)
+                LoadingDots().frame(maxHeight: .infinity)
             }
         }
+        .background(SandyBackground())
         .navigationTitle(lang.s("browser.live"))
         .navigationBarTitleDisplayMode(.inline)
         .turnsWithThePhone()
@@ -264,23 +250,25 @@ struct LiveBrowserView: View {
     private func asking(_ ask: BrowserJobView.Ask) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(ask.text)
-                .font(Theme.Typography.body)
                 .fixedSize(horizontal: false, vertical: true)
             if ask.kind == "confirm" {
                 HStack(spacing: Theme.Spacing.sm) {
-                    Button(lang.s("browser.askYes")) { Task { await reply(lang.s("browser.askYesSaid")) } }
-                        .buttonStyle(.borderedProminent)
-                    Button(lang.s("browser.askNo")) { Task { await reply(lang.s("browser.askNoSaid")) } }
-                        .buttonStyle(.bordered)
+                    SandyButton(title: lang.s("browser.askYes")) {
+                        Task { await reply(lang.s("browser.askYesSaid")) }
+                    }
+                    SandyButton(title: lang.s("browser.askNo"), weight: .second) {
+                        Task { await reply(lang.s("browser.askNoSaid")) }
+                    }
                 }
             } else {
                 HStack(spacing: Theme.Spacing.sm) {
                     TextField(lang.s("browser.askAnswer"), text: $answer)
-                        .textFieldStyle(.roundedBorder)
+                        .sandyField()
                     Button(lang.s("browser.askSend")) {
                         let said = answer.trimmingCharacters(in: .whitespacesAndNewlines)
                         Task { await reply(said) }
                     }
+                    .buttonStyle(.sandy(.link, wide: false))
                     .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -288,7 +276,7 @@ struct LiveBrowserView: View {
         .disabled(answering)
         .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface(cornerRadius: Theme.Radius.bubble)
+        .cardSurface()
         .padding(.horizontal, Theme.Spacing.md)
     }
 
@@ -350,41 +338,31 @@ struct BrowserEndedView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Text(lang.s(Self.heading(job)))
-                    .font(Theme.Typography.caption.weight(.semibold))
-                    .foregroundColor(Theme.Colors.secondaryText)
-                Text(ended)
-                    .font(Theme.Typography.body)
-                    .fixedSize(horizontal: false, vertical: true)
+                GroupLabel(title: lang.s(Self.heading(job)))
+                Text(ended).fixedSize(horizontal: false, vertical: true)
                 if let picture {
-                    Text(lang.s("browser.lastLook"))
-                        .font(Theme.Typography.caption.weight(.semibold))
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    GroupLabel(title: lang.s("browser.lastLook"))
                     Image(uiImage: picture)
                         .resizable()
                         .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bubble))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.card))
                 }
                 if let steps = job.steps, !steps.isEmpty {
-                    Text(lang.s("browser.steps"))
-                        .font(Theme.Typography.caption.weight(.semibold))
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    GroupLabel(title: lang.s("browser.steps"))
                     ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(step.did).font(Theme.Typography.body)
+                            Text(step.did)
                             if !step.page.isEmpty {
                                 Text(step.page)
-                                    .font(Theme.Typography.caption)
-                                    .foregroundColor(Theme.Colors.secondaryText)
+                                    .font(Theme.Typography.quiet)
+                                    .foregroundColor(Theme.Colors.quiet)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }
                         }
                     }
                 }
-                Button(lang.s("browser.back")) { dismiss() }
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity)
+                SandyButton(title: lang.s("browser.back"), weight: .second) { dismiss() }
             }
             .padding(Theme.Spacing.lg)
         }

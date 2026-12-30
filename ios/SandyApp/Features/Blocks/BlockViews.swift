@@ -21,31 +21,11 @@ struct BlockNotices: View {
 
     var body: some View {
         if store.offline {
-            OfflineBanner().padding(.horizontal, Theme.Spacing.md).padding(.top, Theme.Spacing.sm)
+            OfflineBanner()
         }
         if !store.notice.isEmpty {
             SandyNotice(store.notice, kind: .gentleWarning)
-                .padding(.horizontal, Theme.Spacing.md).padding(.top, Theme.Spacing.sm)
         }
-    }
-}
-
-extension View {
-    /// A row on the block screens: flat, one card level, as tight as its 44-point tick allows.
-    func blockCard() -> some View {
-        padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .fill(Theme.Colors.card))
-    }
-
-    /// A clear, separator-less list row with the block screens' insets.
-    func blockRow() -> some View {
-        listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: Theme.Spacing.xs, leading: Theme.Spacing.md,
-                                      bottom: Theme.Spacing.xs, trailing: Theme.Spacing.md))
     }
 }
 

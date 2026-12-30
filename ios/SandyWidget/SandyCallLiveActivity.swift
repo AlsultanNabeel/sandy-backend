@@ -4,8 +4,6 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-private let endRed = Color(red: 0.93, green: 0.27, blue: 0.33)
-
 private extension SandyCallAttributes.Phase {
     func title(arabic: Bool) -> String {
         switch self {
@@ -19,25 +17,10 @@ private extension SandyCallAttributes.Phase {
     var icon: String {
         switch self {
         case .connecting: return "antenna.radiowaves.left.and.right"
-        case .listening:  return "mic.fill"
+        case .listening:  return "mic"
         case .speaking:   return "waveform"
         case .writing:    return "ear"
         }
-    }
-}
-
-/// Sandy's glyph: sparkles on a cyan disc.
-private struct SandyGlyph: View {
-    var size: CGFloat
-    var body: some View {
-        ZStack {
-            Circle().fill(LinearGradient(colors: [.cyan, .blue],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            Image(systemName: "sparkles")
-                .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(.white)
-        }
-        .frame(width: size, height: size)
     }
 }
 
@@ -56,15 +39,15 @@ private struct EndCallLink: View {
     var body: some View {
         Link(destination: SandyLinks.endCall) {
             HStack(spacing: 6) {
-                Image(systemName: "phone.down.fill")
+                Image(systemName: "phone.down")
                 if !compact {
-                    Text(arabic ? "إنهاء" : "End").font(.system(size: 14, weight: .semibold))
+                    Text(arabic ? "إنهاء" : "End").font(Theme.Typography.label)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.Colors.eye)
             .padding(.horizontal, compact ? 10 : 14)
             .frame(height: 36)
-            .background(Capsule().fill(endRed))
+            .background(Capsule().fill(Theme.Colors.surface2))
         }
         .accessibilityLabel(arabic ? "إنهاء المكالمة" : "End call")
     }
@@ -75,16 +58,16 @@ struct SandyCallLiveActivity: Widget {
         ActivityConfiguration(for: SandyCallAttributes.self) { context in
             let ar = context.attributes.isArabic
             HStack(spacing: 12) {
-                SandyGlyph(size: 44)
+                SandyMark(width: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ar ? "ساندي" : "Sandy")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(Theme.Typography.quiet).foregroundStyle(Theme.Colors.quiet)
                     Label(context.state.phase.title(arabic: ar),
                           systemImage: context.state.phase.icon)
-                        .font(.headline)
-                        .foregroundStyle(.white)
+                        .font(Theme.Typography.strong)
+                        .foregroundStyle(Theme.Colors.eye)
                     CallTimer(startedAt: context.state.startedAt)
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(Theme.Typography.quiet).foregroundStyle(Theme.Colors.quiet)
                 }
                 Spacer(minLength: 0)
                 EndCallLink(arabic: ar, compact: true)
@@ -92,8 +75,8 @@ struct SandyCallLiveActivity: Widget {
             .padding(16)
             .environment(\.layoutDirection, ar ? .rightToLeft : .leftToRight)
             .environment(\.locale, Locale(identifier: ar ? "ar" : "en"))
-            .activityBackgroundTint(Color.black.opacity(0.85))
-            .activitySystemActionForegroundColor(.cyan)
+            .activityBackgroundTint(Theme.Colors.surface1)
+            .activitySystemActionForegroundColor(Theme.Colors.ice)
         } dynamicIsland: { context in
             let ar = context.attributes.isArabic
             let dir: LayoutDirection = ar ? .rightToLeft : .leftToRight
@@ -101,15 +84,15 @@ struct SandyCallLiveActivity: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
-                        SandyGlyph(size: 32)
-                        Text(ar ? "ساندي" : "Sandy").font(.headline)
+                        SandyMark(width: 32)
+                        Text(ar ? "ساندي" : "Sandy").font(Theme.Typography.strong)
                     }
                     .environment(\.layoutDirection, dir)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     CallTimer(startedAt: context.state.startedAt)
-                        .font(.headline)
-                        .foregroundStyle(.cyan)
+                        .font(Theme.Typography.strong)
+                        .foregroundStyle(Theme.Colors.ice)
                         .frame(maxWidth: 80)
                         .environment(\.locale, locale)
                 }
@@ -117,7 +100,7 @@ struct SandyCallLiveActivity: Widget {
                     HStack {
                         Label(context.state.phase.title(arabic: ar),
                               systemImage: context.state.phase.icon)
-                            .font(.subheadline.weight(.semibold))
+                            .font(Theme.Typography.label)
                         Spacer(minLength: 0)
                         EndCallLink(arabic: ar)
                     }
@@ -125,18 +108,18 @@ struct SandyCallLiveActivity: Widget {
                     .environment(\.layoutDirection, dir)
                 }
             } compactLeading: {
-                SandyGlyph(size: 22)
+                SandyMark(width: 22)
             } compactTrailing: {
                 CallTimer(startedAt: context.state.startedAt)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.cyan)
+                    .font(Theme.Typography.font(12, .semibold, relativeTo: .caption2))
+                    .foregroundStyle(Theme.Colors.ice)
                     .frame(maxWidth: 44)
                     .environment(\.locale, locale)
             } minimal: {
                 Image(systemName: context.state.phase.icon)
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(Theme.Colors.ice)
             }
-            .keylineTint(.cyan)
+            .keylineTint(Theme.Colors.body)
         }
     }
 }

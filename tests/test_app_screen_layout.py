@@ -16,6 +16,8 @@ CATALOG = (LAYOUT / "Engine" / "ComponentCatalog.swift").read_text(encoding="utf
 VIEWS = (LAYOUT / "ComponentViews.swift").read_text(encoding="utf-8")
 STORE = (LAYOUT / "LayoutStore.swift").read_text(encoding="utf-8")
 TODAY = (APP / "Features" / "Today" / "TodayView.swift").read_text(encoding="utf-8")
+# «باقي اليوم», the page itself; TodayView shows its one large thing and draws a part put elsewhere.
+DAY = (APP / "Features" / "Today" / "RestOfDayPage.swift").read_text(encoding="utf-8")
 CONTROL = (APP / "Features" / "Control" / "ControlView.swift").read_text(encoding="utf-8")
 LIFE = (APP / "Features" / "Life" / "LifeView.swift").read_text(encoding="utf-8")
 API = (APP / "Core" / "Networking" / "APIClient+Layout.swift").read_text(encoding="utf-8")
@@ -64,16 +66,16 @@ def test_every_part_and_feature_has_a_name_in_both_languages():
     assert "L10nLayout.ns" in (APP / "Localization" / "Localization.swift").read_text(encoding="utf-8")
 
 
-def _cases(src: str) -> set:
-    body = src[src.index("private func sectionView("):]
+def _cases(src: str, start: str) -> set:
+    body = src[src.index(start):]
     body = body[:body.index("default: EmptyView()")]
     return set(re.findall(r'case "([a-z_]+)":', body))
 
 
 def test_each_built_in_page_draws_all_its_parts_through_the_canvas():
-    assert _cases(TODAY) == set(SL.SECTIONS["today"])
-    assert _cases(CONTROL) == set(SL.SECTIONS["home"])
-    for src, page in ((TODAY, "today"), (CONTROL, "home"), (LIFE, "life")):
+    assert _cases(DAY, "struct DayPart: View") == set(SL.SECTIONS["today"])
+    assert _cases(CONTROL, "private func sectionView(") == set(SL.SECTIONS["home"])
+    for src, page in ((DAY, "today"), (CONTROL, "home"), (LIFE, "life")):
         assert f'LayoutStore.shared.model("{page}")' in src
         assert f'PageEditor(pageID: "{page}")' in src
         assert f'family: "{page}"' in src
@@ -87,7 +89,8 @@ def test_a_part_of_one_page_is_drawn_on_another_by_its_own_page():
             host = {"today": "TodayView", "home": "ControlView"}[page]
             assert f'case "{page}": {host}(only: key)' in body
             src = TODAY if page == "today" else CONTROL
-            assert "init(only: String? = nil)" in src and "sectionView(only)" in src
+            assert "init(only: String? = nil)" in src
+            assert ("DayPart(key: key" if page == "today" else "sectionView(only") in src
 
 
 def test_the_store_saves_through_the_servers_route_against_its_revision():
@@ -106,7 +109,7 @@ def test_a_change_by_talk_reaches_every_page():
 
 
 def test_the_devices_part_leaves_out_the_devices_he_placed_on_its_page():
-    body = CONTROL[CONTROL.index("private var roomDevices"):]
+    body = CONTROL[CONTROL.index("private func roomDevices("):]
     assert "let placed = Set(page.page.visible.filter { $0.kind == .device }.map(\\.ref))" in body
     assert "!placed.contains($0.name)" in body
 

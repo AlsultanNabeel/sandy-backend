@@ -76,22 +76,7 @@ struct DeletedPagesRow: View {
 
     var body: some View {
         NavigationLink { DeletedPagesView() } label: {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: "trash")
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                Text(lang.s("tables.deleted"))
-                    .font(Theme.Typography.callout)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.forward")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(Theme.Colors.tertiaryText)
-                    .accessibilityHidden(true)
-            }
-            .padding(Theme.Spacing.md)
-            .frame(minHeight: 44)
-            .cardSurface(cornerRadius: Theme.Radius.card)
+            SandyRow(icon: "trash", title: lang.s("tables.deleted"), value: nil)
         }
         .buttonStyle(.plain)
     }
@@ -109,14 +94,12 @@ struct DeletedPagesView: View {
                     SandyNotice(store.notice, kind: .gentleWarning)
                 }
                 if !store.pages.isEmpty {
-                    Text(lang.s("tables.deleted.note"))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    QuietNote(lang.s("tables.deleted.note"))
                     ForEach(store.pages) { row($0) }
                 } else if store.loading {
                     LoadingDots().frame(maxWidth: .infinity).padding(.top, Theme.Spacing.xl)
                 } else if store.notice.isEmpty {
-                    LivelyEmptyState(line: lang.s("tables.deleted.empty"))
+                    EmptyStage(line: lang.s("tables.deleted.empty"))
                 }
             }
             .padding(Theme.Spacing.lg)
@@ -129,24 +112,9 @@ struct DeletedPagesView: View {
     }
 
     private func row(_ page: DeletedPage) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: page.isTable ? "tablecells" : page.icon ?? "rectangle.grid.1x2")
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: page.name)
-                    .font(Theme.Typography.callout)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .lineLimit(2)
-                Text(verbatim: detail(page))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            HubActionButton(title: lang.s("tables.deleted.back"), primary: true,
-                            busy: store.returning.contains(page.id)) {
+        SandyRow(icon: page.isTable ? "tablecells" : page.icon ?? "rectangle.grid.1x2",
+                 title: page.name, detail: detail(page)) {
+            Button(lang.s("tables.deleted.back")) {
                 Task {
                     if await store.bringBack(page, api: state.api) {
                         Haptics.play(.success)
@@ -154,9 +122,9 @@ struct DeletedPagesView: View {
                     }
                 }
             }
+            .buttonStyle(.sandy(.link, wide: false))
+            .disabled(store.returning.contains(page.id))
         }
-        .padding(Theme.Spacing.md)
-        .cardSurface(cornerRadius: Theme.Radius.card)
     }
 
     private func detail(_ page: DeletedPage) -> String {

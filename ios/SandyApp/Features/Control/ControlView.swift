@@ -19,8 +19,6 @@ struct ControlView: View {
     @StateObject private var editor = PageEditor(pageID: "home")
 
     @State private var adding: ControlType?
-    @State private var editingDevice: DeviceItem?
-    @State private var openDevice: DeviceItem?
     @State private var showPairNode = false
     @State private var renamingNode: NodeItem?
     @State private var unpairing: NodeItem?
@@ -35,20 +33,7 @@ struct ControlView: View {
     }
 
     var body: some View {
-        whole
-            .sheet(item: $editingDevice) { device in
-                DeviceSheet(nodes: store.nodes, existing: device) { draft in
-                    try await store.update(api: state.api, device: device, draft: draft)
-                }
-                .environmentObject(state)
-                .environmentObject(lang)
-            }
-            .sheet(item: $openDevice) { device in
-                DeviceDetailSheet(name: device.name, store: store,
-                                  edit: { editingDevice = $0 })
-                    .environmentObject(state)
-                    .environmentObject(lang)
-            }
+        DevicePage(devices: store) { open, edit in whole(open, edit) }
             .task { await reload() }
             .refreshOnReturn { await reload() }
             // After a chat turn or a call: «طفي الضو» shows on the tile too.
@@ -73,14 +58,14 @@ struct ControlView: View {
                     })
                 .environmentObject(lang)
             }
-            .bubble(item: $renamingNode) { node, close in
+            .smallSheet(item: $renamingNode) { node, close in
                 RenameCard(heading: lang.s("control.node.renameTitle"),
                            placeholder: lang.s("control.node.labelPlaceholder"),
                            current: node.label, dismiss: close) { label in
                     Task { try? await store.rename(api: state.api, node: node, label: label) }
                 }
             }
-            .bubble(item: $unpairing) { node, close in
+            .smallSheet(item: $unpairing) { node, close in
                 ConfirmCard(title: lang.s("control.node.unpairConfirm"), action: lang.s("control.node.unpair"),
                             dismiss: close) {
                     Task { await store.unpair(api: state.api, node: node) }
@@ -88,28 +73,30 @@ struct ControlView: View {
             }
     }
 
+    /// What opens a device, and what edits one.
+    private typealias Device = (DeviceItem) -> Void
+
     /// The whole page, or the one part asked for.
     @ViewBuilder
-    private var whole: some View {
+    private func whole(_ open: @escaping Device, _ edit: @escaping Device) -> some View {
         if let only {
             // The stack is there before the part has anything to show: the load hangs on it.
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) { sectionView(only) }
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) { sectionView(only, open, edit) }
         } else {
-            screen
+            screen(open, edit)
         }
     }
 
-    private var screen: some View {
+    private func screen(_ open: @escaping Device, _ edit: @escaping Device) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 if !store.notice.isEmpty {
                     SandyNotice(store.notice, kind: .gentleWarning)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                content
+                content(open, edit)
             }
-            .padding(Theme.Spacing.md)
-            .padding(.bottom, Theme.Spacing.xxl)
+            .padding(Theme.Spacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(SandyBackground())
@@ -129,9 +116,7 @@ struct ControlView: View {
                         Label(lang.s("control.node.pair"), systemImage: "antenna.radiowaves.left.and.right")
                     }
                 } label: {
-                    Image(systemName: "plus")
-                        .scaledFont(Theme.Icon.md, weight: .semibold)
-                        .frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "plus").cornerButton()
                 }
                 .accessibilityLabel(lang.s("control.add"))
             }
@@ -140,18 +125,16 @@ struct ControlView: View {
             await store.load(api: state.api)
             await loadTimers()
         }
-        .animation(Animation.spring(response: 0.45, dampingFraction: 0.82).reduced, value: store.devices.map(\.id))
+        .animation(Animation.sandy.reduced, value: store.devices.map(\.id))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(_ open: @escaping Device, _ edit: @escaping Device) -> some View {
         if store.loading && store.devices.isEmpty && store.nodes.isEmpty {
-            HStack(spacing: Theme.Spacing.sm) {
+            VStack(spacing: Theme.Spacing.md) {
                 LoadingDots()
-                Text(lang.s("control.loading"))
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                Text(lang.s("control.loading")).foregroundColor(Theme.Colors.quiet)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.xxl)
@@ -159,19 +142,18 @@ struct ControlView: View {
             // In his order and sizes (`PageCanvas`, the page `home`): this page's own parts, and
             // any feature, device, part of another page or page of his he put here.
             PageCanvas(model: page, editor: editor, devices: store, family: "home",
-                       part: { sectionView($0) },
-                       openDevice: { openDevice = $0 }, editDevice: { editingDevice = $0 })
+                       part: { sectionView($0, open, edit) }, openDevice: open, editDevice: edit)
         }
     }
 
     /// The screen's own parts, by the keys the server knows (`screen_layout.SECTIONS["home"]`).
     @ViewBuilder
-    private func sectionView(_ key: String) -> some View {
+    private func sectionView(_ key: String, _ open: @escaping Device, _ edit: @escaping Device) -> some View {
         switch key {
-        case "devices": roomDevices
+        case "devices": roomDevices(open, edit)
         case "timers":
             if !timers.isEmpty {
-                group(lang.s("control.timers.title")) {
+                SandyGroup(title: lang.s("control.timers.title")) {
                     DeviceTimersSection(timers: timers, devices: store.devices) { timer in
                         Task { await cancelTimer(timer) }
                     }
@@ -180,7 +162,7 @@ struct ControlView: View {
         case "robot": robotRows
         case "scenes":
             if state.showsScenes {
-                group(lang.s("robot.scenes")) { ScenesSection(store: scenes, devices: store.devices) }
+                SandyGroup(title: lang.s("robot.scenes")) { ScenesSection(store: scenes, devices: store.devices) }
             }
         case "boards": boards
         default: EmptyView()
@@ -189,7 +171,7 @@ struct ControlView: View {
 
     /// His devices by room, but the ones he put on this page by themselves.
     @ViewBuilder
-    private var roomDevices: some View {
+    private func roomDevices(_ open: @escaping Device, _ edit: @escaping Device) -> some View {
         if store.homeDevices.isEmpty {
             teachCard
         } else {
@@ -201,17 +183,9 @@ struct ControlView: View {
                 }
                 .filter { !$0.devices.isEmpty }
             ForEach(rooms, id: \.room) { room in
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    // Rooms are named only when there are two or more.
-                    if rooms.count > 1 {
-                        Text(room.room.isEmpty ? lang.s("control.noRoom") : room.room)
-                            .scaledFont(13, weight: .semibold, design: .rounded)
-                            .foregroundColor(Theme.Colors.tertiaryText)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.horizontal, Theme.Spacing.xs)
-                    }
-                    DeviceTileRows(devices: room.devices, store: store,
-                                   open: { openDevice = $0 }, edit: { editingDevice = $0 })
+                // Rooms are named only when there are two or more.
+                SandyGroup(title: rooms.count < 2 ? "" : room.room.isEmpty ? lang.s("control.noRoom") : room.room) {
+                    DeviceTileRows(devices: room.devices, store: store, open: open, edit: edit)
                 }
             }
         }
@@ -220,33 +194,15 @@ struct ControlView: View {
     /// The empty screen: what a new device is and the one coloured button to teach one.
     private var teachCard: some View {
         VStack(spacing: Theme.Spacing.md) {
-            SandyAvatar(size: 88, mood: "curious")
-            Text(lang.s("control.teach.title"))
-                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
-                .foregroundColor(Theme.Colors.primaryText)
-                .multilineTextAlignment(.center)
-            Text(lang.s(store.nodes.isEmpty ? "control.teach.needBoard" : "control.teach.hint"))
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            Button {
+            SandyFigure(size: 200, mood: "curious").accessibilityHidden(true)
+            StageWords(title: lang.s("control.teach.title"),
+                       line: lang.s(store.nodes.isEmpty ? "control.teach.needBoard" : "control.teach.hint"))
+            SandyButton(title: lang.s(store.nodes.isEmpty ? "control.node.pair" : "control.teach.start"), wide: false) {
                 Haptics.play(.selection)
                 if store.nodes.isEmpty { showPairNode = true } else { adding = .ir }
-            } label: {
-                Text(lang.s(store.nodes.isEmpty ? "control.node.pair" : "control.teach.start"))
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.onAccent)
-                    .padding(.horizontal, Theme.Spacing.xl)
-                    .frame(minHeight: 48)
-                    .background(Capsule().fill(Theme.Colors.accent))
             }
-            .buttonStyle(PressScale())
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.xl)
-        .padding(.horizontal, Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
     }
 
     /// Her parts, one row each with what they show now; a row opens the robot screen.
@@ -255,16 +211,13 @@ struct ControlView: View {
         let order = [SandyMood.Device.face, RobotPart.head, RobotPart.screen, RobotPart.volume]
         let parts = order.compactMap { name in store.robotDevices.first { $0.name == name } }
         if !parts.isEmpty {
-            group(lang.s("tabs.robot")) {
-                VStack(spacing: 0) {
-                    ForEach(Array(parts.enumerated()), id: \.element.id) { index, part in
-                        if index > 0 { divider }
-                        NavigationLink { RobotView() } label: {
-                            RobotRow(icon: DeviceTile.icon(part), title: part.label,
-                                     value: DeviceTile.stateWord(part, lang))
-                        }
-                        .buttonStyle(.plain)
+            SandyGroup(title: lang.s("tabs.robot")) {
+                ForEach(parts) { part in
+                    NavigationLink { RobotView() } label: {
+                        SandyRow(icon: DeviceTile.icon(part), title: part.label,
+                                 value: DeviceTile.stateWord(part, lang))
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -275,39 +228,19 @@ struct ControlView: View {
     @ViewBuilder
     private var boards: some View {
         if !store.nodes.isEmpty {
-            group(lang.s("control.section.nodes")) {
-                VStack(spacing: 0) {
-                    ForEach(Array(store.nodes.enumerated()), id: \.element.id) { index, node in
-                        if index > 0 { divider }
-                        nodeRow(node)
-                    }
-                }
+            SandyGroup(title: lang.s("control.section.nodes")) {
+                ForEach(store.nodes) { nodeRow($0) }
             }
         }
     }
 
     private func nodeRow(_ node: NodeItem) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "antenna.radiowaves.left.and.right")
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(node.label)
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Text(lang.s(node.online ? "control.online" : "control.offline"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(node.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
-                // What its last heartbeat said it runs; a board never heard from says nothing.
-                if !node.firmwareVersion.isEmpty {
-                    Text(String(format: lang.s("control.node.firmware"), node.firmwareVersion))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                }
-            }
-            Spacer(minLength: 0)
+        // What its last heartbeat said it runs; a board never heard from says nothing.
+        let runs = node.firmwareVersion.isEmpty ? nil
+            : String(format: lang.s("control.node.firmware"), node.firmwareVersion)
+        return SandyRow(icon: "antenna.radiowaves.left.and.right", title: node.label,
+                        detail: [lang.s(node.online ? "control.online" : "control.offline"), runs]
+                            .compactMap { $0 }.joined(separator: " · ")) {
             Menu {
                 Button { renamingNode = node } label: {
                     Label(lang.s("control.node.rename"), systemImage: "pencil")
@@ -342,14 +275,13 @@ struct ControlView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .symbol(Theme.Icon.md)
+                    .foregroundColor(Theme.Colors.quiet)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(lang.s("control.node.more"))
         }
-        .frame(minHeight: 52)
         .accessibilityElement(children: .contain)
     }
 
@@ -373,27 +305,4 @@ struct ControlView: View {
             store.notify("control.timers.cancelFailed")
         }
     }
-
-    private var divider: some View {
-        Rectangle().fill(Theme.Colors.hairline).frame(height: 1).padding(.leading, 44)
-    }
-
-    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .scaledFont(13, weight: .semibold, design: .rounded)
-                .foregroundColor(Theme.Colors.tertiaryText)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, Theme.Spacing.xs)
-            content()
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, Theme.Spacing.xs)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card,
-                                             style: .continuous).fill(Theme.Colors.card))
-        }
-    }
 }
-
-/// One of his devices as a square: its icon, name and state in a word, and its main one or two
-/// controls. A tap opens every control it has; a long press edits or deletes it.

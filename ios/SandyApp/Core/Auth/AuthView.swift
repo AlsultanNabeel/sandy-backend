@@ -1,158 +1,61 @@
 import SwiftUI
 import AuthenticationServices
 
-/// شاشة الدخول بنظام تصميم ساندي، داخل `ScrollView` حتى تتصرّف سليم مع الكيبورد.
+/// The way in: her, her name, and Apple, Google or his email (`EmailSignInSheet`). There is no
+/// field for the server's address: it could send his password and voice to a server not ours.
 struct AuthView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @State private var error = ""
-    @State private var email = ""
-    @State private var emailPassword = ""
-    @State private var emailLoading = false
-    @State private var codeFor: EmailCodeReason?
-    @State private var appeared = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
+    @State private var byEmail = false
 
     var body: some View {
-        ZStack {
-            SandyBackground()
-
-            ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    HStack {
-                        Spacer()
-                        LanguageToggle().frame(width: 120)
-                    }
-
-                    VStack(spacing: Theme.Spacing.sm) {
-                        ZStack {
-                            SandyAvatar(size: 140, mood: "happy")
-                        }
-                        .frame(height: 150)
-                        .accessibilityHidden(true)
-
-                        Text(lang.s("auth.title"))
-                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                            .foregroundColor(Theme.Colors.primaryText)
-                            .multilineTextAlignment(.center)
-                        Text(lang.s("auth.tagline"))
-                            .font(.body)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.top, Theme.Spacing.lg)
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 10)
-
-                    // بطاقة الدخول: أبل، جوجل، إيميل. حقل «عنوان الخادم» انشال عمدًا: كان بيقدر
-                    // يوجّه كلمات السرّ والصوت ع خادم مش إلنا، وهو مكشوف قبل الدخول.
-                    SandyCard {
-                        VStack(spacing: Theme.Spacing.md) {
-                            SignInWithAppleButton(.signIn,
-                                onRequest: { $0.requestedScopes = [.fullName, .email] },
-                                onCompletion: handleApple)
-                                .frame(height: 50)
-                                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control,
-                                                            style: .continuous))
-                                .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
-
-                            Button { googleSignIn() } label: {
-                                HStack(spacing: Theme.Spacing.sm) {
-                                    Image(systemName: "g.circle.fill")
-                                        .scaledFont(Theme.Icon.md, weight: .semibold)
-                                    Text(lang.s("auth.google"))
-                                        .font(Theme.Typography.button)
-                                }
-                                .foregroundColor(.black)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 50)
-                                .background(Color.white)
-                                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control,
-                                                            style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-
-                            dividerLabel(lang.s("auth.orEmail"))
-
-                            TextField(lang.s("auth.email"), text: $email)
-                                .textFieldStyle(.plain)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.emailAddress)
-                                .textContentType(.emailAddress)
-                                .modifier(SandyField())
-
-                            SecureField(lang.s("auth.password"),
-                                        text: $emailPassword)
-                                .textFieldStyle(.plain)
-                                .textContentType(.password)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .submitLabel(.go)
-                                .onSubmit { emailSignIn() }
-                                .modifier(SandyField())
-
-                            HStack(spacing: Theme.Spacing.sm) {
-                                SandyButton(title: lang.s("auth.signIn"),
-                                            systemImage: "arrow.right.circle.fill",
-                                            isLoading: emailLoading,
-                                            fillWidth: true) { emailSignIn() }
-                                SandyButton(title: lang.s("auth.signUp"),
-                                            style: .secondary,
-                                            fillWidth: true) { codeFor = .signup }
-                            }
-
-                            Button(lang.s("auth.forgot")) { codeFor = .forgot }
-                                .font(Theme.Typography.subheadline)
-                                .foregroundColor(Theme.Colors.accent)
-                                .frame(minHeight: 44)
-
-                            if !error.isEmpty {
-                                SandyNotice(error, kind: .gentleWarning)
-                            }
-                        }
-                    }
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 16)
+        ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                SandyScene(mood: "happy", play: SandyPlay(name: "welcome", id: 1))
+                VStack(spacing: Theme.Spacing.sm) {
+                    Image(lang.lang == .ar ? "WordArabic" : "WordEnglish")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 68)
+                        .accessibilityLabel(lang.s("auth.title"))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(lang.s("auth.tagline")).foregroundColor(Theme.Colors.quiet)
                 }
-                .padding(Theme.Spacing.lg)
-                .frame(maxWidth: 460)
-                .frame(maxWidth: .infinity)
+                VStack(spacing: Theme.Spacing.sm) {
+                    SignInWithAppleButton(.signIn, onRequest: { $0.requestedScopes = [.fullName, .email] },
+                                          onCompletion: handleApple)
+                        .signInWithAppleButtonStyle(.white)
+                        .frame(height: 52)
+                        .clipShape(Capsule())
+                    Button(action: googleSignIn) {
+                        HStack(spacing: Theme.Spacing.sm) {
+                            Image("GoogleG").resizable().frame(width: 20, height: 20)
+                            Text(lang.s("auth.google")).font(Theme.Typography.strong)
+                        }
+                        // Google's own dark button: its colours are its rule, not ours.
+                        .foregroundColor(Color(hex: 0xE3E3E3))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Capsule().fill(Color(hex: 0x131314)))
+                        .overlay(Capsule().stroke(Color(hex: 0x8E918F), lineWidth: 1))
+                    }
+                    .buttonStyle(PressScale())
+                    Button(lang.s("auth.byEmail")) { byEmail = true }
+                        .buttonStyle(.sandyLink)
+                    if !error.isEmpty { SandyNotice(error, kind: .gentleWarning) }
+                }
+                .padding(.horizontal, Theme.Spacing.lg)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
+            .padding(.bottom, Theme.Spacing.lg)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
         }
-        .sheet(item: $codeFor) { why in
-            EmailCodeSheet(why: why, email: email) { state.routeAfterAuth($0) }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(SandyBackground())
+        .overlay(alignment: .topTrailing) {
+            LanguageToggle().frame(width: 116).padding(.trailing, Theme.Spacing.lg)
         }
-        .onAppear {
-            guard !appeared else { return }
-            if reduceMotion { appeared = true; return }
-            withAnimation(Animation.spring(response: 0.6, dampingFraction: 0.85).delay(0.05).reduced) {
-                appeared = true
-            }
-        }
-    }
-
-    /// خطّ شعري رفيع للفاصل.
-    private var hairline: some View {
-        Rectangle()
-            .fill(Theme.Colors.border)
-            .frame(height: 1)
-    }
-
-    /// فاصل نصّي بخطّين رفيعين حوله.
-    private func dividerLabel(_ text: String) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            hairline
-            Text(text)
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .fixedSize()
-            hairline
-        }
+        .sheet(isPresented: $byEmail) { EmailSignInSheet() }
     }
 
     private func googleSignIn() {
@@ -165,21 +68,6 @@ struct AuthView: View {
             } catch {
                 self.error = friendlyAuthError(error)
             }
-        }
-    }
-
-    private func emailSignIn() {
-        let mail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !emailLoading, !mail.isEmpty, !emailPassword.isEmpty else { return }
-        emailLoading = true; error = ""
-        Task {
-            do {
-                let arrival = try await state.api.signInEmail(email: mail, password: emailPassword)
-                state.routeAfterAuth(arrival)
-            } catch {
-                self.error = friendlyAuthError(error)
-            }
-            emailLoading = false
         }
     }
 
@@ -228,22 +116,5 @@ struct AuthView: View {
                 state.routeAfterAuth(arrival)
             } catch { self.error = friendlyAuthError(error) }
         }
-    }
-}
-
-// MARK: - حقل إدخال بنمط ساندي
-/// سطح داكن + حدّ خفيف؛ يُستعمل مع `.textFieldStyle(.plain)`.
-private struct SandyField: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .foregroundColor(Theme.Colors.primaryText)
-            .padding(.vertical, Theme.Spacing.md)
-            .padding(.horizontal, Theme.Spacing.md)
-            .background(Theme.Colors.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                    .stroke(Theme.Colors.border, lineWidth: 1)
-            )
     }
 }

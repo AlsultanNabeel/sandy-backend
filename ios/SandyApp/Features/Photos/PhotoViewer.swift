@@ -19,7 +19,7 @@ struct PhotoViewer: View {
     @State private var images: [String: UIImage] = [:]
     @State private var saved: Set<String> = []
     @State private var showDetails = true
-    @State private var askingDelete = false
+    @State private var asking: Ask?
     @State private var editing = false
     @State private var problem: String?
 
@@ -50,31 +50,28 @@ struct PhotoViewer: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .background(Color.black.ignoresSafeArea())
+            .background(Theme.Colors.home.ignoresSafeArea())
             .onTapGesture {
                 withAnimation(Animation.easeInOut(duration: 0.2).reduced) { showDetails.toggle() }
             }
             .safeAreaInset(edge: .bottom) { if showDetails, let photo { details(photo) } }
             .toolbar { toolbar }
             .toolbar(showDetails ? .visible : .hidden, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .confirmationDialog(lang.s("photos.deleteAsk"), isPresented: $askingDelete,
-                                titleVisibility: .visible) {
-                Button(lang.s("photos.delete"), role: .destructive) { deleteCurrent() }
-                Button(lang.s("common.cancel"), role: .cancel) {}
-            } message: {
-                Text(lang.s("photos.deleteNote"))
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .smallSheet(item: $asking) { _, close in
+                ConfirmCard(title: lang.s("photos.deleteAsk"), note: lang.s("photos.deleteNote"),
+                            action: lang.s("photos.delete"), dismiss: close) { deleteCurrent() }
             }
             .sheet(isPresented: $editing) {
                 if let photo {
                     PhotoEditSheet(photo: photo) { name, album in
                         await store.change(api: state.api, photo: photo, name: name, album: album)
                     }
-                    .tint(Theme.Colors.accent)
+                    .tint(Theme.Colors.body)
                 }
             }
         }
-        .tint(Theme.Colors.onFill)
+        .tint(Theme.Colors.eye)
         .onChange(of: shown.map(\.id)) { _, now in
             // The last photo deleted: nothing left to show.
             if now.isEmpty { dismiss() }
@@ -121,13 +118,13 @@ struct PhotoViewer: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if !photo.name.isEmpty {
                 Text(photo.name)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.onFill)
+                    .font(Theme.Typography.strong)
+                    .foregroundColor(Theme.Colors.eye)
             }
             if !photo.caption.isEmpty, photo.caption != photo.name {
                 Text(photo.caption)
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.onFill.opacity(0.85))
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.text)
                     .lineLimit(4)
             }
             // Its groups, then its albums, then what the model saw in it.
@@ -139,25 +136,24 @@ struct PhotoViewer: View {
                     HStack(spacing: Theme.Spacing.xs) {
                         ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
                             Label(chip.0, systemImage: chip.1)
-                                .font(Theme.Typography.caption)
-                                .foregroundColor(Theme.Colors.onFill)
+                                .font(Theme.Typography.quiet)
+                                .foregroundColor(Theme.Colors.eye)
                                 .padding(.vertical, 4)
                                 .padding(.horizontal, Theme.Spacing.sm)
-                                .background(Capsule().fill(chip.2 ? Theme.Colors.accent.opacity(0.6)
-                                                                  : Color.white.opacity(0.14)))
+                                .background(Capsule().fill(chip.2 ? Theme.Colors.deep : Theme.Colors.surface2))
                         }
                     }
                 }
             }
             if let added = photo.added {
                 Text(String(format: lang.s("photos.added"), AppLocale.dateTime(added)))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.onFill.opacity(0.7))
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.quiet)
             }
             if let problem {
                 Text(problem)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.warn)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.warning)
             }
             HStack(spacing: Theme.Spacing.sm) {
                 barButton("photos.ask", "bubble.left.and.text.bubble.right") {
@@ -165,23 +161,23 @@ struct PhotoViewer: View {
                     dismiss()
                 }
                 barButton("photos.edit", "pencil") { editing = true }
-                barButton("photos.delete", "trash") { askingDelete = true }
+                barButton("photos.delete", "trash") { asking = Ask(id: "delete") }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.md)
-        .background(Color.black.opacity(0.55))
+        .background(Theme.Colors.home.opacity(0.7))
     }
 
     private func barButton(_ key: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(lang.s(key), systemImage: icon)
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.onFill)
+                .font(Theme.Typography.label)
+                .foregroundColor(Theme.Colors.eye)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
+                .background(Capsule().fill(Theme.Colors.surface2))
         }
         .buttonStyle(PressScale())
     }
@@ -252,7 +248,7 @@ private struct ZoomablePhoto: View {
                         }
                     }
             } else {
-                ProgressView().tint(Theme.Colors.onFill)
+                LoadingDots().tint(Theme.Colors.eye)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -289,14 +285,14 @@ struct PhotoEditSheet: View {
                    detents: [.medium, .large]) {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 if let problem { SandyNotice(problem, kind: .gentleWarning) }
-                SheetSection(title: lang.s("photos.editName")) {
-                    TextField(lang.s("photos.namePlaceholder"), text: $name).sheetField()
+                SandyGroup(title: lang.s("photos.editName")) {
+                    TextField(lang.s("photos.namePlaceholder"), text: $name).sandyField()
                 }
-                SheetSection(title: lang.s("photos.editAlbum")) {
-                    TextField(lang.s("photos.albumPlaceholder"), text: $album).sheetField()
+                SandyGroup(title: lang.s("photos.editAlbum")) {
+                    TextField(lang.s("photos.albumPlaceholder"), text: $album).sandyField()
                     Text(lang.s("photos.editAlbumNote"))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                        .font(Theme.Typography.quiet)
+                        .foregroundColor(Theme.Colors.quiet)
                 }
             }
         }

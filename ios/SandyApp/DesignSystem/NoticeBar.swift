@@ -34,16 +34,16 @@ private struct NoticeBar: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "checkmark.circle.fill").foregroundColor(Theme.Colors.success)
+            Image(systemName: "checkmark").foregroundColor(Theme.Colors.ice)
             Text(notice.text)
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.primaryText)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(Theme.Colors.text)
                 .lineLimit(2)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 12)
-        .cardSurface(cornerRadius: Theme.Radius.card)
+        .frame(minHeight: 52)
+        .cardSurface()
         .padding(.horizontal, Theme.Spacing.md)
         .transition(.move(edge: .top).combined(with: .opacity))
         .onTapGesture { withAnimation { NoticeCenter.shared.expire(notice.id) } }
@@ -62,7 +62,7 @@ private struct NoticeOverlay: ViewModifier {
             .overlay(alignment: .top) {
                 if let notice = center.notice { NoticeBar(notice: notice).padding(.top, 8) }
             }
-            .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: center.notice?.id)
+            .animation(Animation.sandy.reduced, value: center.notice?.id)
     }
 }
 

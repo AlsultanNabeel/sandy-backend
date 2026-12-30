@@ -9,12 +9,13 @@ import pytest
 APP = Path(__file__).resolve().parent.parent / "ios" / "SandyApp"
 
 SCREENS = [
-    "Features/Life/LifeView.swift",
+    "Features/Life/SpendingPage.swift",
     # The detail card: its fields in BlockDetailCard, the draft that reads them in BlockDetail.
     "Features/Blocks/BlockDetailCard.swift+Features/Blocks/BlockDetail.swift",
     "Features/Tables/TableRowSheet.swift",
     "Features/Control/DeviceSheet.swift",
-    "Features/Control/NodeSheets.swift",
+    # The six digits of a pairing code or an email code.
+    "DesignSystem/CodeField.swift",
 ]
 
 

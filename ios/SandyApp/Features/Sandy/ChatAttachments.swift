@@ -195,7 +195,7 @@ final class AttachmentComposer: ObservableObject {
     }
 }
 
-/// The paperclip: photos, the camera, or a document.
+/// The plus at the field's start: photos, the camera, or a document.
 struct AttachButton: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -218,10 +218,11 @@ struct AttachButton: View {
             }
             Button { showFiles = true } label: { Label(lang.s("chat.attachFiles"), systemImage: "doc") }
         } label: {
-            Image(systemName: "paperclip")
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(composer.isFull ? Theme.Colors.tertiaryText : Theme.Colors.secondaryText)
-                .frame(width: 40, height: 40)
+            Image(systemName: "plus")
+                .symbol(Theme.Icon.md)
+                .foregroundColor(composer.isFull ? Theme.Colors.quiet : Theme.Colors.ice)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .disabled(composer.isFull)
         .accessibilityLabel(lang.s("chat.attach"))
@@ -299,36 +300,40 @@ struct AttachmentStrip: View {
                     Image(uiImage: preview).resizable().scaledToFill()
                 } else {
                     VStack(spacing: 4) {
-                        Image(systemName: "doc.text.fill").scaledFont(Theme.Icon.lg)
-                            .foregroundColor(Theme.Colors.accent)
-                        Text(item.name).font(Theme.Typography.caption).lineLimit(2)
-                            .foregroundColor(Theme.Colors.primaryText)
+                        Image(systemName: "doc.text").symbol(Theme.Icon.lg)
+                            .foregroundColor(Theme.Colors.ice)
+                        Text(item.name).font(Theme.Typography.quiet).lineLimit(2)
+                            .foregroundColor(Theme.Colors.text)
                     }
-                    .padding(6)
+                    .padding(Theme.Spacing.xs)
                 }
                 if item.uploaded == nil && item.error == nil {
-                    Color.black.opacity(0.35)
+                    Theme.Colors.home.opacity(0.5)
                     ProgressView(value: item.progress)
                         .progressViewStyle(.circular)
-                        .tint(Theme.Colors.onFill)
+                        .tint(Theme.Colors.eye)
                 }
             }
             .frame(width: 72, height: 72)
-            .background(Theme.Colors.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .stroke(item.error == nil ? Theme.Colors.border : Theme.Colors.warn, lineWidth: 1))
+            .background(Theme.Colors.surface2)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.small, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Corner.small, style: .continuous)
+                .stroke(item.error == nil ? Theme.Colors.line : Theme.Colors.warning, lineWidth: 1))
             .overlay(alignment: .topTrailing) {
                 Button { composer.remove(item.id) } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Theme.Colors.onFill, Color.black.opacity(0.55))
-                        .scaledFont(18)
+                    Image(systemName: "xmark")
+                        .symbol(11)
+                        .foregroundColor(Theme.Colors.eye)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(Theme.Colors.deep))
+                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                        .contentShape(Rectangle())
                 }
                 .offset(x: 6, y: -6)
                 .accessibilityLabel(lang.s("chat.removeAttachment"))
             }
             if let error = item.error {
-                Text(error).font(Theme.Typography.caption).foregroundColor(Theme.Colors.warn)
+                Text(error).font(Theme.Typography.quiet).foregroundColor(Theme.Colors.warning)
                     .frame(width: 140, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             }
         }

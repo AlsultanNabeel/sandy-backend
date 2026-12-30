@@ -7,11 +7,11 @@ import TipKit
 
 // MARK: - One-time tips
 
-/// «Hold Sandy to call her» — on the orb, the first time only.
-struct OrbCallTip: Tip {
-    var title: Text { Text(translate(AppLocale.lang, "tips.orbTitle")) }
-    var message: Text? { Text(translate(AppLocale.lang, "tips.orbBody")) }
-    var image: Image? { Image(systemName: "phone.fill") }
+/// «Hold Sandy to call her», on her mark in the bottom bar, the first time only.
+struct HoldToCallTip: Tip {
+    var title: Text { Text(translate(AppLocale.lang, "tips.holdTitle")) }
+    var message: Text? { Text(translate(AppLocale.lang, "tips.holdBody")) }
+    var image: Image? { Image(systemName: "phone") }
 }
 
 /// Rows hide their actions: tap to edit, hold for snooze, done and delete.
@@ -36,8 +36,8 @@ struct OneTimeTip<T: Tip>: View {
 
     var body: some View {
         TipView(tip) { _ in tip.invalidate(reason: .actionPerformed) }
-            .tipBackground(Theme.Colors.surface.opacity(0.6))
-            .tint(Theme.Colors.accent)
+            .tipBackground(Theme.Colors.surface1)
+            .tint(Theme.Colors.ice)
     }
 }
 

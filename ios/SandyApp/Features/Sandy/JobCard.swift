@@ -18,45 +18,42 @@ struct JobCard: View {
     private var running: Bool { job?.isRunning ?? true }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-        HStack(alignment: .center, spacing: Theme.Spacing.sm) {
-            ZStack {
-                if running {
-                    SandyAvatar(size: 30, mood: "focused")
-                        .transition(.scale.combined(with: .opacity))
-                } else {
-                    Image(systemName: job?.status == BackgroundJob.done ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .scaledFont(22, weight: .semibold)
-                        .foregroundColor(job?.status == BackgroundJob.done ? Theme.Colors.success : Theme.Colors.warn)
-                        .transition(.scale.combined(with: .opacity))
+        let failed = !running && job?.status != BackgroundJob.done
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(alignment: .top, spacing: Theme.Spacing.md) {
+                Group {
+                    if running {
+                        SandyAvatar(size: 40, mood: "focused")
+                    } else {
+                        Image(systemName: failed ? "xmark.circle" : "checkmark.circle")
+                            .symbol(Theme.Icon.lg)
+                            .foregroundColor(failed ? Theme.Colors.warning : Theme.Colors.ice)
+                    }
                 }
-            }
-            .frame(width: 32, height: 32)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                if let title = job?.title, !title.isEmpty {
-                    Text(verbatim: title)
-                        .font(Theme.Typography.callout.weight(.semibold))
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .lineLimit(2)
-                }
-                HStack(spacing: Theme.Spacing.xs) {
-                    if running { LoadingDots() }
+                .frame(width: 40, height: 40)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let title = job?.title, !title.isEmpty {
+                        Text(verbatim: title)
+                            .font(Theme.Typography.strong)
+                            .foregroundColor(Theme.Colors.eye)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(JobCard.text(job, lang: lang))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .lineLimit(2)
+                        .font(Theme.Typography.quiet)
+                        .foregroundColor(Theme.Colors.quiet)
+                        .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.numericText())
+                    if running { LoadingDots() }
                 }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             if job?.isRunning == true { stopButton }
         }
-        .padding(Theme.Spacing.sm)
-        .frame(minHeight: 44)
-        .background(Theme.Colors.card, in: shape)
-        .overlay(shape.stroke(Theme.Colors.hairline, lineWidth: 1))
-        .animation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced, value: job)
+        .padding(Theme.Spacing.md)
+        .cardSurface()
+        .animation(Animation.sandy.reduced, value: job)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.updatesFrequently)
         .task(id: id) { await follow() }
@@ -64,24 +61,14 @@ struct JobCard: View {
 
     /// Stops this job alone; the card then says it was stopped.
     private var stopButton: some View {
-        Button {
-            guard !stopping else { return }
+        SandyButton(title: lang.s("chat.job.stop"), weight: .second, isLoading: stopping) {
             stopping = true
             Task {
                 // One that just ended is told so by the next look (`follow`).
                 if let now = try? await state.api.stopBackgroundJob(id: id) { job = now }
                 stopping = false
             }
-        } label: {
-            Image(systemName: "stop.circle")
-                .scaledFont(22)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(stopping)
-        .accessibilityLabel(lang.s("chat.job.stop"))
     }
 
     private func follow() async {

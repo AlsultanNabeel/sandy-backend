@@ -96,7 +96,10 @@ struct SandyApp: App {
     @StateObject private var state = AppState()
     @StateObject private var lang = LanguageManager.shared
 
-    init() { Guidance.configure() }
+    init() {
+        Guidance.configure()
+        NavigationLook.set()
+    }
 
     /// The unit tests run inside this app. A session kept on the simulator put the real
     /// screens up meanwhile: they reloaded on the tests' changes and drained the outbox
@@ -120,8 +123,9 @@ struct SandyApp: App {
             .environment(\.layoutDirection, lang.lang.layoutDirection)
             .environment(\.locale, AppLocale.locale(for: lang.lang))
             .background(WindowDirection(direction: lang.lang.layoutDirection))
-            // Text size, element size and light / dark from Profile › Display.
-            .sandyDisplay()
+            // Her look, with the text and element sizes from Settings › Display.
+            .sandyLook()
+            .edgeLight()
             // A link in her reply is told from the same one opened by another app or a page.
             .environment(\.openURL, OpenURLAction { url in
                 DeepLinkRouter.shared.handle(url, outside: false) ? .handled : .systemAction
@@ -223,7 +227,7 @@ struct LaunchView: View {
         ZStack {
             SandyBackground()
             VStack(spacing: Theme.Spacing.lg) {
-                SandyFigure(size: 140, mood: "happy")
+                SandyFigure(size: 180, mood: "happy")
                 LoadingDots()
             }
         }

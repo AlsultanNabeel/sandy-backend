@@ -27,52 +27,38 @@ struct FocusHistoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                Picker(lang.s("focus.history.groupBy"), selection: $grouping) {
-                    ForEach(FocusLog.Grouping.allCases) { g in
-                        Text(FocusHistoryText.grouping(g, lang: lang)).tag(g)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: grouping) { _, _ in flipped = [] }
+                SandySegments(options: FocusLog.Grouping.allCases
+                                .map { ($0, FocusHistoryText.grouping($0, lang: lang)) },
+                              picked: $grouping)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(lang.s("focus.history.groupBy"))
+                    .onChange(of: grouping) { _, _ in flipped = [] }
 
                 if failed { SandyNotice(lang.s("focus.history.loadFailed"), kind: .gentleWarning) }
 
                 if groups.isEmpty && !loading {
-                    Text(lang.s(search.isEmpty ? "focus.history.empty" : "focus.history.noMatch"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, Theme.Spacing.xl)
+                    EmptyStage(line: lang.s(search.isEmpty ? "focus.history.empty" : "focus.history.noMatch"))
                 }
 
+                // The best stretch, for the lines of the others to be measured by.
+                let best = groups.map(\.minutes).max() ?? 0
                 ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                    FocusGroupCard(group: group, grouping: grouping,
+                    FocusGroupRows(group: group, grouping: grouping, best: best,
                                    open: (index == 0) != flipped.contains(group.id)) {
                         if flipped.contains(group.id) { flipped.remove(group.id) } else { flipped.insert(group.id) }
                     }
                 }
 
                 if !reachedEnd && !sessions.isEmpty {
-                    Button { Task { await load(reset: false) } } label: {
-                        Group {
-                            if loading { LoadingDots(color: Theme.Colors.primaryText) } else {
-                                Text(lang.s("focus.history.older"))
-                            }
-                        }
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Capsule().fill(Theme.Colors.surface))
+                    SandyButton(title: lang.s("focus.history.older"), weight: .second, isLoading: loading) {
+                        Task { await load(reset: false) }
                     }
-                    .buttonStyle(PressScale())
-                    .disabled(loading)
                 }
             }
-            .padding(Theme.Spacing.md)
-            .padding(.bottom, Theme.Spacing.xxl)
+            .padding(Theme.Spacing.lg)
         }
         .background(SandyBackground())
-        .overlay { if loading && sessions.isEmpty { ProgressView() } }
+        .overlay { if loading && sessions.isEmpty { LoadingDots() } }
         .searchable(text: $search, prompt: lang.s("focus.history.search"))
         .navigationTitle(lang.s("focus.history.title"))
         .pullToRefresh { await load(reset: true) }
@@ -105,10 +91,12 @@ struct FocusHistoryView: View {
 
 /// One day, week or month: its name and total on a line he taps to open or fold it, then each
 /// session with when it began, what it was on and its minutes; one he stopped early says so.
-private struct FocusGroupCard: View {
+private struct FocusGroupRows: View {
     @EnvironmentObject var lang: LanguageManager
     let group: FocusLog.Group
     let grouping: FocusLog.Grouping
+    /// The longest of the groups shown, in minutes.
+    let best: Int
     let open: Bool
     let toggle: () -> Void
 
@@ -118,27 +106,12 @@ private struct FocusGroupCard: View {
                 Haptics.play(.selection)
                 withAnimation(Animation.easeInOut(duration: 0.2).reduced) { toggle() }
             } label: {
-                HStack(spacing: Theme.Spacing.sm) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(FocusHistoryText.name(group.start, grouping, lang: lang))
-                            .font(Theme.Typography.callout)
-                            .foregroundColor(Theme.Colors.primaryText)
-                        Text(lang.n("focus.history.count", group.entries.count))
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.tertiaryText)
-                    }
-                    Spacer()
-                    Text(AppLocale.minutes(group.minutes, short: true))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .monospacedDigit()
-                    Image(systemName: open ? "chevron.up" : "chevron.down")
-                        .scaledFont(12, weight: .semibold)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    SandyRow(title: FocusHistoryText.name(group.start, grouping, lang: lang),
+                             detail: lang.n("focus.history.count", group.entries.count),
+                             value: AppLocale.minutes(group.minutes, short: true))
+                    FillLine(share: best > 0 ? Double(group.minutes) / Double(best) : 0).accessibilityHidden(true)
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
@@ -148,31 +121,29 @@ private struct FocusGroupCard: View {
                 ForEach(group.entries) { entry in row(entry) }
             }
         }
-        .padding(Theme.Spacing.md)
-        .sandyCard()
     }
 
     private func row(_ entry: FocusLog.Entry) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
             Text(FocusHistoryText.when(entry.at, grouping))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.tertiaryText)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(Theme.Colors.quiet)
                 .monospacedDigit()
             Text(entry.label.isEmpty ? lang.s("focus.history.noLabel") : entry.label)
-                .font(Theme.Typography.body)
-                .foregroundColor(Theme.Colors.primaryText)
+                .foregroundColor(Theme.Colors.text)
                 .lineLimit(1)
             Spacer(minLength: Theme.Spacing.sm)
             if !entry.completed {
                 Text(lang.s("focus.history.stopped"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.quiet)
             }
             Text(AppLocale.minutes(entry.minutes, short: true))
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(Theme.Colors.quiet)
                 .monospacedDigit()
         }
+        .frame(minHeight: 36)
         .accessibilityElement(children: .combine)
     }
 }

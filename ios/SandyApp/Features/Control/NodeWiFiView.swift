@@ -52,56 +52,42 @@ struct NodeWiFiView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 currentCard
-                form
-                safetyNote
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    form
+                    safetyNote
+                }
                 if !notice.isEmpty { SandyNotice(notice, kind: .gentleWarning) }
             }
-            .padding(Theme.Spacing.md)
+            .padding(Theme.Spacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(SandyBackground())
         .navigationTitle(lang.s("wifi.title"))
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     // ── الوضع الحالي ─────────────────────────────────────────────────────────
 
     private var currentCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            SectionHeader(title: lang.s("wifi.current"))
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: node.online ? "wifi" : "wifi.slash")
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(node.online ? Theme.Colors.success
-                                                 : Theme.Colors.tertiaryText)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(currentSSID.isEmpty ? lang.s("wifi.unknown") : currentSSID)
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Text(currentIP)
-                        .font(Theme.Typography.caption.monospacedDigit())
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                }
-                Spacer(minLength: 0)
-            }
-            .sandyCard()
+        SandyGroup(title: lang.s("wifi.current")) {
+            SandyRow(icon: node.online ? "wifi" : "wifi.slash",
+                     title: currentSSID.isEmpty ? lang.s("wifi.unknown") : currentSSID,
+                     detail: currentIP, dimmed: !node.online)
         }
     }
 
     // ── الحقول ───────────────────────────────────────────────────────────────
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("wifi.new"))
-
+        SandyGroup(title: lang.s("wifi.new")) {
             TextField(lang.s("wifi.ssid"), text: $ssid)
-                .textFieldStyle(.roundedBorder)
+                .sandyField()
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
             SecureField(lang.s("wifi.password"), text: $password)
-                .textFieldStyle(.roundedBorder)
+                .sandyField()
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
@@ -110,16 +96,13 @@ struct NodeWiFiView: View {
                 HStack(spacing: Theme.Spacing.sm) {
                     LoadingDots()
                     Text(String(format: lang.s("wifi.trying"), AppLocale.number(left)))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                        .font(Theme.Typography.quiet)
+                        .foregroundColor(Theme.Colors.quiet)
                 }
             case .sending:
                 LoadingDots()
             case .idle:
-                SandyButton(title: lang.s("wifi.send"),
-                            systemImage: "wifi", fillWidth: true) {
-                    Task { await send() }
-                }
+                SandyButton(title: lang.s("wifi.send")) { Task { await send() } }
                 .disabled(ssid.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -149,7 +132,7 @@ struct NodeWiFiView: View {
     private var safetyNote: some View {
         // مكتوبة قبل الزرّ مش بعده: القارئ لازم يعرف إنه في رجوع تلقائي وهو
         // بيقرّر، مش وهو بيستنى.
-        SandyNotice(lang.s("wifi.safety"), kind: .info)
+        QuietNote(lang.s("wifi.safety"))
     }
 
     // ── الإرسال ثم الانتظار ──────────────────────────────────────────────────

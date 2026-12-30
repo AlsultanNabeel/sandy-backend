@@ -133,12 +133,13 @@ struct BlockAddSheet<Card: View>: View {
 
     var body: some View {
         ScrollView {
-            card().padding(Theme.Spacing.lg)
+            card()
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Theme.Colors.card.ignoresSafeArea())
+        .sheetLook()
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }
 
@@ -146,23 +147,26 @@ struct BlockAddSheet<Card: View>: View {
 enum TimeWords {
     @MainActor
     static func text(_ date: Date, now: Date = Date(), lang: LanguageManager = .shared) -> String {
-        let cal = Calendar.current
         let clock = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(AppLocale.current))
-        let day: String
-        if cal.isDate(date, inSameDayAs: now) {
-            day = lang.s("blocks.detail.today")
-        } else if let next = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: next) {
-            day = lang.s("blocks.detail.tomorrow")
-        } else if let last = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: last) {
-            day = lang.s("blocks.detail.yesterday")
-        } else if abs(date.timeIntervalSince(now)) < 6 * 86_400 {
-            day = date.formatted(Date.FormatStyle().weekday(.wide).locale(AppLocale.current))
-        } else {
-            day = date.formatted(Date.FormatStyle().day().month(.abbreviated).locale(AppLocale.current))
-        }
-        let at = day + " " + clock
+        let at = day(date, now: now, lang: lang) + " " + clock
         guard let away = away(date, now: now, lang: lang) else { return at }
         return at + lang.s("common.listSeparator") + away
+    }
+
+    /// «اليوم», «بكرا», the weekday inside the week, else the date.
+    @MainActor
+    static func day(_ date: Date, now: Date = Date(), lang: LanguageManager = .shared) -> String {
+        let cal = Calendar.current
+        if cal.isDate(date, inSameDayAs: now) {
+            return lang.s("blocks.detail.today")
+        } else if let next = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: next) {
+            return lang.s("blocks.detail.tomorrow")
+        } else if let last = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: last) {
+            return lang.s("blocks.detail.yesterday")
+        } else if abs(date.timeIntervalSince(now)) < 6 * 86_400 {
+            return date.formatted(Date.FormatStyle().weekday(.wide).locale(AppLocale.current))
+        }
+        return date.formatted(Date.FormatStyle().day().month(.abbreviated).locale(AppLocale.current))
     }
 
     /// «بعد ٢٣ دقيقة» / «من ساعتين» / «هلأ»; nil past a week, where the date says enough.
@@ -177,14 +181,6 @@ enum TimeWords {
                       : minutes < 24 * 60 ? (minutes / 60, "hour") : (minutes / (24 * 60), "day")
         let span = n == 1 ? lang.s("blocks.detail.one." + unit) : TaskFormat.span(n, unit, in: lang.lang)
         return String(format: lang.s(seconds > 0 ? "blocks.detail.in" : "blocks.detail.ago"), span)
-    }
-}
-
-struct PressScale: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(Animation.spring(response: 0.2, dampingFraction: 0.7).reduced, value: configuration.isPressed)
     }
 }
 

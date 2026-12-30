@@ -9,7 +9,6 @@ enum L10nPhotos {
     static let table = L10nTable(
         ar: [
             "title":        .text("الألبوم"),
-            "intro":        .text("صورك المحفوظة عند ساندي. بتوصفها وبتوسمها لحالها عشان تلاقيها بسهولة."),
             "empty":        .text("لسا ما في صور محفوظة. ضيف أول صورة."),
             "errorLoad":    .text("ما قدرت أجيب الصور. اسحب لتحت وجرّب كمان مرة."),
             "errorAdd":     .text("ما قدرت أحفظ الصورة. جرّب كمان مرة."),
@@ -75,7 +74,6 @@ enum L10nPhotos {
         ],
         en: [
             "title":        .text("Album"),
-            "intro":        .text("Your photos saved with Sandy. She captions and tags them so you find them easily."),
             "empty":        .text("No saved photos yet. Add your first one."),
             "errorLoad":    .text("Couldn't load your photos. Pull to refresh."),
             "errorAdd":     .text("Couldn't save the photo. Try again."),

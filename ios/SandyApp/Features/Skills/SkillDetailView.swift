@@ -13,26 +13,19 @@ struct SkillDetailView: View {
     private var detail: SkillDetail? { store.opened?.skill.id == skillId ? store.opened : nil }
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
             if let detail {
                 Section {
-                    Text(SkillFormat.state(detail.skill, lang))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    QuietNote(SkillFormat.state(detail.skill, lang))
                     if let used = detail.skill.lastUsed {
-                        Text(String(format: lang.s("skills.lastUsed"), SkillFormat.date(used)))
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.tertiaryText)
+                        QuietNote(String(format: lang.s("skills.lastUsed"), SkillFormat.date(used)))
                     }
-                    actions(detail.skill)
-                } footer: {
-                    Text(lang.s("skills.editByTalk"))
                 }
                 SkillWordsSections(words: detail.words)
-                Section(lang.s("skills.versions")) {
+                SandySection(lang.s("skills.versions")) {
                     ForEach(detail.versions) { v in
                         NavigationLink {
                             SkillVersionView(skillId: skillId, version: v,
@@ -42,11 +35,14 @@ struct SkillDetailView: View {
                         }
                     }
                 }
+                Section {
+                    actions(detail.skill)
+                    QuietNote(lang.s("skills.editByTalk"))
+                }
             }
         }
-        .overlay { if store.loading && detail == nil { ProgressView() } }
+        .overlay { if store.loading && detail == nil { LoadingDots() } }
         .navigationTitle(detail?.skill.name ?? lang.s("skills.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await store.open(skillId, api: state.api) }
         .pullToRefresh { await store.open(skillId, api: state.api) }
     }
@@ -55,21 +51,22 @@ struct SkillDetailView: View {
     private func actions(_ skill: Skill) -> some View {
         switch skill.status {
         case Skill.draft:
-            Button(lang.s("skills.activate")) { Task { await store.activate(skill.id, api: state.api) } }
+            SandyButton(title: lang.s("skills.activate")) { Task { await store.activate(skill.id, api: state.api) } }
         case Skill.paused:
-            Button(lang.s("skills.resume")) {
+            SandyButton(title: lang.s("skills.resume")) {
                 Task { await store.setPaused(false, id: skill.id, api: state.api) }
             }
         default:
-            Button(lang.s("skills.pause")) {
+            SandyButton(title: lang.s("skills.pause"), weight: .second) {
                 Task { await store.setPaused(true, id: skill.id, api: state.api) }
             }
         }
         // At once, with «تراجع» on the bar (`SkillsStore.remove`).
-        Button(lang.s("skills.remove"), role: .destructive) {
+        Button(lang.s("skills.remove")) {
             store.remove(skill, api: state.api)
             dismiss()
         }
+        .buttonStyle(.sandyLink)
     }
 }
 
@@ -80,39 +77,35 @@ private struct SkillWordsSections: View {
 
     var body: some View {
         Section {
-            if !words.description.isEmpty {
-                LabeledContent(lang.s("skills.description"), value: words.description)
-            }
-            if !words.whenToUse.isEmpty {
-                LabeledContent(lang.s("skills.whenToUse"), value: words.whenToUse)
-            }
+            if !words.description.isEmpty { SandyRow(title: words.description, detail: lang.s("skills.description")) }
+            if !words.whenToUse.isEmpty { SandyRow(title: words.whenToUse, detail: lang.s("skills.whenToUse")) }
         }
-        Section(lang.s("skills.steps")) {
+        SandySection(lang.s("skills.steps")) {
             ForEach(Array(words.steps.enumerated()), id: \.offset) { i, step in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(SkillFormat.number(i + 1)). \(step.text)")
-                        .font(Theme.Typography.body)
-                        .textSelection(.enabled)
-                    if !step.toolSaid.isEmpty {
-                        Text(step.toolSaid)
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                    }
-                    if step.blocked {
-                        Label(lang.s("skills.stepBlocked"), systemImage: "hand.raised.fill")
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(.orange)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+                    Text(SkillFormat.number(i + 1))
+                        .font(Theme.Typography.strong)
+                        .foregroundColor(Theme.Colors.ice)
+                        .frame(minWidth: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(step.text).textSelection(.enabled)
+                        if !step.toolSaid.isEmpty { QuietNote(step.toolSaid) }
+                        if step.blocked {
+                            Label(lang.s("skills.stepBlocked"), systemImage: "hand.raised")
+                                .font(Theme.Typography.quiet)
+                                .foregroundColor(Theme.Colors.warning)
+                        }
                     }
                 }
             }
         }
         if !words.pitfalls.isEmpty {
-            Section(lang.s("skills.pitfalls")) {
+            SandySection(lang.s("skills.pitfalls")) {
                 ForEach(Array(words.pitfalls.enumerated()), id: \.offset) { _, p in Text(p) }
             }
         }
         if !words.check.isEmpty {
-            Section(lang.s("skills.check")) { Text(words.check) }
+            SandySection(lang.s("skills.check")) { Text(words.check) }
         }
     }
 }
@@ -124,12 +117,8 @@ private struct VersionRow: View {
     let current: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(String(format: lang.s("skills.version"), SkillFormat.number(version.version))
-                 + (current ? " · " + lang.s("skills.current") : ""))
-                .font(Theme.Typography.headline)
-            Text(detail).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
-        }
+        SandyRow(title: String(format: lang.s("skills.version"), SkillFormat.number(version.version)), detail: detail,
+                 value: current ? lang.s("skills.current") : nil)
     }
 
     private var detail: String {
@@ -160,14 +149,15 @@ private struct SkillVersionView: View {
     @State private var confirmRollback = false
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
             if let words { SkillWordsSections(words: words) }
             if !current {
                 Section {
                     Button(lang.s("skills.rollback")) { confirmRollback = true }
+                        .buttonStyle(.sandySecond)
                         .confirmationDialog(
                             String(format: lang.s("skills.rollbackAsk"), SkillFormat.number(version.version)),
                             isPresented: $confirmRollback, titleVisibility: .visible) {
@@ -181,9 +171,8 @@ private struct SkillVersionView: View {
                 }
             }
         }
-        .overlay { if words == nil && store.notice.isEmpty { ProgressView() } }
+        .overlay { if words == nil && store.notice.isEmpty { LoadingDots() } }
         .navigationTitle(String(format: lang.s("skills.version"), SkillFormat.number(version.version)))
-        .navigationBarTitleDisplayMode(.inline)
         .task { words = await store.words(skillId, version: version.version, api: state.api) }
     }
 }

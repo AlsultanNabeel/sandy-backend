@@ -2,29 +2,25 @@ import SwiftUI
 import XCTest
 @testable import SandyApp
 
-/// Sandy herself, drawn like the other screens: at every size on a light and a dark screen, in her
-/// home, and in a call.
+/// Sandy herself, drawn like the other screens: at every size, in her home, in a call, and her light
+/// round the screen.
 extension ScreenSnapshots {
     func testSandy() async throws {
         let moods = ["idle", "happy", "thinking", "love", "sad", "sleepy"]
         let row = GridItem(.flexible())
-        for look in [ColorScheme.light, .dark] {
-            try await snap("sandy-\(look == .light ? "light" : "dark")", .ar, height: 1000, VStack(spacing: 24) {
-                HStack(spacing: 12) {
-                    ForEach([28.0, 36, 46], id: \.self) { SandyAvatar(size: $0) }
-                    SandyAvatar(size: 46, mood: "listening")
-                    SandyAvatar(size: 46, mood: "thinking", moves: false)
-                }
-                LazyVGrid(columns: [row, row, row], spacing: 40) {
-                    ForEach(moods, id: \.self) { SandyFigure(size: 100, mood: $0) }
-                }
-                SandyFigure(size: 220, mood: "big_happy", moves: false)
+        try await snap("sandy", .ar, height: 1000, VStack(spacing: 24) {
+            HStack(spacing: 12) {
+                ForEach([28.0, 36, 46], id: \.self) { SandyAvatar(size: $0) }
+                SandyAvatar(size: 46, mood: "listening")
+                SandyAvatar(size: 46, mood: "thinking", moves: false)
             }
-            .padding(24)
-            .frame(maxHeight: .infinity)
-            .background(Theme.Colors.background)
-            .environment(\.colorScheme, look))
+            LazyVGrid(columns: [row, row, row], spacing: 40) {
+                ForEach(moods, id: \.self) { SandyFigure(size: 100, mood: $0) }
+            }
+            SandyFigure(size: 220, mood: "big_happy", moves: false)
         }
+        .padding(24)
+        .frame(maxHeight: .infinity))
         try await snap("sandy-home", .ar, height: 1400, VStack(spacing: 12) {
             ForEach(["listening", "speaking", "proud"], id: \.self) { mood in
                 HStack(spacing: 12) {
@@ -48,4 +44,19 @@ extension ScreenSnapshots {
             try await snap("call-\(name)", .ar, LiveVoiceView())
         }
     }
+
+    /// Her light in its four colours, on the screen's edge.
+    func testEdgeLight() async throws {
+        for (name, mood) in [("idle", LightMood.idle), ("listening", .listening), ("thinking", .thinking),
+                             ("speaking", .speaking)] {
+            try await snap("edge-\(name)", .ar, EdgeLightShown(mood: mood).ignoresSafeArea())
+        }
+    }
+}
+
+private struct EdgeLightShown: UIViewRepresentable {
+    let mood: LightMood
+
+    func makeUIView(context: Context) -> EdgeLightView { EdgeLightView() }
+    func updateUIView(_ view: EdgeLightView, context: Context) { view.show(mood) }
 }

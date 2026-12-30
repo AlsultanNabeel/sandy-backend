@@ -11,29 +11,19 @@ struct AllowancesSection: View {
 
     var body: some View {
         if !store.notice.isEmpty {
-            SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+            SandyNotice(store.notice, kind: .gentleWarning)
         }
         if let all = store.allowances, !all.users.isEmpty {
-            Section {
+            SandySection(lang.s("usage.owner.title")) {
                 ForEach(all.users) { row($0) }
-            } header: {
-                Text(lang.s("usage.owner.title"))
-            } footer: {
-                Text(lang.s("usage.owner.note"))
+                QuietNote(lang.s("usage.owner.note"))
             }
         }
     }
 
     private func row(_ user: Allowances.User) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(user.label.isEmpty ? user.userId : user.label)
-                    .font(Theme.Typography.headline).lineLimit(1)
-                Text(TraceFormat.usd(user.usedUsd))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(user.state == "over" ? Theme.Colors.warn : Theme.Colors.secondaryText)
-            }
-            Spacer()
+        SandyRow(title: user.label.isEmpty ? user.userId : user.label, detail: TraceFormat.usd(user.usedUsd),
+                 warns: user.state == "over") {
             Menu {
                 ForEach(Self.choices, id: \.self) { usd in
                     Button(limit(usd)) { set(usd, for: user) }
@@ -42,7 +32,7 @@ struct AllowancesSection: View {
                 Button(lang.s("usage.owner.default")) { set(nil, for: user) }
             } label: {
                 Text(user.limitUsd > 0 ? limit(user.limitUsd) : lang.s("usage.owner.none"))
-                    .font(Theme.Typography.button)
+                    .font(Theme.Typography.strong)
                     .frame(minHeight: 44)
             }
             .disabled(store.saving)

@@ -18,7 +18,7 @@ struct DeviceCard: View {
     /// A finger is on the slider: a refresh must not move it from under it.
     @State private var dragging = false
     /// تعلّم زر أشعة جديد (الاسم + فتح التنبيه).
-    @State private var learning: BubbleAsk?
+    @State private var learning: Ask?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -33,7 +33,7 @@ struct DeviceCard: View {
                 }
             }
         }
-        .bubble(item: $renaming) { part, close in
+        .smallSheet(item: $renaming) { part, close in
             RenameCard(heading: lang.s("control.node.rename"), placeholder: part.label,
                        current: part.label, dismiss: close) { label in
                 Task { try? await store.rename(api: state.api, device: part, label: label) }
@@ -55,17 +55,15 @@ struct DeviceCard: View {
 
     private var header: some View {
         HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: iconForType(device.controlType))
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
-                .frame(width: 38, height: 38)
-                .background(Theme.Colors.accent.opacity(0.14))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            Image(systemName: DeviceTile.icon(device))
+                .symbol(Theme.Icon.md)
+                .foregroundColor(Theme.Colors.ice)
+                .frame(width: 28)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(device.label)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
+                    .font(Theme.Typography.strong)
+                    .foregroundColor(Theme.Colors.text)
                 onlineLabel
             }
             Spacer(minLength: 0)
@@ -73,14 +71,9 @@ struct DeviceCard: View {
     }
 
     private var onlineLabel: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Circle()
-                .fill(device.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
-                .frame(width: 7, height: 7)
-            Text(device.online ? lang.s("control.online") : lang.s("control.offline"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(device.online ? Theme.Colors.success : Theme.Colors.tertiaryText)
-        }
+        Text(lang.s(device.online ? "control.online" : "control.offline"))
+            .font(Theme.Typography.quiet)
+            .foregroundColor(Theme.Colors.quiet)
     }
 
     // ── أداة التحكّم حسب النوع ──
@@ -106,10 +99,8 @@ struct DeviceCard: View {
             set: { store.control(api: state.api, device: device, action: $0 ? "on" : "off") }
         )) {
             Text(isOn ? lang.s("control.action.on") : lang.s("control.action.off"))
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
+                .foregroundColor(Theme.Colors.text)
         }
-        .tint(Theme.Colors.accent)
     }
 
     // dimmer — تبديل on/off + شريط قيمة (يُرسل set عند الإفلات).
@@ -122,34 +113,17 @@ struct DeviceCard: View {
                     set: { store.control(api: state.api, device: device, action: $0 ? "on" : "off") }
                 )) {
                     Text(isOn ? lang.s("control.action.on") : lang.s("control.action.off"))
-                        .font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                        .foregroundColor(Theme.Colors.text)
                 }
-                .tint(Theme.Colors.accent)
             }
 
-            HStack(spacing: Theme.Spacing.sm) {
-                Text(lang.s(dimmerLabelKey))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-                Slider(value: $sliderValue,
-                       in: Double(device.dimmerMin)...Double(device.dimmerMax),
-                       step: 1,
-                       onEditingChanged: { editing in
-                           dragging = editing
-                           // نرسل فقط عند انتهاء السحب — تفادي وابل طلبات.
-                           if !editing {
-                               store.control(api: state.api, device: device,
-                                             action: "set", value: String(Int(sliderValue)))
-                           }
-                       })
-                    .tint(Theme.Colors.accent)
-                Text(dimmerValueText)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .frame(minWidth: 44, alignment: .trailing)
+            SandySlider(title: lang.s(dimmerLabelKey), value: dimmerValueText, level: $sliderValue,
+                        range: Double(device.dimmerMin)...Double(device.dimmerMax), step: 1) { editing in
+                dragging = editing
+                // نرسل فقط عند انتهاء السحب — تفادي وابل طلبات.
+                if !editing {
+                    store.control(api: state.api, device: device, action: "set", value: String(Int(sliderValue)))
+                }
             }
         }
     }
@@ -160,7 +134,7 @@ struct DeviceCard: View {
             controlButton(lang.s("control.action.open"), "arrow.up.to.line") {
                 store.control(api: state.api, device: device, action: "open")
             }
-            controlButton(lang.s("control.action.stop"), "stop.fill") {
+            controlButton(lang.s("control.action.stop"), "stop") {
                 store.control(api: state.api, device: device, action: "stop")
             }
             controlButton(lang.s("control.action.close"), "arrow.down.to.line") {
@@ -172,10 +146,10 @@ struct DeviceCard: View {
     // media — شغّل/ثبّت/طفّي.
     private var mediaWidget: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            controlButton(lang.s("control.action.play"), "play.fill") {
+            controlButton(lang.s("control.action.play"), "play") {
                 store.control(api: state.api, device: device, action: "on")
             }
-            controlButton(lang.s("control.action.pause"), "pause.fill") {
+            controlButton(lang.s("control.action.pause"), "pause") {
                 store.control(api: state.api, device: device, action: "pause")
             }
             controlButton(lang.s("control.action.off"), "power") {
@@ -203,13 +177,15 @@ struct DeviceCard: View {
                     Button(v) { store.control(api: state.api, device: device, action: "set", value: v) }
                 }
             } label: {
-                Label(lang.s("control.device.play"), systemImage: "play.circle")
+                Label(lang.s("control.device.play"), systemImage: "play").chip()
             }
         } else if !values.isEmpty {
             HStack(spacing: Theme.Spacing.sm) {
                 ForEach(values, id: \.self) { v in
-                    Button(v) { store.control(api: state.api, device: device, action: "set", value: v) }
-                        .buttonStyle(.bordered)
+                    Button { store.control(api: state.api, device: device, action: "set", value: v) } label: {
+                        Text(v).chip()
+                    }
+                    .buttonStyle(PressScale())
                 }
             }
         }
@@ -242,10 +218,7 @@ struct DeviceCard: View {
                 set: { store.control(api: state.api, device: device, action: "set", value: $0) }
             )
             if device.choiceValues.count <= 3 {
-                Picker("", selection: binding) {
-                    ForEach(device.choiceValues, id: \.self) { v in Text(v).tag(v) }
-                }
-                .pickerStyle(.segmented)
+                SandySegments(options: device.choiceValues.map { ($0, $0) }, picked: binding)
             } else {
                 Picker("", selection: binding) {
                     ForEach(device.choiceValues, id: \.self) { v in Text(v).tag(v) }
@@ -263,46 +236,38 @@ struct DeviceCard: View {
     @ViewBuilder
     private var textWidget: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(spacing: Theme.Spacing.sm) {
+            let empty = draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
                 TextField(device.textPlaceholder, text: $draftText, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
                     .lineLimit(1...3)
                     .submitLabel(.send)
                     .onSubmit { sendText() }
+                    .frame(minHeight: 44)
 
-                Button { sendText() } label: {
-                    Image(systemName: "paperplane.fill")
-                        .scaledFont(Theme.Icon.md, weight: .semibold)
-                        .foregroundColor(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                         ? Theme.Colors.tertiaryText : Theme.Colors.accent)
-                }
-                .buttonStyle(.plain)
-                .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel(lang.s("control.text.send"))
+                Button { sendText() } label: { Image(systemName: "arrow.up").roundButton(!empty) }
+                    .buttonStyle(PressScale())
+                    .disabled(empty)
+                    .accessibilityLabel(lang.s("control.text.send"))
             }
+            .writingField(false)
 
             HStack(spacing: Theme.Spacing.md) {
-                Button {
+                Button(lang.s("control.text.dismiss")) {
                     draftText = ""
                     Haptics.play(.selection)
                     store.control(api: state.api, device: device,
                                   action: "set", value: "dismiss")
-                } label: {
-                    Label(lang.s("control.text.dismiss"), systemImage: "face.smiling")
-                        .font(Theme.Typography.callout)
-                        .frame(minHeight: 44)
                 }
-                .buttonStyle(.bordered)
-                .tint(Theme.Colors.accent)
+                .buttonStyle(.sandy(.link, wide: false))
 
                 Spacer(minLength: 0)
 
                 // العدّ بالبايتات مش بالحروف: العربي متعدّد البايتات، والحدّ ع
                 // اللوح ٢٥٥ بايت. عدّ الحروف بيوهم إنه في مساحة وما فيش.
                 Text("\(AppLocale.number(draftText.utf8.count))/\(AppLocale.number(device.textMaxBytes))")
-                    .font(Theme.Typography.caption.monospacedDigit())
+                    .font(Theme.Typography.quiet.monospacedDigit())
                     .foregroundColor(draftText.utf8.count > device.textMaxBytes
-                                     ? Theme.Colors.danger : Theme.Colors.tertiaryText)
+                                     ? Theme.Colors.warning : Theme.Colors.quiet)
             }
         }
     }
@@ -320,8 +285,8 @@ struct DeviceCard: View {
     // اللوح ما بيفهم «on». مفتاح بيكذب أسوأ من سطر بيقول ما بعرف.
     private var unknownWidget: some View {
         Text(String(format: lang.s("control.unknownType"), device.controlType))
-            .font(Theme.Typography.caption)
-            .foregroundColor(Theme.Colors.secondaryText)
+            .font(Theme.Typography.quiet)
+            .foregroundColor(Theme.Colors.quiet)
     }
 
     // ir — أزرار من meta.buttons (send + اسم الزر) + تعلّم زر جديد عبر الوحدة.
@@ -330,8 +295,8 @@ struct DeviceCard: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if device.irButtonNames.isEmpty {
                 Text(lang.s("control.ir.noButtons"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.quiet)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: Theme.Spacing.sm)],
                           spacing: Theme.Spacing.sm) {
@@ -347,19 +312,14 @@ struct DeviceCard: View {
                 HStack(spacing: Theme.Spacing.sm) {
                     LoadingDots()
                     Text(lang.s("control.ir.learning"))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                        .font(Theme.Typography.quiet)
+                        .foregroundColor(Theme.Colors.quiet)
                 }
             } else {
-                Button { learning = BubbleAsk(id: "learn") } label: {
-                    Label(lang.s("control.ir.learnNew"), systemImage: "plus.circle")
-                        .font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.accent)
-                }
-                .buttonStyle(.plain)
+                SandyButton(title: lang.s("control.ir.learnNew"), weight: .link) { learning = Ask(id: "learn") }
             }
         }
-        .bubble(item: $learning) { _, close in
+        .smallSheet(item: $learning) { _, close in
             RenameCard(heading: lang.s("control.ir.learnNew"), placeholder: lang.s("control.ir.learnPlaceholder"),
                        current: "", note: lang.s("control.ir.learnAlertHint"),
                        actionTitle: lang.s("control.ir.learnStart"), dismiss: close) { name in
@@ -374,26 +334,18 @@ struct DeviceCard: View {
                                action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: icon)
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
+                Image(systemName: icon).symbol(Theme.Icon.md)
                 Text(title)
-                    .font(Theme.Typography.caption)
+                    .font(Theme.Typography.quiet)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .foregroundColor(Theme.Colors.accentDeep)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.sm)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                shape.fill(Theme.Colors.surface)
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                    .stroke(Theme.Colors.hairline, lineWidth: 1)
-            )
+            .foregroundColor(Theme.Colors.ice)
+            .padding(.horizontal, Theme.Spacing.xs)
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .cardSurface(fill: Theme.Colors.surface2)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
     }
 
     /// A dimmer says what its number is: the neck an angle, a volume a level, only a light
@@ -414,29 +366,12 @@ struct DeviceCard: View {
         default: return n
         }
     }
-
-    private func iconForType(_ type: String) -> String {
-        switch type {
-        case "switch": return "power"
-        case "dimmer":
-            switch device.dimmerUnit {
-            case "deg": return "arrow.left.and.right.circle"
-            case "percent": return "speaker.wave.2.fill"
-            default: return "lightbulb.fill"
-            }
-        case "cover":  return "blinds.horizontal.closed"
-        case "media":  return "music.note"
-        case "enum":   return "slider.horizontal.3"
-        case "ir":     return "dot.radiowaves.left.and.right"
-        default:        return "switch.2"
-        }
-    }
 }
 
 /// The card's own background, left off when the card is the sheet.
 private struct CardChrome: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
-        if on { content.sandyCard() } else { content }
+        if on { content.padding(Theme.Spacing.md).cardSurface() } else { content }
     }
 }

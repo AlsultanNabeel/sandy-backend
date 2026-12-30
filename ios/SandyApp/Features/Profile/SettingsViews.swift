@@ -109,29 +109,24 @@ struct NotificationSettingsView: View {
     @State private var end = EditTimes.clock(NotificationPrefs.current.quietEnd) ?? EditTimes.next(hour: 7)
 
     var body: some View {
-        Form {
+        SandyList {
             PermissionCard(kind: .notifications)
-                .listRowBackground(Color.clear)
             Section {
                 Toggle(lang.s("settings.reminders"), isOn: $prefs.reminders)
                 Toggle(lang.s("settings.daily"), isOn: $prefs.daily)
                 Toggle(lang.s("settings.proactive"), isOn: $prefs.proactive)
                 Toggle(lang.s("settings.question"), isOn: $prefs.question)
-            } footer: {
-                Text(lang.s("settings.kindsNote"))
+                QuietNote(lang.s("settings.kindsNote"))
             }
-            Section {
+            SandySection(lang.s("settings.quiet")) {
                 Toggle(lang.s("settings.quiet"), isOn: $quiet.animation(Animation.default.reduced))
                 if quiet {
                     DatePicker(lang.s("settings.quietFrom"), selection: $start, displayedComponents: .hourAndMinute)
                     DatePicker(lang.s("settings.quietTo"), selection: $end, displayedComponents: .hourAndMinute)
                 }
-            } footer: {
-                Text(lang.s("settings.quietNote"))
+                QuietNote(lang.s("settings.quietNote"))
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(SandyBackground())
         .navigationTitle(lang.s("settings.notifications"))
         .task { await load() }
         .onChange(of: prefs) { apply() }
@@ -174,33 +169,26 @@ struct SupportView: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        Form {
-            Section {
-                TextField(lang.s("settings.feedbackPlaceholder"), text: $text, axis: .vertical)
-                    .lineLimit(4...10)
-                Button {
-                    send()
-                } label: {
-                    if sending { LoadingDots() } else { Text(lang.s("settings.feedbackSend")) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                SandyGroup(title: lang.s("settings.feedbackTitle"), note: lang.s("settings.feedbackNote")) {
+                    TextField(lang.s("settings.feedbackPlaceholder"), text: $text, axis: .vertical)
+                        .lineLimit(4...10)
+                        .sandyField()
                 }
-                .disabled(trimmed.isEmpty || sending)
-            } header: {
-                Text(lang.s("settings.feedbackTitle"))
-            } footer: {
-                Text(sent ? lang.s("settings.feedbackThanks")
-                     : failed.isEmpty ? lang.s("settings.feedbackNote") : failed)
-                    .foregroundColor(sent ? Theme.Colors.success : failed.isEmpty ? Theme.Colors.secondaryText
-                                                                               : Theme.Colors.warn)
-            }
-            if let mail = mailURL {
-                Section {
-                    Link(destination: mail) {
-                        Label(lang.s("settings.emailUs"), systemImage: "envelope")
+                if sent { SandyNotice(lang.s("settings.feedbackThanks")) }
+                if !failed.isEmpty { SandyNotice(failed, kind: .gentleWarning) }
+                VStack(spacing: Theme.Spacing.xs) {
+                    SandyButton(title: lang.s("settings.feedbackSend"), isLoading: sending, action: send)
+                        .disabled(trimmed.isEmpty)
+                    if let mail = mailURL {
+                        Link(lang.s("settings.emailUs"), destination: mail).buttonStyle(.sandyLink)
                     }
                 }
             }
+            .padding(Theme.Spacing.lg)
         }
-        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .background(SandyBackground())
         .navigationTitle(lang.s("settings.support"))
     }

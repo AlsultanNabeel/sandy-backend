@@ -6,30 +6,17 @@ import TipKit
 /// الحساب (ProfileView) مش تبويب — نوصله من زر الأفاتار بالرئيسية.
 enum MainTab: Int, Hashable, CaseIterable {
     case today, sandy, life
-
-    var icon: String {
-        switch self {
-        case .today: return "sun.max.fill"
-        case .sandy: return "sparkles"
-        case .life:  return "heart.text.square.fill"
-        }
-    }
-
-    var titleKey: String {
-        switch self {
-        case .today: return "tabs.today"
-        case .sandy: return "tabs.sandy"
-        case .life:  return "tabs.life"
-        }
-    }
 }
 
-/// شريط آبل مخفي ومستبدل بشريط ساندي الزجاجي الطافي.
+/// Today and My Life with Sandy between them. The system's tab bar is hidden for her own
+/// (`SandyTabBar`); the chat has none, only a way back to where he came from.
 struct MainTabView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
 
     @State private var selection: MainTab = .today
+    /// Where the chat's way back leads.
+    @State private var beforeChat: MainTab = .today
     /// Tabs with a screen pushed over their root. Tapping such a tab's button takes it
     /// back to its root, as «back» all the way would.
     @State private var deep: Set<MainTab> = []
@@ -56,7 +43,7 @@ struct MainTabView: View {
         VStack(spacing: 0) {
             TabView(selection: $selection) {
                 stack(.today) { TodayView() }
-                stack(.sandy) { ChatView() }
+                stack(.sandy) { ChatView { select(beforeChat) } }
                 stack(.life) { LifeView() }
             }
             // Above the tab bar and clear of a list's add field.
@@ -71,12 +58,19 @@ struct MainTabView: View {
                 RadioBar(radio: radio)
                     .padding(.bottom, 6)
             }
-            if !keyboardUp {
-                FloatingTabBar(selection: selection, select: select)
+            if !keyboardUp && selection != .sandy {
+                SandyTabBar(selection: selection, select: select)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .background(SandyBackground())
+        .onChange(of: selection) { old, now in if now == .sandy { beforeChat = old } }
+        // The light round the screen follows the call, its screen open or not.
+        .onChange(of: LightMood.ofCall(call.phase, working: call.working, muted: call.muted),
+                  initial: true) { _, mood in
+            SandyLight.shared.loudness = { call.loudness }
+            SandyLight.shared.show(mood, from: .call)
+        }
         .task {
             RadioPlayer.shared.attach(server: state.api)
             await state.refreshOnboardingIfNeeded()
@@ -88,8 +82,8 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .sandyLayoutChanged)) { _ in
             Task { await LayoutStore.shared.load(api: state.api) }
         }
-        .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: call.inCall)
-        .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: radio.isPlaying)
+        .animation(Animation.sandy.reduced, value: call.inCall)
+        .animation(Animation.sandy.reduced, value: radio.isPlaying)
         // A good moment came (tasks finished, a week of conversations): ask, a beat later.
         .onChange(of: review.askNow) { _, ask in
             guard ask else { return }
@@ -106,11 +100,11 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(
             for: UIResponder.keyboardWillShowNotification)) { _ in
-            withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.9).reduced) { keyboardUp = true }
+            withAnimation(Animation.sandy.reduced) { keyboardUp = true }
         }
         .onReceive(NotificationCenter.default.publisher(
             for: UIResponder.keyboardWillHideNotification)) { _ in
-            withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.9).reduced) { keyboardUp = false }
+            withAnimation(Animation.sandy.reduced) { keyboardUp = false }
         }
         .sheet(item: $notifs.pendingRoute) { route in
             NavigationStack { routeView(route) }
@@ -124,6 +118,7 @@ struct MainTabView: View {
         .onChange(of: notifs.pendingRoute) { _, route in
             if route == .dailyNudge {
                 selection = .today
+                RestOfDay.shared.open()
                 notifs.pendingRoute = nil
             }
         }
@@ -181,25 +176,27 @@ struct MainTabView: View {
 
     /// A tab bar button: shows the tab, at its root.
     private func select(_ tab: MainTab) {
+        if tab == .today { RestOfDay.shared.isOpen = false }
         if deep.remove(tab) != nil { resets[tab, default: 0] += 1 }
-        withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.78).reduced) { selection = tab }
+        withAnimation(Animation.sandy.reduced) { selection = tab }
     }
 
     private func open(_ link: DeepLink) {
         switch link {
         case .chat:
-            withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { selection = .sandy }
+            withAnimation(Animation.sandy.reduced) { selection = .sandy }
         case .call:
             showLiveCall = true
         case .quickAdd:
             // Adding anything is the ask bar on Today now.
             selection = .today
-            AskBarFocus.shared.request &+= 1
+            RestOfDay.shared.open(writing: true)
         case .reminders, .tasksList, .scheduledTasks, .suggestions, .connections:
             openScreen(link)
         case .hub:
             // What waits for him is «بانتظارك» on Today.
-            withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced) { selection = .today }
+            selection = .today
+            RestOfDay.shared.open()
         case .browserLogin, .browserLive, .browserSite:
             openBrowser(link)
         case .board(let id):
@@ -255,111 +252,99 @@ struct MainTabView: View {
     }
 }
 
-// MARK: - FloatingTabBar
-struct FloatingTabBar: View {
+// MARK: - The bottom bar
+
+/// The curve of her head rising from the bottom, her mark on top of it: a tap talks to her in the
+/// chat, a long press calls her. Today on one side, My Life on the other.
+struct SandyTabBar: View {
     let selection: MainTab
     /// Shows a tab at its root.
     let select: (MainTab) -> Void
     @EnvironmentObject var lang: LanguageManager
 
-    /// Today and My Life on the sides; Sandy is the orb in the middle. Tap talks to her in
-    /// chat, a long press calls her.
     var body: some View {
-        HStack(spacing: 0) {
-            sideButton(.today)
-            SandyOrb(selected: selection == .sandy) {
-                select(.sandy)
-            } onHold: {
-                DeepLinkRouter.shared.ask(.call)
+        ZStack(alignment: .top) {
+            HeadCurve()
+                .fill(LinearGradient(colors: [Theme.Colors.surface2, Theme.Colors.surface1, Theme.Colors.home],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay(HeadCurve().stroke(Theme.Colors.rim.opacity(0.34), lineWidth: 1))
+                .padding(.top, 28)
+                .ignoresSafeArea(edges: .bottom)
+            HStack(alignment: .top, spacing: 0) {
+                side(.today, icon: "sun.max", title: "tabs.today")
+                TalkButton(onTap: { select(.sandy) }, onHold: { DeepLinkRouter.shared.ask(.call) })
+                side(.life, icon: "heart", title: "tabs.life")
             }
-            .offset(y: -14)
-            sideButton(.life)
         }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 6)
-        .cardSurface(cornerRadius: Theme.Radius.pill)
-        .shadow(color: Theme.Shadow.liftColor,
-                radius: Theme.Shadow.liftRadius, x: 0, y: Theme.Shadow.liftY)
-        .padding(.horizontal, Theme.Spacing.xl)
-        .padding(.bottom, Theme.Spacing.sm)
+        .frame(height: 102)
         // The bar keeps its shape at the largest sizes, like the system's.
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
-    private func sideButton(_ tab: MainTab) -> some View {
+    private func side(_ tab: MainTab, icon: String, title: String) -> some View {
         let selected = selection == tab
-        return Button {
-            select(tab)
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: tab.icon).scaledFont(19, weight: .semibold)
-                Text(lang.s(tab.titleKey)).scaledFont(11, weight: .semibold, design: .rounded)
+        return Button { select(tab) } label: {
+            VStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: icon).symbol(22, weight: selected ? .semibold : .regular)
+                Text(lang.s(title)).font(selected ? Theme.Typography.label : Theme.Typography.quiet)
             }
-            .foregroundColor(selected ? Theme.Colors.accent : Theme.Colors.secondaryText)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .foregroundColor(selected ? Theme.Colors.eye : Theme.Colors.quiet)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(lang.s(tab.titleKey))
+        .padding(.top, 50)
+        .accessibilityLabel(lang.s(title))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
-/// Sandy in the tab bar: her face in a ring. It lights up and breathes only while she is
-/// listening (a call is on), so the light means something.
-private struct SandyOrb: View {
+/// The top of a wide oval, as wide as her head would be if the screen were her face.
+private struct HeadCurve: Shape {
+    func path(in rect: CGRect) -> Path {
+        let width = rect.width * 1.7
+        return Path(ellipseIn: CGRect(x: rect.midX - width / 2, y: rect.minY, width: width, height: width * 0.46))
+    }
+}
+
+/// Her mark on the bar.
+private struct TalkButton: View {
     @EnvironmentObject var lang: LanguageManager
-    @ObservedObject private var live = GeminiLiveManager.shared
-    let selected: Bool
     let onTap: () -> Void
     let onHold: () -> Void
-    @State private var breathe = false
 
     var body: some View {
-        let listening = live.inCall
-        ZStack {
-            if listening {
-                Circle()
-                    .fill(Theme.Colors.accent.opacity(0.22))
-                    .frame(width: breathe ? 76 : 64, height: breathe ? 76 : 64)
-                    .blur(radius: 6)
-            }
-            Circle()
-                .fill(Theme.Colors.surface)
-                .frame(width: 58, height: 58)
-                .overlay(Circle().strokeBorder(
-                    selected || listening ? Theme.Colors.accent : Theme.Colors.accent.opacity(0.45),
-                    lineWidth: selected ? 3 : 2))
-                .sandyGlow(listening)
-            SandyAvatar(size: 46, mood: listening ? "listening" : "idle")
+        VStack(spacing: Theme.Spacing.xs) {
+            SandyMark(width: 98)
+            Text(lang.s("tabs.talk"))
+                .font(Theme.Typography.label)
+                .foregroundColor(Theme.Colors.eye)
         }
-        .frame(width: 80)
-        .contentShape(Circle())
+        .frame(width: 124)
+        .contentShape(Rectangle())
         .onTapGesture { onTap() }
         .onLongPressGesture(minimumDuration: 0.35) {
             Haptics.play(.listening)
             // Found it: the hint never shows again.
-            OrbCallTip().invalidate(reason: .actionPerformed)
+            HoldToCallTip().invalidate(reason: .actionPerformed)
             onHold()
         }
-        .popoverTip(OrbCallTip(), arrowEdge: .bottom)
-        .onAppear {
-            withAnimation(Animation.easeInOut(duration: 2.4).repeatForever(autoreverses: true).reduced) {
-                breathe = true
-            }
-        }
+        .popoverTip(HoldToCallTip(), arrowEdge: .bottom)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(lang.s("tabs.sandy"))
         .accessibilityHint(lang.s("today.holdToTalk"))
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onTap() }
+        .accessibilityAction(named: lang.s("chat.liveCall")) { onHold() }
     }
 }
 
-/// A browser screen a link in Sandy's reply opens over the tabs.
 /// A page opened from a link (`sandy://boards/<id>`).
 struct BoardSheet: Identifiable {
     let id: String
 }
 
+/// A browser screen a link in Sandy's reply opens over the tabs.
 enum BrowserSheet: Identifiable {
     case login(URL)
     case live(String)

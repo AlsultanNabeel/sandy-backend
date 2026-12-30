@@ -14,9 +14,9 @@ struct IdleView: View {
     @State private var editingBirthday = false
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice).listRowBackground(Color.clear)
+                SandyNotice(store.notice)
             }
             if let s = store.settings {
                 controls(s)
@@ -26,9 +26,8 @@ struct IdleView: View {
             }
         }
         .disabled(store.working)
-        .overlay { if store.loading && store.settings == nil { ProgressView() } }
+        .overlay { if store.loading && store.settings == nil { LoadingDots() } }
         .navigationTitle(lang.s("idle.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
     }
@@ -43,30 +42,28 @@ struct IdleView: View {
                 set: { talk in
                     Task { await store.change(api: state.api) { try await state.api.setIdle(talk: talk) } }
                 }))
-            Picker(lang.s("idle.pace"), selection: Binding(
+            GroupLabel(title: lang.s("idle.pace"))
+            SandySegments(options: s.paces.map { ($0, IdleText.pace($0, lang)) }, picked: Binding(
                 get: { s.pace },
                 set: { pace in
                     Task { await store.change(api: state.api) { try await state.api.setIdle(pace: pace) } }
-                })) {
-                ForEach(s.paces, id: \.self) { Text(IdleText.pace($0, lang)).tag($0) }
+                }))
+            SandyButton(title: lang.s("idle.playAny")) {
+                Task { await store.act(api: state.api) { try await state.api.playIdleMove(nil) } }
             }
-            .pickerStyle(.segmented)
+            .disabled(!s.robot)
             if let until = s.mutedUntil, until > Date() {
-                Button(String(format: lang.s("idle.mutedUntil"), until.formatted(date: .omitted, time: .shortened))) {
+                SandyButton(title: String(format: lang.s("idle.mutedUntil"),
+                                          until.formatted(date: .omitted, time: .shortened)), weight: .second) {
                     Task { await store.change(api: state.api) { try await state.api.setIdle(unmute: true) } }
                 }
             } else {
-                Button(lang.s("idle.muteHour")) {
+                SandyButton(title: lang.s("idle.muteHour"), weight: .second) {
                     Task { await store.change(api: state.api) { try await state.api.setIdle(muteMinutes: 60) } }
                 }
                 .disabled(!s.on)
             }
-            Button(lang.s("idle.playAny")) {
-                Task { await store.act(api: state.api) { try await state.api.playIdleMove(nil) } }
-            }
-            .disabled(!s.robot)
-        } footer: {
-            Text(lang.s(s.robot ? "idle.footer" : "idle.noRobot"))
+            QuietNote(lang.s(s.robot ? "idle.footer" : "idle.noRobot"))
         }
     }
 
@@ -82,15 +79,11 @@ struct IdleView: View {
                     Task { await store.act(api: state.api) { try await state.api.setIdleBirthday(month: month,
                                                                                                  day: day) } }
                 }
+                .buttonStyle(.sandySecond)
             } else {
-                HStack {
-                    Text(lang.s("idle.birthday"))
-                    Spacer()
-                    Text(s.birthday.map { "\(AppLocale.number($0.day)) \(IdleText.month($0.month, lang))" }
-                         ?? lang.s("idle.noBirthday"))
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-                .contentShape(Rectangle())
+                SandyRow(icon: "birthday.cake", title: lang.s("idle.birthday"),
+                         value: s.birthday.map { "\(AppLocale.number($0.day)) \(IdleText.month($0.month, lang))" }
+                             ?? lang.s("idle.noBirthday"))
                 .onTapGesture {
                     month = s.birthday?.month ?? 1
                     day = s.birthday?.day ?? 1
@@ -98,75 +91,56 @@ struct IdleView: View {
                 }
                 .accessibilityAddTraits(.isButton)
                 if s.birthday != nil {
-                    Button(lang.s("idle.forgetBirthday"), role: .destructive) {
+                    Button(lang.s("idle.forgetBirthday")) {
                         Task { await store.act(api: state.api) { try await state.api.forgetIdleBirthday() } }
                     }
+                    .buttonStyle(.sandyLink)
                 }
             }
             if s.coming != nil {
-                Button(lang.s("idle.arrived")) {
-                    Task { await store.act(api: state.api) { try await state.api.setIdleComing("arrived") } }
-                }
-                Button(lang.s("idle.notComing")) {
-                    Task { await store.act(api: state.api) { try await state.api.setIdleComing("cancel") } }
-                }
+                coming("idle.arrived", "arrived", .second)
+                coming("idle.notComing", "cancel", .link)
             } else {
-                Button(lang.s("idle.comingHome")) {
-                    Task { await store.act(api: state.api) { try await state.api.setIdleComing("on_way") } }
-                }
+                coming("idle.comingHome", "on_way", .second)
             }
         }
+    }
+
+    private func coming(_ key: String, _ word: String, _ weight: SandyButtonStyle.Weight) -> some View {
+        Button(lang.s(key)) {
+            Task { await store.act(api: state.api) { try await state.api.setIdleComing(word) } }
+        }
+        .buttonStyle(.sandy(weight))
     }
 
     /// Her moments, to see one now without waiting hours for it (nothing of his changes).
     private func moments(_ s: IdleSettings) -> some View {
-        Section {
+        SandySection(lang.s("idle.tryHeader")) {
             ForEach(s.moments, id: \.self) { moment in
-                Button {
-                    Task { await store.act(api: state.api) { try await state.api.tryIdleMoment(moment) } }
-                } label: {
-                    HStack {
-                        Text(IdleText.moment(moment, lang)).foregroundColor(Theme.Colors.primaryText)
-                        Spacer()
-                        Image(systemName: "play.circle.fill").foregroundColor(Theme.Colors.accent)
-                    }
-                }
-                .disabled(!s.robot)
+                tryRow(IdleText.moment(moment, lang), robot: s.robot) { try await state.api.tryIdleMoment(moment) }
             }
-        } header: {
-            Text(lang.s("idle.tryHeader"))
         }
     }
 
     private func moves(_ s: IdleSettings) -> some View {
-        Section {
+        SandySection(String(format: lang.s("idle.movesHeader"),
+                            AppLocale.number(s.moves.filter(\.unlocked).count), AppLocale.number(s.moves.count))) {
             ForEach(s.moves) { move in
                 if move.unlocked {
-                    // One button for each move: a press plays it on the robot now.
-                    Button {
-                        Task { await store.act(api: state.api) { try await state.api.playIdleMove(move.name) } }
-                    } label: {
-                        HStack {
-                            Text(move.label).foregroundColor(Theme.Colors.primaryText)
-                            Spacer()
-                            Image(systemName: "play.circle.fill").foregroundColor(Theme.Colors.accent)
-                        }
-                    }
-                    .disabled(!s.robot)
+                    tryRow(move.label, robot: s.robot) { try await state.api.playIdleMove(move.name) }
                 } else {
-                    HStack {
-                        Text(move.label).foregroundColor(Theme.Colors.secondaryText)
-                        Spacer()
-                        Label(IdleText.locked(move, days: s.days, lang), systemImage: "lock")
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                    }
-                    .accessibilityElement(children: .combine)
+                    SandyRow(icon: "lock", title: move.label, detail: IdleText.locked(move, days: s.days, lang),
+                             dimmed: true)
+                        .accessibilityElement(children: .combine)
                 }
             }
-        } header: {
-            Text(String(format: lang.s("idle.movesHeader"),
-                        AppLocale.number(s.moves.filter(\.unlocked).count), AppLocale.number(s.moves.count)))
         }
+    }
+
+    /// One thing she can do on the robot: a press plays it now.
+    private func tryRow(_ title: String, robot: Bool, _ play: @escaping () async throws -> IdleOutcome) -> some View {
+        Button { Task { await store.act(api: state.api, play) } } label: { SandyRow(icon: "play", title: title) }
+            .buttonStyle(.plain)
+            .disabled(!robot)
     }
 }
