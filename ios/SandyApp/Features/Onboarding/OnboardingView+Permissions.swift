@@ -4,108 +4,47 @@ import AVFAudio
 import UserNotifications
 
 extension OnboardingView {
-    // ٤ — الأذونات
+    // ٥ — الأذونات
     var permissionsPage: some View {
-        pageScroll {
-            SandyAvatar(size: 88, mood: "hopeful")
-                .accessibilityHidden(true)
-            header("onboarding.permsTitle", "onboarding.permsBody")
+        StagePage(mood: "hopeful", title: lang.s("onboarding.permsTitle"), line: lang.s("onboarding.permsBody")) {
             VStack(spacing: Theme.Spacing.md) {
-                permissionCard(PermissionText(icon: "bell.badge.fill",
-                                              title: lang.s("onboarding.notifTitle"),
-                                              body: lang.s("onboarding.notifBody")),
-                               status: notifStatus,
-                               allow: allowNotifications,
-                               notNow: { notifStatus = .skipped; Haptics.play(.selection) })
-                permissionCard(PermissionText(icon: "mic.fill",
-                                              title: lang.s("onboarding.micTitle"),
-                                              body: lang.s("onboarding.micBody")),
-                               status: micStatus,
-                               allow: allowMic,
-                               notNow: { micStatus = .skipped; Haptics.play(.selection) })
+                permission("bell", "onboarding.notif", notifStatus, allow: allowNotifications) {
+                    notifStatus = .skipped
+                }
+                permission("mic", "onboarding.mic", micStatus, allow: allowMic) { micStatus = .skipped }
             }
-            if !error.isEmpty {
-                SandyNotice(error, kind: .gentleWarning)
-            }
+            if !error.isEmpty { SandyNotice(error, kind: .gentleWarning) }
         }
     }
 
-    /// What a permission card says: its symbol, its title and why the app asks.
-    private struct PermissionText {
-        let icon: String
-        let title: String
-        let body: String
-    }
-
-    private func permissionCard(_ text: PermissionText,
-                                status: PermissionState,
-                                allow: @escaping () -> Void,
-                                notNow: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                iconBadge(text.icon)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(text.title)
-                        .font(.headline)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Text(text.body)
-                        .font(.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+    /// One permission: why she asks, and «اسمح» or «مش هلّق»; once answered, what the answer was.
+    private func permission(_ icon: String, _ key: String, _ status: PermissionState,
+                            allow: @escaping () -> Void, later: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            SandyRow(icon: icon, title: lang.s(key + "Title"), detail: lang.s(key + "Body")) {
+                switch status {
+                case .idle: EmptyView()
+                case .granted: RowValue(text: lang.s("onboarding.granted"))
+                case .denied: rowLink("onboarding.openSettings", openSettings)
+                case .skipped: rowLink("onboarding.allow", allow)
                 }
-                Spacer(minLength: 0)
             }
-            .accessibilityElement(children: .combine)
-
-            switch status {
-            case .idle:
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        SandyButton(title: lang.s("onboarding.allow"), fillWidth: true, action: allow)
-                        SandyButton(title: lang.s("onboarding.notNow"), style: .secondary,
-                                    fillWidth: true, action: notNow)
+            if status == .idle {
+                HStack(spacing: Theme.Spacing.sm) {
+                    SandyButton(title: lang.s("onboarding.allow"), weight: .second, action: allow)
+                    Button(lang.s("onboarding.notNow")) {
+                        Haptics.play(.selection)
+                        later()
                     }
-                    VStack(spacing: Theme.Spacing.sm) {
-                        SandyButton(title: lang.s("onboarding.allow"), fillWidth: true, action: allow)
-                        SandyButton(title: lang.s("onboarding.notNow"), style: .secondary,
-                                    fillWidth: true, action: notNow)
-                    }
-                }
-            case .granted:
-                statusLabel("checkmark.circle.fill", lang.s("onboarding.granted"), Theme.Colors.success)
-            case .denied:
-                HStack {
-                    statusLabel("xmark.circle", lang.s("onboarding.denied"), Theme.Colors.warn)
-                    Spacer(minLength: Theme.Spacing.sm)
-                    textAction(lang.s("onboarding.openSettings"), action: openSettings)
-                }
-            case .skipped:
-                HStack {
-                    statusLabel("clock", lang.s("onboarding.later"), Theme.Colors.tertiaryText)
-                    Spacer(minLength: Theme.Spacing.sm)
-                    textAction(lang.s("onboarding.allow"), action: allow)
+                    .buttonStyle(.sandyLink)
                 }
             }
         }
-        .sandyCard(status == .granted ? .info : .secondary)
         .animation(Animation.easeInOut(duration: 0.2).reduced, value: status)
     }
 
-    private func statusLabel(_ icon: String, _ text: String, _ color: Color) -> some View {
-        Label(text, systemImage: icon)
-            .font(.callout.weight(.semibold))
-            .foregroundColor(color)
-    }
-
-    private func textAction(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.callout.weight(.semibold))
-                .foregroundColor(Theme.Colors.accent)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    private func rowLink(_ key: String, _ action: @escaping () -> Void) -> some View {
+        Button(lang.s(key), action: action).buttonStyle(.sandy(.link, wide: false))
     }
 
     // MARK: - الأذونات (وقت الحاجة فقط)

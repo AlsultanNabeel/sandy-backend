@@ -9,29 +9,14 @@ struct UpdateRequiredView: View {
     @State private var checking = false
 
     var body: some View {
-        ZStack {
-            SandyBackground()
-            VStack(spacing: Theme.Spacing.lg) {
-                SandyAvatar(size: 140, mood: "hopeful")
-                Text(lang.s("update.title"))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .multilineTextAlignment(.center)
-                Text(lang.s("update.body"))
-                    .font(.body)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                SandyButton(title: lang.s("update.retry"), systemImage: "arrow.clockwise",
-                            isLoading: checking, fillWidth: true) {
-                    checking = true
-                    Task {
-                        await state.recheckUpdate()
-                        checking = false
-                    }
+        StagePage(mood: "hopeful", title: lang.s("update.title"), line: lang.s("update.body")) {
+            SandyButton(title: lang.s("update.retry"), isLoading: checking) {
+                checking = true
+                Task {
+                    await state.recheckUpdate()
+                    checking = false
                 }
             }
-            .padding(Theme.Spacing.lg)
         }
     }
 }

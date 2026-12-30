@@ -7,8 +7,6 @@ enum L10nSettings {
 
     static let table = L10nTable(
         ar: [
-            "sectionAccount": .text("حسابك"),
-            "sectionApp": .text("التطبيق"),
             "sectionHelp": .text("المساعدة والقانوني"),
             "notifications": .text("الإشعارات"),
             "reminders": .text("التذكيرات"),
@@ -48,8 +46,6 @@ enum L10nSettings {
             "version": .text("النسخة %@"),
         ],
         en: [
-            "sectionAccount": .text("Your account"),
-            "sectionApp": .text("App"),
             "sectionHelp": .text("Help and legal"),
             "notifications": .text("Notifications"),
             "reminders": .text("Reminders"),

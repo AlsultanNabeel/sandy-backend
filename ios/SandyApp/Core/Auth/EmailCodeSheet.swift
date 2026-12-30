@@ -34,14 +34,24 @@ struct EmailCodeSheet: View {
     }
 
     var body: some View {
-        SandySheet(title: lang.s("password.\(why.rawValue).title")) {
+        SandySheet(title: lang.s("password.\(why.rawValue).title"), action: next, detents: [.large]) {
             if !notice.isEmpty { SandyNotice(notice, kind: .gentleWarning) }
             if let askedFor { codeStep(askedFor) } else { emailStep }
         }
     }
 
+    /// The step's one button: ask for the code, or open the account with it.
+    private var next: SheetAction {
+        guard let address = askedFor else {
+            return SheetAction(title: lang.s("password.send"), enabled: !email.isEmpty, busy: busy) { ask() }
+        }
+        return SheetAction(title: lang.s("password.open"),
+                           enabled: code.count == CodeField.length && password.count >= Self.shortestPassword,
+                           busy: busy) { confirm(address) }
+    }
+
     private var emailStep: some View {
-        SheetSection(title: lang.s("auth.email"), note: lang.s("password.email.note")) {
+        SandyGroup(title: lang.s("auth.email"), note: lang.s("password.email.note")) {
             TextField(lang.s("auth.email"), text: $email)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -49,45 +59,34 @@ struct EmailCodeSheet: View {
                 .textContentType(.emailAddress)
                 .submitLabel(.send)
                 .onSubmit { ask() }
-                .sheetField()
-            SandyButton(title: lang.s("password.send"), systemImage: "envelope", isLoading: busy,
-                        fillWidth: true) { ask() }
-                .disabled(busy || email.isEmpty)
+                .sandyField()
         }
     }
 
     @ViewBuilder
     private func codeStep(_ address: String) -> some View {
         // Isolated, so the address keeps its order inside the Arabic line.
-        SheetSection(title: lang.s("password.code"),
+        SandyGroup(title: lang.s("password.code"),
                      note: String(format: lang.s("password.code.\(why.rawValue)"), "\u{2068}\(address)\u{2069}")) {
-            TextField(lang.s("password.code"), text: $code)
-                .keyboardType(.numberPad)
-                .textContentType(.oneTimeCode)
-                .sheetField()
+            CodeField(label: lang.s("password.code"), code: $code)
         }
-        SheetSection(title: lang.s("password.new"),
+        SandyGroup(title: lang.s("password.new"),
                      note: lang.s(why == .signup ? "password.new.note" : "password.forgot.note")) {
             SecureField(lang.s("password.new"), text: $password)
                 .textContentType(.newPassword)
                 .submitLabel(.go)
                 .onSubmit { confirm(address) }
-                .sheetField()
+                .sandyField()
         }
-        SandyButton(title: lang.s("password.open"), systemImage: "arrow.right.circle.fill", isLoading: busy,
-                    fillWidth: true) { confirm(address) }
-            .disabled(busy || code.isEmpty || password.count < Self.shortestPassword)
         HStack {
             TimelineView(.periodic(from: askedAt, by: 1)) { now in
                 Button(lang.s("password.again")) { ask(again: true) }
                     .disabled(busy || now.date.timeIntervalSince(askedAt) < Self.againAfter)
             }
-            Spacer()
             Button(lang.s("password.otherEmail")) { askedFor = nil; code = ""; notice = "" }
                 .disabled(busy)
         }
-        .font(Theme.Typography.subheadline)
-        .frame(minHeight: 44)
+        .buttonStyle(.sandyLink)
     }
 
     private func ask(again: Bool = false) {
@@ -103,9 +102,9 @@ struct EmailCodeSheet: View {
     }
 
     private func confirm(_ address: String) {
-        guard !code.isEmpty, password.count >= Self.shortestPassword else { return }
+        guard code.count == CodeField.length, password.count >= Self.shortestPassword else { return }
         run {
-            let arrival = try await state.api.confirmEmail(address, code: Digits.latin(code), password: password)
+            let arrival = try await state.api.confirmEmail(address, code: code, password: password)
             dismiss()
             onArrival(arrival)
         }

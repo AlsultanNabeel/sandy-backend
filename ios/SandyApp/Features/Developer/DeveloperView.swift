@@ -9,51 +9,32 @@ struct DeveloperView: View {
     @State private var unsent = false
 
     var body: some View {
-        ZStack {
-            SandyBackground()
-            ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    serverCard
-                    if state.stage == .chat {
-                        SandyCard {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                                row(icon: "list.bullet.rectangle", titleKey: "developer.traces") { TracesView() }
-                                row(icon: "dollarsign.circle", titleKey: "developer.costs") { CostsView() }
-                                if state.showsRadio {
-                                    row(icon: "dot.radiowaves.left.and.right",
-                                        titleKey: "radio.health") { RadioHealthView() }
-                                }
-                            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                server
+                if state.stage == .chat {
+                    VStack(spacing: Theme.Spacing.sm) {
+                        row("list.bullet.rectangle", "developer.traces") { TracesView() }
+                        row("dollarsign.circle", "developer.costs") { CostsView() }
+                        if state.showsRadio {
+                            row("dot.radiowaves.left.and.right", "radio.health") { RadioHealthView() }
                         }
                     }
                 }
-                .padding(Theme.Spacing.md)
             }
+            .padding(Theme.Spacing.lg)
         }
+        .background(SandyBackground())
         .navigationTitle(lang.s("developer.title"))
-        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var serverCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                SectionHeader(title: lang.s("developer.server"))
-                Picker(lang.s("developer.server"), selection: Binding(
-                    get: { state.server },
-                    set: { target in switchTo(target) })) {
-                    ForEach(Backend.Server.allCases, id: \.self) { server in
-                        Text(lang.s("developer.\(server.rawValue)")).tag(server)
-                    }
-                }
-                .pickerStyle(.segmented)
+    private var server: some View {
+        SandyGroup(title: lang.s("developer.server"),
+                   note: lang.s(switching ? "developer.switching" : "developer.serverNote")) {
+            SandySegments(options: Backend.Server.allCases.map { ($0, lang.s("developer.\($0.rawValue)")) },
+                          picked: Binding(get: { state.server }, set: { switchTo($0) }))
                 .disabled(switching)
-                Text(lang.s(switching ? "developer.switching" : "developer.serverNote"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                if unsent {
-                    SandyNotice(lang.s("developer.unsent"), kind: .gentleWarning)
-                }
-            }
+            if unsent { SandyNotice(lang.s("developer.unsent"), kind: .gentleWarning) }
         }
     }
 
@@ -68,26 +49,10 @@ struct DeveloperView: View {
         }
     }
 
-    private func row<Destination: View>(icon: String, titleKey: String,
+    private func row<Destination: View>(_ icon: String, _ titleKey: String,
                                         @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink(destination: destination) {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: icon)
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                    .frame(width: 28)
-                Text(lang.s(titleKey))
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.forward")
-                    .scaledFont(Theme.Icon.sm, weight: .semibold)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        NavigationLink(destination: destination) { SandyRow(icon: icon, title: lang.s(titleKey)) }
+            .buttonStyle(.plain)
     }
 }
 
@@ -100,11 +65,11 @@ struct StagingBadge: View {
     var body: some View {
         Button { open = true } label: {
             Text(lang.s("developer.badge"))
-                .font(Theme.Typography.caption.weight(.bold))
-                .foregroundColor(.white)
+                .font(Theme.Typography.label)
+                .foregroundColor(Theme.Colors.home)
                 .padding(.horizontal, Theme.Spacing.sm)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Color.orange))
+                .background(Capsule().fill(Theme.Colors.warning))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(lang.s("developer.staging"))

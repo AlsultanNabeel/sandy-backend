@@ -177,7 +177,7 @@ struct SandyShortcuts: AppShortcutsProvider {
                               "اسأل \(.applicationName)",
                               "Ask \(.applicationName)",
                               "Ask \(.applicationName) a question"],
-                    shortTitle: "Ask Sandy", systemImageName: "questionmark.bubble.fill")
+                    shortTitle: "Ask Sandy", systemImageName: "questionmark.bubble")
         AppShortcut(intent: AddTaskIntent(),
                     phrases: ["أضف مهمة في \(.applicationName)",
                               "Add a task in \(.applicationName)"],
@@ -185,19 +185,19 @@ struct SandyShortcuts: AppShortcutsProvider {
         AppShortcut(intent: AddReminderIntent(),
                     phrases: ["أضف تذكير في \(.applicationName)",
                               "Add a reminder in \(.applicationName)"],
-                    shortTitle: "Add Reminder", systemImageName: "bell.fill")
+                    shortTitle: "Add Reminder", systemImageName: "bell")
         AppShortcut(intent: AddHabitIntent(),
                     phrases: ["أضف عادة في \(.applicationName)",
                               "Add a habit in \(.applicationName)"],
-                    shortTitle: "Add Habit", systemImageName: "flame.fill")
+                    shortTitle: "Add Habit", systemImageName: "flame")
         AppShortcut(intent: AddExpenseIntent(),
                     phrases: ["سجّل مصروف في \(.applicationName)",
                               "Log an expense in \(.applicationName)"],
-                    shortTitle: "Add Expense", systemImageName: "creditcard.fill")
+                    shortTitle: "Add Expense", systemImageName: "creditcard")
         AppShortcut(intent: AddJournalIntent(),
                     phrases: ["أضف خاطرة في \(.applicationName)",
                               "Add a journal note in \(.applicationName)"],
-                    shortTitle: "Add Journal Note", systemImageName: "book.closed.fill")
+                    shortTitle: "Add Journal Note", systemImageName: "book.closed")
         AppShortcut(intent: ControlDeviceIntent(command: .on),
                     phrases: ["شغّل \(\.$device) في \(.applicationName)",
                               "Turn on \(\.$device) in \(.applicationName)"],

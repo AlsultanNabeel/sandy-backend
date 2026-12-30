@@ -10,131 +10,80 @@ struct PersonaView: View {
     @StateObject private var form = PersonaForm()
 
     var body: some View {
-        ZStack {
-            SandyBackground()
-
-            ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    Text(lang.s("persona.intro"))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    dialectCard
-                    replyLengthCard
-                    replyModelCard
-                    customInstructionsCard
-
-                    if form.savedNotice { SandyNotice(lang.s("persona.saved"), kind: .info) }
-                    if !form.errorKey.isEmpty { SandyNotice(lang.s(form.errorKey), kind: .gentleWarning) }
-
-                    if form.loadFailed {
-                        // Nothing was read: saving now would write the defaults over what is kept.
-                        SandyButton(title: lang.s("common.retry"), systemImage: "arrow.clockwise",
-                                   style: .primary, fillWidth: true) {
-                            Task { await form.load(api: state.api) }
-                        }
-                        .disabled(form.loading)
-                    } else {
-                        SandyButton(title: form.saving ? "..." : lang.s("persona.save"),
-                                   systemImage: "checkmark.circle.fill",
-                                   style: .primary, fillWidth: true) { form.save(api: state.api) }
-                            .disabled(!form.canSave)
-
-                        if form.loaded && (!form.customInstructions.isEmpty || form.dialect != "palestinian"
-                                            || form.replyLength != "auto") {
-                            SandyButton(title: lang.s("persona.reset"), systemImage: "arrow.counterclockwise",
-                                       style: .secondary, fillWidth: true) { form.reset(api: state.api) }
-                                .disabled(!form.canSave)
-                        }
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                QuietNote(lang.s("persona.intro"))
+                Group {
+                    dialect
+                    replyLength
+                    replyModel
+                    ownWords
                 }
-                .padding(Theme.Spacing.md)
+                .disabled(!form.loaded)
+
+                if form.savedNotice { SandyNotice(lang.s("persona.saved"), kind: .info) }
+                if !form.errorKey.isEmpty { SandyNotice(lang.s(form.errorKey), kind: .gentleWarning) }
+                buttons
             }
+            .padding(Theme.Spacing.lg)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(SandyBackground())
         .navigationTitle(lang.s("persona.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await form.load(api: state.api) }
     }
 
-    private var dialectCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("persona.dialectLabel"))
-                Picker(lang.s("persona.dialectLabel"), selection: $form.dialect) {
-                    ForEach(form.availableDialects) { option in
-                        Text(option.label).tag(option.key)
-                    }
+    @ViewBuilder
+    private var buttons: some View {
+        if form.loadFailed {
+            // Nothing was read: saving now would write the defaults over what is kept.
+            SandyButton(title: lang.s("common.retry"), isLoading: form.loading) {
+                Task { await form.load(api: state.api) }
+            }
+        } else {
+            VStack(spacing: Theme.Spacing.xs) {
+                SandyButton(title: lang.s("persona.save"), isLoading: form.saving) { form.save(api: state.api) }
+                if form.loaded && (!form.customInstructions.isEmpty || form.dialect != "palestinian"
+                                    || form.replyLength != "auto") {
+                    Button(lang.s("persona.reset")) { form.reset(api: state.api) }
+                        .buttonStyle(.sandyLink)
                 }
-                .pickerStyle(.segmented)
-                .disabled(!form.loaded || form.availableDialects.isEmpty)
+            }
+            .disabled(!form.canSave)
+        }
+    }
+
+    @ViewBuilder
+    private var dialect: some View {
+        if !form.availableDialects.isEmpty {
+            SandyGroup(title: lang.s("persona.dialectLabel")) {
+                ForEach(form.availableDialects) { option in
+                    PickRow(title: option.label, picked: form.dialect == option.key) { form.dialect = option.key }
+                }
             }
         }
     }
 
-    private var replyLengthCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("persona.lengthLabel"))
-                Picker(lang.s("persona.lengthLabel"), selection: $form.replyLength) {
-                    Text(lang.s("persona.lengthAuto")).tag("auto")
-                    Text(lang.s("persona.lengthShort")).tag("short")
-                    Text(lang.s("persona.lengthNormal")).tag("normal")
-                    Text(lang.s("persona.lengthLong")).tag("long")
-                }
-                .pickerStyle(.segmented)
-                .disabled(!form.loaded)
-                Text(lang.s("persona.lengthHint"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            }
+    private var replyLength: some View {
+        SandyGroup(title: lang.s("persona.lengthLabel"), note: lang.s("persona.lengthHint")) {
+            SandySegments(options: [("auto", lang.s("persona.lengthAuto")), ("short", lang.s("persona.lengthShort")),
+                                    ("normal", lang.s("persona.lengthNormal")), ("long", lang.s("persona.lengthLong"))],
+                          picked: $form.replyLength)
         }
     }
 
-    private var replyModelCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("persona.modelLabel"))
-                Picker(lang.s("persona.modelLabel"), selection: $form.replyModel) {
-                    Text(lang.s("persona.modelAuto")).tag("auto")
-                    Text(lang.s("persona.modelBig")).tag("big")
-                }
-                .pickerStyle(.segmented)
-                .disabled(!form.loaded)
-                Text(lang.s("persona.modelHint"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            }
+    private var replyModel: some View {
+        SandyGroup(title: lang.s("persona.modelLabel"), note: lang.s("persona.modelHint")) {
+            SandySegments(options: [("auto", lang.s("persona.modelAuto")), ("big", lang.s("persona.modelBig"))],
+                          picked: $form.replyModel)
         }
     }
 
-    private var customInstructionsCard: some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("persona.customLabel"))
-                ZStack(alignment: .topLeading) {
-                    if form.customInstructions.isEmpty {
-                        Text(lang.s("persona.customPlaceholder"))
-                            .font(Theme.Typography.body)
-                            .foregroundColor(Theme.Colors.tertiaryText)
-                            .padding(.horizontal, Theme.Spacing.sm)
-                            .padding(.vertical, Theme.Spacing.sm)
-                    }
-                    TextEditor(text: $form.customInstructions)
-                        .font(Theme.Typography.body)
-                        .frame(minHeight: 110)
-                        .scrollContentBackground(.hidden)
-                        .disabled(!form.loaded)
-                }
-                .padding(Theme.Spacing.xs)
-                .background(Theme.Colors.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-
-                Text(lang.s("persona.customHint"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            }
+    private var ownWords: some View {
+        SandyGroup(title: lang.s("persona.customLabel"), note: lang.s("persona.customHint")) {
+            TextField(lang.s("persona.customPlaceholder"), text: $form.customInstructions, axis: .vertical)
+                .lineLimit(4...10)
+                .sandyField()
         }
     }
 }

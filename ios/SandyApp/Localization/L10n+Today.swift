@@ -1,15 +1,12 @@
 import Foundation
 
-// Namespace: today — the Today tab (Features/Today): the greeting, Sandy's line, «الجاي»,
-// the day ribbon, habits, Focus / Home / Robot, the ask bar.
+// Namespace: today — the Today tab (Features/Today): «الجاي», the rest of the day, Sandy's line,
+// habits, the ask bar.
 enum L10nToday {
     static let ns = "today"
 
     static let table = L10nTable(
         ar: [
-            "hello.morning": .text("صباح الخير"),
-            "hello.afternoon": .text("مساء الخير"),
-            "hello.evening": .text("مساء النور"),
             "ask": .text("شو ببالك؟"),
             "suggest.morning": .items(["شو عندي اليوم؟", "ذكّرني", "ضيف مهمة", "لازم أشتري"]),
             "suggest.afternoon": .items(["صرفت", "ذكّرني", "لازم أشتري", "دوّري على"]),
@@ -21,7 +18,11 @@ enum L10nToday {
             "restOfDay": .text("باقي اليوم"),
             "next": .text("الجاي"),
             "nextTomorrow": .text("أول إشي بكرا"),
-            "now": .text("هلأ"),
+            "at": .text("الساعة %@"),
+            "finish": .text("خلّصته"),
+            "more": .text("كمان %@ لليوم"),
+            "nothingLeft": .text("ما ضل إشي لليوم"),
+            "rest": .text("ارتاح، أنا هون."),
             "anytime": .text("أي وقت"),
             "habits": .text("عاداتك اليوم"),
             "spent": .text("صرفت اليوم %@"),
@@ -38,9 +39,6 @@ enum L10nToday {
             "habit": .text("عادة"),
         ],
         en: [
-            "hello.morning": .text("Good morning"),
-            "hello.afternoon": .text("Good afternoon"),
-            "hello.evening": .text("Good evening"),
             "ask": .text("What's on your mind?"),
             "suggest.morning": .items(["What's on today?", "Remind me to", "Add a task", "I need to buy"]),
             "suggest.afternoon": .items(["I spent", "Remind me to", "I need to buy", "Look up"]),
@@ -52,7 +50,11 @@ enum L10nToday {
             "restOfDay": .text("Rest of today"),
             "next": .text("Up next"),
             "nextTomorrow": .text("First thing tomorrow"),
-            "now": .text("Now"),
+            "at": .text("At %@"),
+            "finish": .text("Done"),
+            "more": .text("%@ more today"),
+            "nothingLeft": .text("Nothing left today"),
+            "rest": .text("Rest, I'm here."),
             "anytime": .text("Any time"),
             "habits": .text("Today's habits"),
             "spent": .text("Spent today %@"),

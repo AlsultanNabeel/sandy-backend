@@ -13,57 +13,42 @@ struct ConsentView: View {
     @State private var error = ""
 
     var body: some View {
-        ZStack {
-            SandyBackground()
-
-            VStack(spacing: 0) {
-                LanguageToggle()
-                    .frame(width: 110)
-                    .padding(.top, Theme.Spacing.sm)
-
-                ScrollView {
-                    VStack(spacing: Theme.Spacing.lg) {
-                        SandyAvatar(size: 88, mood: "calm")
-                            .accessibilityHidden(true)
-                        VStack(spacing: Theme.Spacing.sm) {
-                            Text(lang.s("consent.title"))
-                                .font(.system(.title, design: .rounded, weight: .bold))
-                                .foregroundColor(Theme.Colors.primaryText)
-                            Text(lang.s("consent.intro"))
-                                .font(.body)
-                                .foregroundColor(Theme.Colors.secondaryText)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .multilineTextAlignment(.center)
-
-                        VStack(spacing: Theme.Spacing.md) {
-                            row("text.bubble.fill", "chat", to: "consent.chatTo")
-                            row("waveform", "voice", to: "consent.voiceTo")
-                            row("brain.head.profile", "memory", to: nil)
-                            row("globe", "web", to: "consent.webTo")
-                        }
-
-                        Text(lang.s("consent.promise"))
-                            .font(.subheadline)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        HStack(spacing: Theme.Spacing.lg) {
-                            Link(lang.s("settings.privacy"), destination: AppLinks.privacyPolicy)
-                            Link(lang.s("settings.terms"), destination: AppLinks.terms)
-                        }
-                        .font(.callout.weight(.semibold))
-                        .tint(Theme.Colors.accent)
-                    }
-                    .padding(Theme.Spacing.lg)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text(lang.s("consent.title"))
+                        .font(Theme.Typography.title)
+                        .foregroundColor(Theme.Colors.eye)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(lang.s("consent.intro")).foregroundColor(Theme.Colors.quiet)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-
-                bottomBar
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    row("text.bubble", "chat", to: "consent.chatTo")
+                    row("mic", "voice", to: "consent.voiceTo")
+                    row("brain", "memory", to: nil)
+                    row("globe", "web", to: "consent.webTo")
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    QuietNote(lang.s("consent.promise"))
+                    HStack(spacing: Theme.Spacing.lg) {
+                        Link(lang.s("settings.privacy"), destination: AppLinks.privacyPolicy)
+                        Link(lang.s("settings.terms"), destination: AppLinks.terms)
+                    }
+                    .font(Theme.Typography.label)
+                    .frame(minHeight: 44)
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.xl)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) { answers }
+        .background(SandyBackground())
+        .overlay(alignment: .topTrailing) {
+            LanguageToggle().frame(width: 116).padding(.trailing, Theme.Spacing.lg)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
@@ -72,53 +57,43 @@ struct ConsentView: View {
     private func row(_ icon: String, _ key: String, to servicesKey: String?) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
             Image(systemName: icon)
-                .scaledFont(Theme.Icon.md, weight: .semibold)
-                .foregroundColor(Theme.Colors.accent)
-                .frame(width: 42, height: 42)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                        .fill(Theme.Colors.accent.opacity(0.12)))
+                .symbol(Theme.Icon.md)
+                .foregroundColor(Theme.Colors.ice)
+                .frame(width: 28)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(lang.s("consent.\(key)Title"))
-                    .font(.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(lang.s("consent.\(key)Title")).foregroundColor(Theme.Colors.text)
                 Text(lang.s("consent.\(key)Body"))
-                    .font(.subheadline)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.quiet)
                 if let servicesKey {
                     Text(lang.s(servicesKey))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundColor(Theme.Colors.primaryText)
+                        .font(Theme.Typography.label)
+                        .foregroundColor(Theme.Colors.text)
                         .environment(\.layoutDirection, .leftToRight)
                 }
             }
-            Spacer(minLength: 0)
         }
-        .sandyCard()
         .accessibilityElement(children: .combine)
     }
 
-    private var bottomBar: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            if !error.isEmpty {
-                SandyNotice(error, kind: .gentleWarning)
-            }
-            SandyButton(title: lang.s("consent.agree"), isLoading: saving, fillWidth: true, action: agree)
-            SandyButton(title: lang.s("consent.decline"), style: .secondary, fillWidth: true) {
+    private var answers: some View {
+        VStack(spacing: Theme.Spacing.xs) {
+            if !error.isEmpty { SandyNotice(error, kind: .gentleWarning) }
+            SandyButton(title: lang.s("consent.agree"), isLoading: saving, action: agree)
+            Button(lang.s("consent.decline")) {
                 Haptics.play(.selection)
                 state.signOut(keepingUnsent: true)
             }
+            .buttonStyle(.sandyLink)
             .disabled(saving)
-            Text(lang.s("consent.declineNote"))
-                .font(.caption)
-                .foregroundColor(Theme.Colors.tertiaryText)
-                .multilineTextAlignment(.center)
+            QuietNote(lang.s("consent.declineNote")).multilineTextAlignment(.center)
         }
         .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.top, Theme.Spacing.sm)
-        .padding(.bottom, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.sm)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+        .background(SandyBackground())
     }
 
     private func agree() {
