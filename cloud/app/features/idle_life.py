@@ -534,7 +534,7 @@ def heard_on_robot(user_id: str) -> None:
         return
     try:
         with active_user_profile_context(as_user(user_id)), \
-                lang.using(lang.for_user(user_id)):
+                lang.speaking_to(user_id):
             heard(user_id)
             welcome(user_id)
     except (PyMongoError, OSError, RuntimeError) as exc:   # never worth a failed call
@@ -744,7 +744,7 @@ def tick(mongo_db, now: Optional[datetime] = None, rng: Optional[random.Random] 
     for uid, nodes in by_user.items():
         try:
             with active_user_profile_context(as_user(uid)), \
-                    lang.using(lang.for_user(uid)):
+                    lang.speaking_to(uid):
                 sent += beat_for(uid, nodes, now, rng)
         except (PyMongoError, OSError, RuntimeError) as exc:  # her face never stops the tick
             logger.warning("[idle] user %s skipped: %s", uid, exc)

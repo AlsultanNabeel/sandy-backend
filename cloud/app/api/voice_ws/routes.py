@@ -136,8 +136,6 @@ def _enroll_session(ws, remote: str) -> None:
         return
 
     samples: List[bytes] = []
-    # Its own messages in the owner's language: no request sets one here.
-    language = lang.for_user(chat_id)
     cur = bytearray()
     total = 0
     ends = time.monotonic() + _ENROLL_MAX_S
@@ -167,7 +165,7 @@ def _enroll_session(ws, remote: str) -> None:
                 cur = bytearray()
             _send_json(ws, {"type": "enrolled", "n": len(samples)})
         elif kind == "enroll_cancel":
-            with lang.using(language):
+            with lang.speaking_to(chat_id):
                 _send_json(ws, {"type": "enroll_result", "ok": False,
                                 "msg": lang.say("enroll_cancelled")})
             return
@@ -175,7 +173,7 @@ def _enroll_session(ws, remote: str) -> None:
             if cur:  # آخر مقطع بدون utterance_end صريح
                 samples.append(bytes(cur))
                 cur = bytearray()
-            with lang.using(language):
+            with lang.speaking_to(chat_id):
                 ok, n, text = speaker_id.enroll_speaker(chat_id, samples)
             logger.info("[voice_ws] enroll result ok=%s n=%d (%s)", ok, n, remote)
             _send_json(ws, {"type": "enroll_result", "ok": ok, "n": n, "msg": text})

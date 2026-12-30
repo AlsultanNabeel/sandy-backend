@@ -94,7 +94,8 @@ _PROMPT_COLL = "sandy_prompt_cache"
 # brevity lines and the exception to them (rev 6).
 # Rev 16: his dialect is said again after the recent turns (`persona.dialect_line`).
 # Rev 17: an expense goes to his expenses alone, not into a table of his (`TABLES_RULE`).
-_PROMPT_REV = 17
+# Rev 18: the tools' own sentences reach her in his dialect, so its line says no other (`persona.dialect_line`).
+_PROMPT_REV = 18
 
 
 def _variant(gate_on: bool) -> str:

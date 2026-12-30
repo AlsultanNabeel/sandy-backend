@@ -86,6 +86,8 @@ def settings(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     if (dialect or reply_model or reply_length) and not users_store.set_persona(
             uid, dialect=dialect, reply_model=reply_model, reply_length=reply_length):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
+    if dialect:
+        lang.dialect_changed()
     if budget is not None and not users_store.set_budget(uid, float(budget)):
         return refused("not_saved", reply=lang.say("ir_not_saved"))
     had = users_store.get_currency(uid)

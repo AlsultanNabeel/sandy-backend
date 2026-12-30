@@ -505,7 +505,7 @@ def run(doc: Dict[str, Any], uid: str) -> Optional[str]:
     # The check reads the whole of what it reads (a list past the chat's thirty rows).
     ctx = TurnCtx(user_id=uid, source="app", whole=True)
     tool = str((spec.get("probe") or {}).get("tool") or "")
-    with lang.using(spec.get("lang") or lang.for_user(uid)), \
+    with lang.using(spec.get("lang") or lang.for_user(uid), uid), \
             trace_store.background(uid, "task", task_id=_id(doc)):
         try:
             message, found, seen, diff, direct, listed = None, None, None, None, False, None
