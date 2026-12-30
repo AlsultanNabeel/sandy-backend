@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// A long piece of work opened from the bottom, in Sandy's look (owner, 14 Dec): her own header
-/// (a close button, the title, one action), the content on one flat colour, no stock Form.
-/// Small things open as a bubble in the middle instead (`.bubble(item:)`).
+/// Work opened from the bottom: its title where a screen's is, the content, and its one action as
+/// the main button under it, by the thumb. A small thing (a question, a row's detail) opens as
+/// high as it needs instead: `.smallSheet(item:)`.
 struct SandySheet<Content: View>: View {
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
@@ -19,7 +19,8 @@ struct SandySheet<Content: View>: View {
             if scrolls {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Spacing.lg) { content() }
-                        .padding(Theme.Spacing.lg)
+                        .padding(.horizontal, Theme.Spacing.lg)
+                        .padding(.vertical, Theme.Spacing.md)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -27,118 +28,119 @@ struct SandySheet<Content: View>: View {
                 content()
             }
         }
-        .background(Theme.Colors.card.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let action {
+                SandyButton(title: action.title, isLoading: action.busy, action: action.run)
+                    .disabled(!action.enabled)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.vertical, Theme.Spacing.sm)
+                    .background(Theme.Colors.surface1.ignoresSafeArea())
+            }
+        }
+        .sheetLook()
         .presentationDetents(detents)
-        .presentationDragIndicator(.visible)
     }
 
     private var header: some View {
-        ZStack {
-            Text(title)
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
-                .lineLimit(1)
-                .padding(.horizontal, 96)
-                .accessibilityAddTraits(.isHeader)
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(Theme.Colors.surface))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
+        HStack(spacing: Theme.Spacing.sm) {
+            SheetTitle(title)
+            Spacer(minLength: 0)
+            Button { dismiss() } label: { Image(systemName: "xmark").cornerButton() }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(lang.s("common.close"))
-                Spacer()
-                if let action, let symbol = action.symbol {
-                    Button(action: action.run) {
-                        Image(systemName: symbol)
-                            .scaledFont(16, weight: .semibold)
-                            .foregroundColor(Theme.Colors.onAccent)
-                            .frame(width: 36, height: 36)
-                            .background(Circle().fill(Theme.Colors.accent))
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScale())
-                    .accessibilityLabel(action.title)
-                } else if let action {
-                    Button(action: action.run) {
-                        Group {
-                            if action.busy { LoadingDots() } else { Text(action.title) }
-                        }
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.onAccent)
-                        .padding(.horizontal, Theme.Spacing.md)
-                        .frame(minHeight: 36)
-                        .background(Capsule().fill(Theme.Colors.accent))
-                        .opacity(action.enabled ? 1 : 0.4)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScale())
-                    .disabled(!action.enabled || action.busy)
-                }
-            }
         }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.top, Theme.Spacing.md)
+        .padding(.leading, Theme.Spacing.lg)
+        .padding(.trailing, Theme.Spacing.sm)
+        .padding(.top, Theme.Spacing.lg)
     }
 }
 
-/// The one action a sheet's header carries («احفظ», «راجع»).
+/// The one action of a sheet («احفظ», «راجع»).
 struct SheetAction {
     let title: String
-    /// Drawn as this icon alone, the title read by VoiceOver.
-    var symbol: String?
     var enabled = true
     var busy = false
     let run: () -> Void
 }
 
-/// A titled group in a sheet or a bubble: a small title over its content.
-struct SheetSection<Content: View>: View {
-    let title: String
-    var note: String?
-    @ViewBuilder let content: () -> Content
+/// The title of a sheet, small or large.
+struct SheetTitle: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            if !title.isEmpty {
-                Text(title)
-                    .scaledFont(13, weight: .semibold, design: .rounded)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            content()
-            if let note {
-                Text(note)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(verbatim: text)
+            .font(Theme.Typography.answer)
+            .foregroundColor(Theme.Colors.eye)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 extension View {
-    /// A field in a sheet or a bubble: flat, rounded, at least 44 points tall.
-    func sheetField() -> some View {
-        font(Theme.Typography.body)
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(Theme.Colors.surface))
+    /// Her card's blue behind a sheet, its wide top corners and the handle.
+    func sheetLook() -> some View {
+        presentationBackground(Theme.Colors.surface1)
+            .presentationCornerRadius(Theme.Corner.sheet)
+            .presentationDragIndicator(.visible)
     }
 }
 
-/// A bubble's two buttons: the action filled, «إلغاء» beside it.
-struct BubbleActions: View {
+// MARK: - As high as it needs
+
+/// Holds a small sheet's content and opens as high as that is, up to the whole screen, where it
+/// scrolls.
+struct FittedSheet<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var height: CGFloat = 280
+
+    var body: some View {
+        ScrollView {
+            content()
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.xl)
+                .padding(.bottom, Theme.Spacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .sheetLook()
+        .presentationDetents([.height(height)])
+    }
+}
+
+private struct SmallSheet<Item: Identifiable, Card: View>: ViewModifier {
+    @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var lang: LanguageManager
+    @Binding var item: Item?
+    let card: (Item, @escaping () -> Void) -> Card
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $item) { shown in
+            FittedSheet { card(shown) { item = nil } }
+                .environmentObject(state)
+                .environmentObject(lang)
+        }
+    }
+}
+
+extension View {
+    /// `item` opens a small sheet; `card` gets it and what closes it.
+    func smallSheet<Item: Identifiable, Card: View>(
+        item: Binding<Item?>, @ViewBuilder card: @escaping (Item, @escaping () -> Void) -> Card
+    ) -> some View {
+        modifier(SmallSheet(item: item, card: card))
+    }
+}
+
+/// A question with no row of its own, for `.smallSheet(item:)`.
+struct Ask: Identifiable, Equatable {
+    let id: String
+}
+
+/// The end of a small sheet: its action, and the way out under it.
+struct SheetActions: View {
     @EnvironmentObject var lang: LanguageManager
     let title: String
     var enabled = true
@@ -147,27 +149,35 @@ struct BubbleActions: View {
     let run: () -> Void
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Button(action: run) {
-                Group {
-                    if busy { LoadingDots() } else { Text(title) }
-                }
-                .font(Theme.Typography.button)
-                .foregroundColor(Theme.Colors.onAccent)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(Theme.Colors.accent))
-                .opacity(enabled ? 1 : 0.4)
+        VStack(spacing: Theme.Spacing.xs) {
+            SandyButton(title: title, isLoading: busy, action: run).disabled(!enabled)
+            Button(lang.s("common.cancel"), action: cancel).buttonStyle(.sandyLink)
+        }
+    }
+}
+
+/// A question before something that cannot come back (a new robot key, unlinking a board): what
+/// happens in a line, the action, and the way out.
+struct ConfirmCard: View {
+    let title: String
+    var note: String?
+    let action: String
+    let dismiss: () -> Void
+    let run: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            SheetTitle(title)
+            if let note {
+                Text(note)
+                    .foregroundColor(Theme.Colors.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(PressScale())
-            .disabled(!enabled || busy)
-            Button(action: cancel) {
-                Text(lang.s("common.cancel"))
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Capsule().fill(Theme.Colors.surface))
+            SheetActions(title: action, cancel: dismiss) {
+                Haptics.play(.selection)
+                run()
+                dismiss()
             }
-            .buttonStyle(PressScale())
         }
     }
 }

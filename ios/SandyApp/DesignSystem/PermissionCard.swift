@@ -43,8 +43,7 @@ struct PermissionCard: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 SandyNotice(lang.s(kind == .mic ? "permissions.micOff" : "permissions.notificationsOff"),
                             kind: .gentleWarning)
-                SandyButton(title: lang.s("permissions.openSettings"), systemImage: "gearshape",
-                            style: .secondary, fillWidth: true) {
+                SandyButton(title: lang.s("permissions.openSettings"), weight: .second) {
                     Permissions.openSettings(kind)
                 }
             }
