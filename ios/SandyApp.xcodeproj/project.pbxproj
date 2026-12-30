@@ -93,6 +93,30 @@
 			);
 			target = 2AD04E642FE6A806003941EF /* SandyApp */;
 		};
+		2AB66AC22FE6B63E00C3D02D /* Exceptions for "SandyApp" folder in "SandyWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				DesignSystem/SandyMark.swift,
+				DesignSystem/Theme.swift,
+				"Resources/Fonts/ReadexPro-Bold.ttf",
+				"Resources/Fonts/ReadexPro-Medium.ttf",
+				"Resources/Fonts/ReadexPro-Regular.ttf",
+				"Resources/Fonts/ReadexPro-SemiBold.ttf",
+			);
+			target = 2AA343FF2FF1DC980024674B /* SandyWidgetExtension */;
+		};
+		2AB66AC32FE6B63E00C3D02D /* Exceptions for "SandyApp" folder in "SandyShareExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				DesignSystem/SandyMark.swift,
+				DesignSystem/Theme.swift,
+				"Resources/Fonts/ReadexPro-Bold.ttf",
+				"Resources/Fonts/ReadexPro-Medium.ttf",
+				"Resources/Fonts/ReadexPro-Regular.ttf",
+				"Resources/Fonts/ReadexPro-SemiBold.ttf",
+			);
+			target = 2A9DD8903060069600788C1B /* SandyShareExtension */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -116,6 +140,8 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				2AB66AC12FE6B63E00C3D02D /* Exceptions for "SandyApp" folder in "SandyApp" target */,
+				2AB66AC22FE6B63E00C3D02D /* Exceptions for "SandyApp" folder in "SandyWidgetExtension" target */,
+				2AB66AC32FE6B63E00C3D02D /* Exceptions for "SandyApp" folder in "SandyShareExtension" target */,
 			);
 			path = SandyApp;
 			sourceTree = "<group>";
