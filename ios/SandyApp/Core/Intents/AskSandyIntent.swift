@@ -62,9 +62,10 @@ struct AskSandyIntent: AppIntent {
                                       body: AskSandyRequestBody(message: q, client_msg_id: AskedBySiri.id(for: q)),
                                       timeout: 24)
         } catch where AskedBySiri.stillWorking(error) {
-            let text = IntentAPI.isArabic
-                ? "لسا عم بشتغل عليها وبخلّصها لحالي. إذا بدك الجواب، اسألني نفس السؤال بعد دقيقة."
-                : "I'm still on it and will finish on my own. For the answer, ask me the same thing in a minute."
+            let text = said(
+                IntentAPI.isArabic,
+                "لسا عم بشتغل عليها وبخلّصها لحالي. إذا بدك الجواب، اسألني نفس السؤال بعد دقيقة.",
+                "I'm still on it and will finish on my own. For the answer, ask me the same thing in a minute.")
             return .result(value: text, dialog: IntentDialog(stringLiteral: text))
         }
         AskedBySiri.answered()
@@ -74,8 +75,8 @@ struct AskSandyIntent: AppIntent {
             .replacingOccurrences(of: "__", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let text = reply.isEmpty
-            ? (IntentAPI.isArabic ? "ما وصلني رد هلّق، جرّب كمان شوي."
-                                  : "I didn't get an answer just now, try again in a bit.")
+            ? said(IntentAPI.isArabic, "ما وصلني رد هلّق، جرّب كمان شوي.",
+                   "I didn't get an answer just now, try again in a bit.")
             : reply
         return .result(value: text, dialog: IntentDialog(stringLiteral: text))
     }

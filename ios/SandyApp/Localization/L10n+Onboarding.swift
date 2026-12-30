@@ -11,6 +11,8 @@ enum L10nOnboarding {
         ar: [
             // شريط التنقّل
             "skip":              .text("تخطّي"),
+            "dialectTitle":      .text("بأي لهجة نحكي؟"),
+            "dialectBody":       .text("بتغيّرها وقت ما بدك من شخصية ساندي، أو بتطلبها مني."),
             "next":              .text("التالي"),
             "back":              .text("رجوع"),
             "progress":          .text("التقدّم"),
@@ -54,6 +56,8 @@ enum L10nOnboarding {
         en: [
             // Navigation
             "skip":              .text("Skip"),
+            "dialectTitle":      .text("Which dialect shall we speak?"),
+            "dialectBody":       .text("Change it whenever you like in Sandy's personality, or ask me."),
             "next":              .text("Next"),
             "back":              .text("Back"),
             "progress":          .text("Progress"),

@@ -3,8 +3,8 @@ import UIKit
 import AVFAudio
 import UserNotifications
 
-/// أول تشغيل: خمس صفحات قصيرة — تعرّف على ساندي، شو بتعمل، اسمك، اهتماماتك،
-/// والأذونات وقت الحاجة. كل صفحة عن إشي واحد. العقد مع باقي التطبيق ما تغيّر: نحفظ الاسم والاهتمامات
+/// أول تشغيل: صفحات قصيرة — تعرّف على ساندي، بأي لهجة تحكي (بالعربي بس)، شو بتعمل، اسمك،
+/// اهتماماتك، والأذونات وقت الحاجة. كل صفحة عن إشي واحد. العقد مع باقي التطبيق ما تغيّر: نحفظ الاسم والاهتمامات
 /// عبر `saveOnboarding`، ثم `onboardingDoneCached = true` و`stage = .chat`.
 ///
 /// التنقّل بأزرار (مش سحب) عن قصد: اتجاه اللغة مفروض من البيئة، والسحب داخل
@@ -22,6 +22,7 @@ struct OnboardingView: View {
     @State private var customInterest = ""
     @State var error = ""
     @State private var saving = false
+    @State private var unsentDialect: Dialect?
     @State var notifStatus: PermissionState = .idle
     @State var micStatus: PermissionState = .idle
     @FocusState private var focused: Field?
@@ -29,14 +30,22 @@ struct OnboardingView: View {
     private enum Field { case name, custom }
     enum PermissionState { case idle, granted, denied, skipped }
 
-    private let pageCount = 5
-    private let namePage = 2
+    private enum Step { case welcome, dialect, features, name, interests, permissions }
+
+    /// The dialect is asked of an app in Arabic only. The language is chosen on the first page,
+    /// before it, so the pages after stay where they are.
+    private var steps: [Step] {
+        lang.lang == .ar ? [.welcome, .dialect, .features, .name, .interests, .permissions]
+                         : [.welcome, .features, .name, .interests, .permissions]
+    }
+    private var step: Step { steps[min(page, steps.count - 1)] }
+    private var namePage: Int { steps.firstIndex(of: .name) ?? 0 }
 
     private var trimmedName: String {
         preferredName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    private var canAdvance: Bool { page != namePage || !trimmedName.isEmpty }
-    private var isLastPage: Bool { page == pageCount - 1 }
+    private var canAdvance: Bool { step != .name || !trimmedName.isEmpty }
+    private var isLastPage: Bool { page == steps.count - 1 }
 
     var body: some View {
         pageContent
@@ -87,12 +96,13 @@ struct OnboardingView: View {
 
     private var pageContent: some View {
         ZStack {
-            switch page {
-            case 0: welcomePage.transition(pageTransition)
-            case 1: featuresPage.transition(pageTransition)
-            case 2: aboutHim.transition(pageTransition)
-            case 3: interestsPage.transition(pageTransition)
-            default: permissionsPage.transition(pageTransition)
+            switch step {
+            case .welcome: welcomePage.transition(pageTransition)
+            case .dialect: dialectPage.transition(pageTransition)
+            case .features: featuresPage.transition(pageTransition)
+            case .name: aboutHim.transition(pageTransition)
+            case .interests: interestsPage.transition(pageTransition)
+            case .permissions: permissionsPage.transition(pageTransition)
             }
         }
     }
@@ -101,6 +111,24 @@ struct OnboardingView: View {
     private var welcomePage: some View {
         StagePage(mood: "happy", play: SandyPlay(name: "welcome", id: 1), title: lang.s("onboarding.welcomeTitle"),
                   line: lang.s("onboarding.welcomeBody")) { EmptyView() }
+    }
+
+    // بأي لهجة: التطبيق بيصير يحكي فيها من أول ضغطة
+    private var dialectPage: some View {
+        StagePage(mood: "listening", title: lang.s("onboarding.dialectTitle"),
+                  line: lang.s("onboarding.dialectBody")) {
+            VStack(spacing: Theme.Spacing.sm) { DialectRows(picked: lang.dialect, pick: speak) }
+        }
+    }
+
+    /// The words change at once; what did not reach the server now goes with the last page.
+    private func speak(_ dialect: Dialect) {
+        lang.setDialect(dialect)
+        unsentDialect = dialect
+        Task {
+            try await state.api.saveDialect(dialect)
+            if unsentDialect == dialect { unsentDialect = nil }
+        }
     }
 
     // ٢ — شو بتعمل
@@ -220,7 +248,7 @@ struct OnboardingView: View {
 
     private var pageDots: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            ForEach(0..<pageCount, id: \.self) { i in
+            ForEach(steps.indices, id: \.self) { i in
                 Capsule()
                     .fill(i == page ? Theme.Colors.rim : Theme.Colors.surface2)
                     .frame(width: i == page ? 24 : 8, height: 8)
@@ -229,7 +257,7 @@ struct OnboardingView: View {
         .animation(Animation.sandy.reduced, value: page)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(lang.s("onboarding.progress"))
-        .accessibilityValue("\(page + 1) / \(pageCount)")
+        .accessibilityValue("\(page + 1) / \(steps.count)")
     }
 
     // MARK: - التنقّل
@@ -264,7 +292,7 @@ struct OnboardingView: View {
     /// Back where he was when the app was closed in the middle.
     private func resume() {
         guard let kept = OnboardingDraft.load(userId: state.api.currentUserId) else { return }
-        page = min(max(kept.page, 0), pageCount - 1)
+        page = min(max(kept.page, 0), steps.count - 1)
         preferredName = kept.name
         interests = kept.interests
     }
@@ -277,6 +305,7 @@ struct OnboardingView: View {
         let chosen = interests
         Task {
             do {
+                if let unsentDialect { try await state.api.saveDialect(unsentDialect) }
                 // Through the app's state, so Today and the chat greet with it at once.
                 try await state.saveProfile(preferredName: name, interests: chosen)
                 OnboardingDraft.forget(userId: state.api.currentUserId)

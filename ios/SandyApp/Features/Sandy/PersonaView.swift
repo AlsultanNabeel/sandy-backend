@@ -43,8 +43,7 @@ struct PersonaView: View {
         } else {
             VStack(spacing: Theme.Spacing.xs) {
                 SandyButton(title: lang.s("persona.save"), isLoading: form.saving) { form.save(api: state.api) }
-                if form.loaded && (!form.customInstructions.isEmpty || form.dialect != "palestinian"
-                                    || form.replyLength != "auto") {
+                if form.loaded && form.isHis {
                     Button(lang.s("persona.reset")) { form.reset(api: state.api) }
                         .buttonStyle(.sandyLink)
                 }
@@ -55,11 +54,9 @@ struct PersonaView: View {
 
     @ViewBuilder
     private var dialect: some View {
-        if !form.availableDialects.isEmpty {
-            SandyGroup(title: lang.s("persona.dialectLabel")) {
-                ForEach(form.availableDialects) { option in
-                    PickRow(title: option.label, picked: form.dialect == option.key) { form.dialect = option.key }
-                }
+        if lang.lang == .ar {
+            SandyGroup(title: lang.s("persona.dialectLabel"), note: lang.s("persona.dialectHint")) {
+                DialectRows(picked: Dialect(rawValue: form.dialect)) { form.dialect = $0.rawValue }
             }
         }
     }
@@ -88,15 +85,30 @@ struct PersonaView: View {
     }
 }
 
+/// The five dialects, each with a line of its own, as it sounds. They mean nothing to an app in
+/// English, so whoever shows them does so in Arabic only.
+struct DialectRows: View {
+    @EnvironmentObject var lang: LanguageManager
+    let picked: Dialect?
+    let pick: (Dialect) -> Void
+
+    var body: some View {
+        ForEach(Dialect.allCases, id: \.self) { dialect in
+            PickRow(title: lang.s("persona.dialect.\(dialect.rawValue)"),
+                    detail: lang.s("persona.dialectLine.\(dialect.rawValue)"),
+                    picked: picked == dialect) { pick(dialect) }
+        }
+    }
+}
+
 /// What the persona screen holds. Nothing can be saved until the saved persona was read:
 /// after a failed load the fields hold the defaults, and saving them wrote over the user's own.
 @MainActor
 final class PersonaForm: ObservableObject {
-    @Published var dialect = "palestinian"
+    @Published var dialect = Dialect.palestinian.rawValue
     @Published var customInstructions = ""
     @Published var replyModel = "auto"
     @Published var replyLength = "auto"
-    @Published private(set) var availableDialects: [DialectOption] = []
     @Published private(set) var loading = false
     @Published private(set) var loaded = false
     @Published private(set) var loadFailed = false
@@ -107,6 +119,12 @@ final class PersonaForm: ObservableObject {
 
     var canSave: Bool { loaded && !saving }
 
+    /// Something here is his own. In English the dialect is not shown, so it is no part of it.
+    var isHis: Bool {
+        !customInstructions.isEmpty || replyLength != "auto"
+            || (AppLocale.isArabic && dialect != Dialect.palestinian.rawValue)
+    }
+
     func load(api: APIClient) async {
         loading = true
         defer { loading = false }
@@ -116,7 +134,6 @@ final class PersonaForm: ObservableObject {
             customInstructions = persona.customInstructions
             replyModel = persona.replyModel
             replyLength = persona.replyLength
-            availableDialects = persona.availableDialects
             loaded = true
             loadFailed = false
             errorKey = ""
@@ -144,7 +161,7 @@ final class PersonaForm: ObservableObject {
 
     func reset(api: APIClient) {
         guard canSave else { return }
-        dialect = "palestinian"
+        if AppLocale.isArabic { dialect = Dialect.palestinian.rawValue }
         customInstructions = ""
         replyLength = "auto"
         save(api: api)

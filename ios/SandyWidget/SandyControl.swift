@@ -13,12 +13,11 @@ struct TalkToSandyControl: ControlWidget {
         let ar = isArabic
         return StaticControlConfiguration(kind: Self.kind) {
             ControlWidgetButton(action: TalkToSandyIntent()) {
-                Label(ar ? "تكلّم مع ساندي" : "Talk to Sandy", systemImage: "waveform")
+                Label(said(ar, "تكلّم مع ساندي", "Talk to Sandy"), systemImage: "waveform")
             }
         }
-        .displayName(LocalizedStringResource(stringLiteral: ar ? "تكلّم مع ساندي" : "Talk to Sandy"))
-        .description(LocalizedStringResource(stringLiteral: ar
-            ? "يفتح مكالمة صوتية مع ساندي."
-            : "Opens a live voice call with Sandy."))
+        .displayName(LocalizedStringResource(stringLiteral: said(ar, "تكلّم مع ساندي", "Talk to Sandy")))
+        .description(LocalizedStringResource(stringLiteral: said(ar, "يفتح مكالمة صوتية مع ساندي.",
+                                                                 "Opens a live voice call with Sandy.")))
     }
 }

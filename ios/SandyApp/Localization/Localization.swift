@@ -155,10 +155,12 @@ let L10nRegistry: [String: L10nTable] = [
 // MARK: - translate (mirrors web translate(lang, key))
 
 /// Split `key` on the first "." into namespace + flat key, look up the namespace
-/// table, return the value for `lang`; else fall back to `.ar`; else the raw key.
+/// table, return the value for `lang` (its Arabic in the chosen `Dialect`); else fall back to
+/// `.ar`; else the raw key.
 /// (String lookup — for [String] use `translateList`.)
 func translate(_ lang: AppLang, _ key: String) -> String {
     guard let (table, flatKey) = resolve(key) else { return key }
+    if lang == .ar, let own = Dialect.current.words.texts[key] { return own }
     if case let .text(value)? = table.map(for: lang)[flatKey] { return value }
     if case let .text(value)? = table.ar[flatKey] { return value }   // fall back to ar
     return key                                                       // fall back to raw key
@@ -181,6 +183,7 @@ func counted(_ lang: AppLang, _ key: String, _ n: Int) -> String {
 /// values. Returns an empty array when nothing matches.
 func translateList(_ lang: AppLang, _ key: String) -> [String] {
     guard let (table, flatKey) = resolve(key) else { return [] }
+    if lang == .ar, let own = Dialect.current.words.lists[key] { return own }
     if case let .items(value)? = table.map(for: lang)[flatKey] { return value }
     if case let .items(value)? = table.ar[flatKey] { return value }  // fall back to ar
     return []
@@ -219,6 +222,9 @@ final class LanguageManager: ObservableObject {
     /// The current language. Read-only to callers; change via setLang/toggle.
     @Published private(set) var lang: AppLang
 
+    /// The Arabic it speaks, kept while the app is in English. Change it via setDialect.
+    @Published private(set) var dialect = Dialect.current
+
     private init() {
         // The persisted choice; the first time, the phone's language, kept so every reader agrees.
         let stored = UserDefaults.standard.string(forKey: "sandy_lang").flatMap(AppLang.init(rawValue:))
@@ -232,6 +238,20 @@ final class LanguageManager: ObservableObject {
         guard newLang != lang else { return }
         lang = newLang
         storedLang = newLang.rawValue
+        wordsChanged()
+    }
+
+    /// The dialect the server keeps for him, chosen here or anywhere else he talks to her
+    /// (`APIClient.followDialect`).
+    func setDialect(_ new: Dialect) {
+        guard new != Dialect.current || new != dialect else { return }
+        Dialect.current = new
+        dialect = new
+        if lang == .ar { wordsChanged() }
+    }
+
+    /// What is said outside the app's own screens follows its words.
+    private func wordsChanged() {
         WidgetData.syncLanguage()   // الويدجت يتبع لغة التطبيق
         // أزرار إشعار التذكير بتتسجّل بعناوينها وقت التسجيل، مو وقت ما يرنّ
         // الإشعار — فلازم تنعاد بلغة جديدة وإلا ظلّت بالقديمة.
