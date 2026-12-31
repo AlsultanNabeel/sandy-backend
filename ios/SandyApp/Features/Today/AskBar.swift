@@ -27,8 +27,8 @@ struct AskBar: View {
                     .focused($focused)
                     .submitLabel(.send)
                     .onChange(of: text) { was, now in
-                        guard Self.isReturn(was, now) else { return }
-                        text = was
+                        guard let line = Self.sent(was, now) else { return }
+                        text = line
                         send()
                     }
                     .accessibilityIdentifier("ask")
@@ -56,9 +56,12 @@ struct AskBar: View {
     }
 
     /// The keyboard's own «send»: a field that grows takes it as a new line, and says no submit.
-    static func isReturn(_ was: String, _ now: String) -> Bool {
+    /// The line to send when that is what was pressed, a word put right on the way included.
+    static func sent(_ was: String, _ now: String) -> String? {
         let lines = { (text: String) in text.filter(\.isNewline).count }
-        return now.count == was.count + 1 && lines(now) == lines(was) + 1
+        guard lines(now) == lines(was) + 1 else { return nil }
+        if now.last?.isNewline == true { return String(now.dropLast()) }
+        return now.count == was.count + 1 ? was : nil
     }
 
     /// The hour's part of the day: the starts he is likely to want then.
