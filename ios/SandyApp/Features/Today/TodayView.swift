@@ -24,6 +24,15 @@ struct TodayView: View {
     var body: some View {
         if let part = day.only { LonePart(key: part, day: day) } else { TodayPage(day: day) }
     }
+
+    /// The page's title: a greeting by the hour.
+    static func greetingKey(hour: Int = Calendar.current.component(.hour, from: Date())) -> String {
+        switch hour {
+        case 4..<12: return "today.morning"
+        case 12..<17: return "today.afternoon"
+        default: return "today.evening"
+        }
+    }
 }
 
 /// One part of the day on another of his pages.
@@ -73,7 +82,7 @@ private struct TodayPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(SandyBackground())
-        .navigationTitle(lang.s(isNew ? "today.hello" : Self.greetingKey()))
+        .navigationTitle(lang.s(isNew ? "today.hello" : TodayView.greetingKey()))
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { weatherButton }
@@ -86,14 +95,6 @@ private struct TodayPage: View {
         .dayCard($opened, day, api: state.api, lang: lang)
         .onChange(of: day.hasLoaded && !day.isBlank, initial: true) { _, his in if his { used = true } }
         .animation(Animation.sandy.reduced, value: isNew)
-    }
-
-    static func greetingKey(hour: Int = Calendar.current.component(.hour, from: Date())) -> String {
-        switch hour {
-        case 4..<12: return "today.morning"
-        case 12..<17: return "today.afternoon"
-        default: return "today.evening"
-        }
     }
 
     /// Her and his day in a line, the field, and the four ways in.
