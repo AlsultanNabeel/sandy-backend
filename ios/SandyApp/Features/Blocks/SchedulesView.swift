@@ -107,7 +107,6 @@ struct SchedulesView: View {
         }
         return out
     }
-
 }
 
 /// One reminder on its day: ticked when it is done, with its time; one that repeats has nothing to
@@ -123,9 +122,9 @@ private struct ReminderRow: View {
     var body: some View {
         let repeats = !(item.recurrence ?? "").isEmpty
         TickRow(text: item.text, icon: store.kind != "reminder" ? "envelope" : repeats ? "repeat" : nil,
-                ticking: $ticking, tick: { store.complete(api: state.api, item) }, open: open) {
+                ticking: $ticking, tick: { store.complete(api: state.api, item) }, open: open, end: {
             RowMarks(time: NotificationManager.parseISO(item.fireAt).map(DayRow.time), alarm: item.isAlarm)
-        }
+        })
         .rowAccessibility(label: [item.text, BlockDate.text(item.fireAt) ?? "", repeats ? lang.s("a11y.repeats") : ""]
                             .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
                           hint: lang.s("a11y.rowHint"), open: open,

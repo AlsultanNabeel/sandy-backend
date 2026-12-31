@@ -18,7 +18,8 @@ final class StagedAnswers: URLProtocol {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StagedAnswers.self]
         APIClient.session = URLSession(configuration: config)
-        Keychain.saveToken(read["token"])
+        // Signed in as someone made up, before the first screen is chosen.
+        Keychain.saveToken("x." + Data(#"{"user_id": "walk"}"#.utf8).base64EncodedString() + ".x")
     }
 
     override static func canInit(with request: URLRequest) -> Bool { true }

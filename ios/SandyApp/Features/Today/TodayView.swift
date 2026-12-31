@@ -179,19 +179,18 @@ private struct DayHead: View {
 /// The four things he opens most, and the way to everything else she can do.
 private struct WaysIn: View {
     @EnvironmentObject var lang: LanguageManager
-    @ObservedObject private var kinds = KindsStore.shared
 
     var body: some View {
-        let shopping = kinds.kindOrBare("shopping", .list)
         HStack(alignment: .top, spacing: Theme.Spacing.gap) {
-            way("cart", shopping.label(lang.lang)) { ItemsView(kind: shopping) }
+            way("cart", lang.s("today.shopping")) { ItemsView(kind: KindsStore.shared.kindOrBare("shopping", .list)) }
             way("creditcard", lang.s("layout.feature.expenses")) { SpendingPage() }
             way("bell", lang.s("blocks.reminders")) { SchedulesView() }
             way("square.grid.2x2", lang.s("everything.short")) { EverythingView() }
         }
     }
 
-    private func way<Page: View>(_ icon: String, _ title: String, @ViewBuilder page: @escaping () -> Page) -> some View {
+    private func way<Page: View>(_ icon: String, _ title: String,
+                                 @ViewBuilder page: @escaping () -> Page) -> some View {
         NavigationLink(destination: page) {
             VStack(spacing: Theme.Spacing.sm) {
                 Image(systemName: icon)

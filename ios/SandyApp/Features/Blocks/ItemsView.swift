@@ -181,12 +181,12 @@ struct ItemsView: View {
         return TickRow(text: item.text, details: details(item, in: store), checked: checked, struck: item.done,
                        ticking: Binding(get: { ticking.contains(item.id) },
                                         set: { if $0 { ticking.insert(item.id) } else { ticking.remove(item.id) } }),
-                       tick: { store.toggle(api: state.api, item) }, open: { editing = item }) {
+                       tick: { store.toggle(api: state.api, item) }, open: { editing = item }, end: {
             if let qty = item.quantity {
                 RowValue(text: [AppLocale.number(qty), item.unit].compactMap { $0 }.joined(separator: " "))
             }
             RowMarks(important: item.priority == "high")
-        }
+        })
         .rowAccessibility(label: A11yText.item(item),
                           value: lang.s(store.isHabits ? (checked ? "a11y.keptToday" : "a11y.notKeptToday")
                                                        : (checked ? "a11y.done" : "a11y.notDone")),
