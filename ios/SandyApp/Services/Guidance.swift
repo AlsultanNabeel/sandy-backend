@@ -7,13 +7,6 @@ import TipKit
 
 // MARK: - One-time tips
 
-/// «Hold Sandy to call her», on her mark in the bottom bar, the first time only.
-struct HoldToCallTip: Tip {
-    var title: Text { Text(translate(AppLocale.lang, "tips.holdTitle")) }
-    var message: Text? { Text(translate(AppLocale.lang, "tips.holdBody")) }
-    var image: Image? { Image(systemName: "phone") }
-}
-
 /// Rows hide their actions: tap to edit, hold for snooze, done and delete.
 struct RowActionsTip: Tip {
     var title: Text { Text(translate(AppLocale.lang, "tips.rowsTitle")) }

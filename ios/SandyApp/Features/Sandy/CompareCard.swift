@@ -81,12 +81,14 @@ struct CompareCard: View {
 
     private var sources: some View {
         SandyGroup(title: lang.s("chat.part.sources")) {
-            ForEach(compare.sources, id: \.url) { source in
-                let site = source.site ?? source.url.host ?? source.url.absoluteString
-                Button { openURL(source.url) } label: { SandyRow(icon: "link", title: site) }
-                    .buttonStyle(PressScale())
-                    .accessibilityLabel(String(format: lang.s("chat.part.link"), site))
-                    .accessibilityAddTraits(.isLink)
+            SandyCard {
+                ForEach(compare.sources, id: \.url) { source in
+                    let site = source.site ?? source.url.host ?? source.url.absoluteString
+                    Button { openURL(source.url) } label: { SandyRow(icon: "link", title: site) }
+                        .buttonStyle(.row)
+                        .accessibilityLabel(String(format: lang.s("chat.part.link"), site))
+                        .accessibilityAddTraits(.isLink)
+                }
             }
         }
     }

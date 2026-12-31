@@ -11,7 +11,7 @@ struct VoiceLearnView: View {
     @State private var unread = false
 
     var body: some View {
-        StagePage(mood: status?.collecting == nil ? "curious" : "listening", caption: lang.s("robot.hub.voice"),
+        StagePage(mood: status?.collecting == nil ? "curious" : "listening",
                   title: title,
                   line: status.map { lang.s($0.enrolled ? "robot.voice.known" : "robot.voice.unknown") }) {
             if let s = status, let n = s.collecting {
@@ -24,7 +24,7 @@ struct VoiceLearnView: View {
             if failed { SandyNotice(lang.s("robot.voice.failed"), kind: .gentleWarning) }
             if unread && status == nil { SandyNotice(lang.s("robot.voice.unread"), kind: .gentleWarning) }
         }
-        .navigationTitle("")
+        .navigationTitle(lang.s("robot.hub.voice"))
         .navigationBarTitleDisplayMode(.inline)
         // Followed while learning: each robot turn moves it on.
         .task {

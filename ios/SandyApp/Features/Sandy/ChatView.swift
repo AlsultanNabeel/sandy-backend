@@ -11,19 +11,17 @@ import SwiftUI
 ///  3) رسائل فاضية كانت توصل الباك-إند — صار الإرسال مستحيل لو النص فاضي:
 ///     الزر معطّل و send() يرجع مبكّرًا.
 ///
-/// ساندي واقفة فوق الكلام: بتسمع، بتفكر وبتحكي معه. آخر جواب قصير بيطلع كبير، والباقي نص عادي.
+/// Before anything is said she stands there with three things to ask for; from then on her face
+/// stands beside each of her lines.
 struct ChatView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.webAuthenticationSession) var webSignIn
 
-    /// Back to the tab he came from: the chat has no tab bar.
-    let leave: () -> Void
-
     /// مصدر الحقيقة للمحادثة: الرسائل + الإرسال + الحفظ + سجل السيشنات، مستقل عن
-    /// دورة حياة الشاشة (التنقّل بين التبويبات ما يمسح المحادثة، وتُحفظ تلقائيًا).
-    @StateObject var store = ChatStore()
+    /// دورة حياة الشاشة (التنقّل بين التبويبات ما يمسح المحادثة، وتُحفظ تلقائيًا): `MainTabView` holds it.
+    @ObservedObject var store: ChatStore
 
     /// Connects a service she offered under a reply.
     @StateObject var services = ConnectionsStore()
@@ -39,9 +37,6 @@ struct ChatView: View {
     /// Bumped to put a fresh, empty field in place: a send while dictating ends the dictation
     /// with the old field, so nothing it still holds lands in the new one.
     @State var fieldID = 0
-    /// While he types, she and the bar step aside, so the last reply and the line before it stay
-    /// in view (11 Dec).
-    @State private var chromeHidden = false
     /// The list shows its end (or near it).
     @State private var atBottom = true
     /// It did as the keyboard began to move: it is put at the end again once it has.
@@ -55,8 +50,6 @@ struct ChatView: View {
     @StateObject var composer = AttachmentComposer()
     /// هل ساندي تقرأ ردود الكتابة بصوت؟ (a switch in the history sheet, kept).
     @AppStorage("sandy_voice_replies") var voiceReplies = true
-    /// عرض شاشة المكالمة الصوتية الحيّة.
-    @State var showLive = false
     /// A message held down: what can be done with it.
     @State var acting: ChatMessage?
     /// A message opened for picking part of its text.
@@ -77,35 +70,22 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !chromeHidden {
-                SandyScene(mood: mood, height: sceneHeight)
-                    .padding(.top, -Theme.Spacing.xl)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-            messageList
+            if isEmpty { emptyTalk.transition(.opacity) } else { messageList }
             inputBar
         }
-        .animation(Animation.sandy.reduced, value: sceneHeight)
+        .animation(Animation.sandy.reduced, value: isEmpty)
         .background(SandyBackground())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle(lang.s("tabs.sandy"))
+        .toolbarTitleDisplayMode(.inlineLarge)
         // No bar over the keyboard: its «تم» sometimes sat on top of the send button (11 Dec).
         // The field has its own button to put the keyboard away while typing.
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button(action: leave) { Image(systemName: "chevron.backward").cornerButton() }
-                    .accessibilityLabel(lang.s("a11y.back"))
-            }
             // سجل المحادثات — السيشنات السابقة + بحث + محادثة جديدة.
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { showHistory = true } label: { Image(systemName: "clock").cornerButton() }
                     .accessibilityLabel(lang.s("chat.history"))
             }
-        }
-        .toolbar(chromeHidden ? .hidden : .automatic, for: .navigationBar)
-        .onChange(of: inputFocused) { _, focused in
-            withAnimation(Animation.sandy.reduced) { chromeHidden = focused }
+            AccountButton()
         }
         .task { await store.bootstrap(api: state.api) }
         .task { await RobotVoice.shared.pull(api: state.api) }
@@ -144,6 +124,15 @@ struct ChatView: View {
             input = words
             inputFocused = true
         }
+        // Asked elsewhere (the field on Today, «جرّبها هلأ»): said here, on the conversation that is open.
+        .onReceive(ChatPrefill.shared.$line) { words in
+            guard let words else { return }
+            ChatPrefill.shared.line = nil
+            Task {
+                await store.bootstrap(api: state.api)
+                say(words)
+            }
+        }
         // A result on Today opened «in the chat»: the conversation it came from.
         .onReceive(ChatPrefill.shared.$conversation) { id in
             guard let id else { return }
@@ -168,26 +157,42 @@ struct ChatView: View {
                                                                    : state.onboarding.preferredName
         }
         .navigationDestination(isPresented: $showHistory) { ChatHistoryPage(store: store) }
-        // شاشة المكالمة الصوتية الحيّة (جيميني لايف — محرّكها الخاص).
-        .sheet(isPresented: $showLive) {
-            LiveVoiceView()
-                .environmentObject(state)
-                .environmentObject(lang)
-                .environment(\.layoutDirection, lang.lang.layoutDirection)
+    }
+
+    // MARK: - قبل أول كلمة
+
+    /// A conversation with nothing in it yet, once it is known which one is open.
+    private var isEmpty: Bool {
+        store.isReady && store.currentID == nil && store.messages.isEmpty && !store.sending
+    }
+
+    /// Her, asking, and three examples: a tap puts one in the field, his to change and send.
+    private var emptyTalk: some View {
+        ScrollView {
+            VStack(spacing: Theme.Spacing.md) {
+                SandyFigure(size: 220, mood: "curious").accessibilityHidden(true)
+                Text(lang.s("chat.empty"))
+                    .font(Theme.Typography.heading)
+                    .foregroundColor(Theme.Colors.eye)
+                    .accessibilityAddTraits(.isHeader)
+                SandyCard {
+                    ForEach(Array(zip(["bell", "creditcard", "magnifyingglass"], lang.list("chat.starts"))),
+                            id: \.1) { icon, words in
+                        Button {
+                            input = words
+                            inputFocused = true
+                        } label: { SandyRow(icon: icon, title: words) }
+                    }
+                }
+                .buttonStyle(.row)
+                if !store.errorMessage.isEmpty { SandyNotice(store.errorMessage, kind: .gentleWarning) }
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
         }
-    }
-
-    // MARK: - ساندي فوق الكلام
-
-    private var mood: String {
-        if !store.errorMessage.isEmpty { return "worried" }
-        return store.sending ? "thinking" : store.replying ? "speaking" : "idle"
-    }
-
-    /// She has the room while the talk is short, and gives it to the words when they are many.
-    private var sceneHeight: CGFloat {
-        guard let last = store.messages.last(where: { $0.role == "sandy" }) else { return 320 }
-        return last.isShort ? 280 : 150
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .onTapGesture { dismissKeyboard() }
     }
 
     // MARK: - قائمة الرسائل

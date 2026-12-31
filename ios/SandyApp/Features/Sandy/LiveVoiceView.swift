@@ -30,8 +30,6 @@ struct LiveVoiceView: View {
         }
         .padding(.bottom, Theme.Spacing.lg)
         .background(SandyBackground())
-        .presentationBackground(Theme.Colors.home)
-        .presentationCornerRadius(Theme.Corner.sheet)
         .task { await RobotVoice.shared.pull(api: state.api) }
         // She hung up when he asked, her goodbye played: the screen goes, nothing dials again.
         .onChange(of: live.saidGoodbye) { _, gone in if gone { dismiss() } }
@@ -55,7 +53,7 @@ struct LiveVoiceView: View {
 
     private var statusLabel: some View {
         Text(statusText)
-            .font(Theme.Typography.answer)
+            .font(Theme.Typography.heading)
             .foregroundColor(Theme.Colors.eye)
             .multilineTextAlignment(.center)
             .contentTransition(.opacity)
@@ -117,24 +115,24 @@ struct LiveVoiceView: View {
 
     /// Mute, hang up, and his «reply on the robot» switch: from her next turn, her voice is the robot's.
     private var controls: some View {
-        HStack(spacing: Theme.Spacing.xl) {
+        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
             Button { live.muted.toggle() } label: {
-                CallControl(icon: live.muted ? "mic.slash" : "mic", on: live.muted)
+                CallControl(icon: live.muted ? "mic.slash" : "mic",
+                            title: lang.s(live.muted ? "chat.liveUnmute" : "chat.liveMute"), on: live.muted)
             }
-                .disabled(!live.inCall)
-                .accessibilityLabel(lang.s(live.muted ? "chat.liveUnmute" : "chat.liveMute"))
+            .disabled(!live.inCall)
             Button {
                 live.stop()
                 dismiss()
-            } label: { CallControl(icon: "phone.down", on: false, large: true) }
-                .accessibilityLabel(lang.s("chat.liveEnd"))
+            } label: { CallControl(icon: "phone.down", title: lang.s("chat.liveEnd"), on: false, large: true) }
             Button { Task { await robotVoice.toggle(api: state.api) } } label: {
-                CallControl(icon: "hifispeaker", on: robotVoice.on)
+                CallControl(icon: "hifispeaker", title: lang.s("chat.liveOnRobot"), on: robotVoice.on)
             }
             .disabled(robotVoice.saving)
             .accessibilityLabel(lang.s(robotVoice.on ? "chat.robotVoice.turnOff" : "chat.robotVoice.turnOn"))
         }
         .buttonStyle(PressScale())
+        .padding(.horizontal, Theme.Spacing.lg)
     }
 
     // MARK: - اشتقاقات الطور
@@ -152,20 +150,30 @@ struct LiveVoiceView: View {
     }
 }
 
-/// A round button of the call.
+/// A round button of the call and what it does under it.
 private struct CallControl: View {
     let icon: String
+    let title: String
     let on: Bool
     var large = false
 
     var body: some View {
-        let side: CGFloat = large ? 72 : 56
-        Image(systemName: icon)
-            .symbol(large ? 28 : 22)
-            .foregroundColor(on ? Theme.Colors.eye : Theme.Colors.ice)
-            .frame(width: side, height: side)
-            .background(Circle().fill(on ? Theme.Colors.body : Theme.Colors.surface2))
-            .contentShape(Circle())
+        let side: CGFloat = large ? 72 : 60
+        VStack(spacing: Theme.Spacing.sm) {
+            Image(systemName: icon)
+                .symbol(large ? 28 : 22)
+                .foregroundColor(on ? Theme.Colors.eye : Theme.Colors.ice)
+                .frame(width: side, height: side)
+                .background(Circle().fill(on ? Theme.Colors.body : Theme.Colors.surface2))
+                .frame(height: 72)
+            Text(verbatim: title)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(Theme.Colors.text)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
     }
 }
 
@@ -173,7 +181,8 @@ private struct CallControl: View {
 struct CallBar: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var live: GeminiLiveManager
-    let open: () -> Void
+    /// Which bar it is, for the call's screen to open out of.
+    let place: String
 
     var body: some View {
         PlayingBar(icon: live.phase == .speaking ? "waveform" : "phone", title: lang.s("chat.liveBar")) {
@@ -185,7 +194,8 @@ struct CallBar: View {
                 .accessibilityLabel(lang.s("chat.liveEnd"))
         }
         .contentShape(Capsule())
-        .onTapGesture(perform: open)
+        .onTapGesture { CallScreen.shared.open(from: place) }
+        .callSource(place)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

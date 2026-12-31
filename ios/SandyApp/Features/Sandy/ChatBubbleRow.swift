@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - صف الرسالة (فقاعة)
 
-/// One line of the talk: his in a bubble, hers as words on the screen, large while it is the last
-/// short thing she said. Equatable on its inputs so SwiftUI skips unchanged rows while a
+/// One line of the talk: his in a bubble, hers as words on the screen with her face beside them.
+/// Equatable on its inputs so SwiftUI skips unchanged rows while a
 /// reply streams into the last one.
 struct ChatBubbleRow: View, Equatable {
     let isUser: Bool
@@ -16,10 +16,20 @@ struct ChatBubbleRow: View, Equatable {
     var boards: [ChatBoardLink] = []
     /// Background work the reply started: a card for each under it.
     var jobs: [String] = []
-    /// Her last word, when it is a short one.
-    var large = false
+    /// How her face is beside her newest line; beside the older ones it stands still.
+    var mood: String?
+
+    /// What her face takes at the start of a line: what belongs to the line starts after it.
+    static let beside: CGFloat = 32 + Theme.Spacing.gap
 
     var body: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.gap) {
+            if !isUser { SandyAvatar(size: 32, mood: mood ?? "idle", moves: mood != nil) }
+            said
+        }
+    }
+
+    private var said: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             // Photos and drawn images, then documents, then the words.
             ForEach(attachments.filter(\.isImage)) { AttachmentPicture(attachment: $0) }
@@ -53,20 +63,21 @@ struct ChatBubbleRow: View, Equatable {
     /// Sandy's words, read from their Markdown (links tappable: a site to sign in to,
     /// «Sandy's browser», a source).
     private var reply: some View {
-        MarkdownText(text: text, large: large)
+        MarkdownText(text: text)
+            .padding(.top, 3)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(LanguageManager.shared.s("a11y.fromSandy"))
             .accessibilityHint(LanguageManager.shared.s("a11y.messageHint"))
     }
 
     private var userBubble: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Corner.round, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous)
         return Text(AttributedString(text))
             .foregroundColor(Theme.Colors.eye)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.gap)
             .background(shape.fill(Theme.Colors.surface2))
             .overlay { if failed { shape.strokeBorder(Theme.Colors.warning, lineWidth: 1.5) } }
             .accessibilityElement(children: .ignore)
@@ -126,16 +137,19 @@ struct TypingIndicator: View {
     @State private var long = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            if !activity.isEmpty {
-                Text(activity)
-                    .font(Theme.Typography.answer)
-                    .foregroundColor(Theme.Colors.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                    .accessibilityAddTraits(.updatesFrequently)
+        HStack(alignment: .top, spacing: Theme.Spacing.gap) {
+            SandyAvatar(size: 32, mood: "thinking")
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                if !activity.isEmpty {
+                    Text(activity)
+                        .foregroundColor(Theme.Colors.quiet)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                if activity.isEmpty && long { SandyWaiting(compact: true, showsFace: false) } else { LoadingDots() }
             }
-            if activity.isEmpty && long { SandyWaiting(compact: true, showsFace: false) } else { LoadingDots() }
+            .frame(minHeight: 32)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(Animation.sandy.reduced, value: activity)

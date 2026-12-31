@@ -12,6 +12,8 @@ extension ChatStore {
         sendTask?.cancel()
         sendGeneration += 1
         opening += 1
+        starting = nil
+        isReady = false
         messages = []
         olderFrom = nil
         conversations = []
@@ -31,6 +33,13 @@ extension ChatStore {
         // لو في محادثة معروضة أصلًا (رجعنا للتبويب) لا نعيد شيئًا — ولا حتى
         // القائمة: ورقة السجل بتحمّلها بنفسها لما تنفتح.
         if currentID != nil || !messages.isEmpty { return }
+        let opening = starting ?? Task { await resume(api: api) }
+        starting = opening
+        await opening.value
+        if starting == opening { (starting, isReady) = (nil, true) }
+    }
+
+    private func resume(api: APIClient) async {
         await loadList(api: api)
         let savedID = UserDefaults.standard.string(forKey: currentKey)
         // A conversation asked for by name (a result on Today) wins over today's latest.

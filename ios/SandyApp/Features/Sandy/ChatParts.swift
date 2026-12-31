@@ -143,7 +143,9 @@ private struct PartLink: View {
                     .flipsForRightToLeftLayoutDirection(true)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.rowAction)
+        .padding(.horizontal, Theme.Spacing.md)
+        .cardSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(format: lang.s("chat.part.link"), name))
         .accessibilityHint(lang.s("chat.part.linkHint"))
