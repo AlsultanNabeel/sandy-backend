@@ -9,9 +9,7 @@ enum L10nProfile {
 
     static let table = L10nTable(
         ar: [
-            "group.knows":       .text("شو بتعرف عنك"),
             "group.own":         .text("بتشتغل لحالها"),
-            "group.devices":     .text("الأجهزة"),
             "noInterests":       .text("لسا ما حكيتلها شو بتحب"),
             "settings":          .text("الإعدادات"),
             "display": .text("العرض"),
@@ -37,9 +35,7 @@ enum L10nProfile {
             "saveFailed":        .text("ما قدرت أحفظ التعديلات. جرّب كمان شوي."),
         ],
         en: [
-            "group.knows":       .text("What she knows about you"),
             "group.own":         .text("What runs on its own"),
-            "group.devices":     .text("Devices"),
             "noInterests":       .text("You haven't told her what you like yet"),
             "settings":          .text("Settings"),
             "display": .text("Display"),

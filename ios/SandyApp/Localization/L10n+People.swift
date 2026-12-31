@@ -6,7 +6,7 @@ enum L10nPeople {
 
     static let table = L10nTable(
         ar: [
-            "title": .text("ناسي"),
+            "title": .text("الناس"),
             "empty": .text("لسا ما في حدا. احكي لساندي عن ناسك («أخوي أحمد صار مدير») وبتتذكّرهم."),
             "count": .text("%@ من %@"),
             "add": .text("زيد حدا"),
@@ -24,7 +24,7 @@ enum L10nPeople {
             "saveFailed": .text("ما انحفظ، جرّب كمان مرة"),
         ],
         en: [
-            "title": .text("My people"),
+            "title": .text("People"),
             "empty": .text("No one yet. Tell Sandy about your people («my brother Ahmad is a manager now») and she'll remember."),
             "count": .text("%@ of %@"),
             "add": .text("Add someone"),

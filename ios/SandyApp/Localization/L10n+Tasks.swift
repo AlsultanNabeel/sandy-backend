@@ -7,7 +7,7 @@ enum L10nTasks {
 
     static let table = L10nTable(
         ar: [
-            "title": .text("المهام"),
+            "title": .text("شغل بمواعيد"),
             "empty": .text("لسا ما في مهام. احكي لساندي «كل ساعة شوفيلي…» أو «تابعي… وقلّيلي إذا…»."),
             "running": .text("شغّالة"),
             "paused": .text("موقّفة"),
@@ -68,7 +68,7 @@ enum L10nTasks {
             "save": .text("احفظ"),
         ],
         en: [
-            "title": .text("Tasks"),
+            "title": .text("Timed work"),
             "empty": .text("No tasks yet. Tell Sandy «every hour, check…» or «track… and tell me if…»."),
             "running": .text("Running"),
             "paused": .text("Paused"),

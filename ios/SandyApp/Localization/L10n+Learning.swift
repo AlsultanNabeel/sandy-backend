@@ -6,7 +6,7 @@ enum L10nLearning {
 
     static let table = L10nTable(
         ar: [
-            "rulesTitle": .text("القواعد"),
+            "rulesTitle": .text("قواعدك إلها"),
             "rulesEmpty": .text("لما تقلّي «قصّري» أو «بلا إيموجي»، بحفظها هون بعد ما توافق."),
             "rulesCount": .text("%@ من %@ قاعدة"),
             "on": .text("شغّالة"),
@@ -17,7 +17,7 @@ enum L10nLearning {
             "ruleNote": .text("ساندي بتمشي عليها بكل رد، بالعربي والإنجليزي. طلبك بالرسالة بيغلبها."),
             "remove": .text("احذفها"),
             "save": .text("احفظ"),
-            "suggestionsTitle": .text("اقتراحات"),
+            "suggestionsTitle": .text("اقتراحاتها"),
             "suggestionsEmpty": .text("لما ألاحظ إنك بتطلب نفس الإشي كذا مرة، باقترح أعمله لحالي، وبتلاقيه هون."),
             "today": .text("انعرض اليوم %@ من %@"),
             "doIt": .text("اعمليها"),
@@ -41,7 +41,7 @@ enum L10nLearning {
             "day7": .text("السبت"),
         ],
         en: [
-            "rulesTitle": .text("Rules"),
+            "rulesTitle": .text("Your rules for her"),
             "rulesEmpty": .text("When you tell me «shorter» or «no emojis», I keep it here once you say yes."),
             "rulesCount": .text("%@ of %@ rules"),
             "on": .text("On"),
@@ -52,7 +52,7 @@ enum L10nLearning {
             "ruleNote": .text("Sandy goes by it in every reply, in Arabic and English. What you ask in a message wins over it."),
             "remove": .text("Remove"),
             "save": .text("Save"),
-            "suggestionsTitle": .text("Suggestions"),
+            "suggestionsTitle": .text("Her suggestions"),
             "suggestionsEmpty": .text("When I notice you ask for the same thing again and again, I'll offer to do it on my own, and you'll find it here."),
             "today": .text("Offered today: %@ of %@"),
             "doIt": .text("Do it"),
