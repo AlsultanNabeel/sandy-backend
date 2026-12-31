@@ -268,8 +268,6 @@ enum ChatMarkdown {
 /// A reply of Sandy's, read: one view per block.
 struct MarkdownText: View {
     let text: String
-    /// Said large: a short answer, the last thing on the screen.
-    var large = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm + 2) {
@@ -286,7 +284,7 @@ struct MarkdownText: View {
             line(s)
         case .heading(let level, let s):
             Text(ChatMarkdown.inline(s))
-                .font(level <= 2 ? Theme.Typography.answer : Theme.Typography.strong)
+                .font(level <= 2 ? Theme.Typography.heading : Theme.Typography.strong)
                 .foregroundColor(Theme.Colors.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -295,7 +293,7 @@ struct MarkdownText: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { n, item in
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
                         Text(ordered ? "\(n + start)." : "•")
-                            .font(large ? Theme.Typography.answer : Theme.Typography.body)
+                            .font(Theme.Typography.body)
                             .foregroundColor(Theme.Colors.quiet)
                         line(item)
                     }
@@ -318,9 +316,9 @@ struct MarkdownText: View {
 
     private func line(_ s: String) -> some View {
         Text(ChatMarkdown.inline(s))
-            .font(large ? Theme.Typography.answer : Theme.Typography.body)
-            .foregroundColor(large ? Theme.Colors.eye : Theme.Colors.text)
-            .lineSpacing(large ? 6 : 4)
+            .font(Theme.Typography.body)
+            .foregroundColor(Theme.Colors.text)
+            .lineSpacing(4)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }

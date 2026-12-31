@@ -13,21 +13,22 @@ struct UsageView: View {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
             if let usage = store.usage {
-                Section {
-                    summary(usage)
-                    QuietNote(lang.s("usage.\(usage.state).note"))
-                }
+                summary(usage)
+                QuietNote(lang.s("usage.\(usage.state).note"))
                 if !usage.by.isEmpty {
-                    SandySection(lang.s("usage.wentOn")) {
+                    CardGroup(title: lang.s("usage.wentOn")) {
                         ForEach(usage.by, id: \.self) { part in
-                            VStack(spacing: Theme.Spacing.sm) {
+                            VStack(spacing: 0) {
                                 SandyRow(icon: UsageFormat.icon(part.kind), title: lang.s("usage.kind.\(part.kind)"),
                                          value: UsageFormat.percent(part.share))
-                                FillLine(share: part.share).accessibilityHidden(true)
+                                FillLine(share: part.share)
+                                    .padding(.leading, SandyCardLine.icon + Theme.Spacing.gap)
+                                    .padding(.bottom, Theme.Spacing.md)
                             }
                             .accessibilityElement(children: .combine)
                         }
                     }
+                    .padding(.top, Theme.Spacing.lg)
                 }
             }
         }
@@ -41,7 +42,7 @@ struct UsageView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(usage.share.map { String(format: lang.s("usage.used"), UsageFormat.percent($0)) }
                  ?? lang.s("usage.noLimit"))
-                .font(Theme.Typography.answer)
+                .font(Theme.Typography.heading)
                 .foregroundColor(Theme.Colors.eye)
             if let share = usage.share {
                 FillLine(share: share, warns: usage.state == "over").accessibilityHidden(true)
@@ -50,7 +51,9 @@ struct UsageView: View {
                 QuietNote(String(format: lang.s("usage.renews"), UsageFormat.day(day)))
             }
         }
-        .padding(.vertical, Theme.Spacing.xs)
+        .padding(Theme.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
         .accessibilityElement(children: .combine)
     }
 }

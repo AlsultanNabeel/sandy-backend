@@ -22,7 +22,7 @@ struct ConnectionsView: View {
             if search.isEmpty { his }
             let list = store.list(matching: search)
             ForEach(list) { group in
-                SandySection(group.name) { ForEach(group.services) { listed($0) } }
+                SandySection(group.name) { CardRows(group.services, icons: false) { listed($0) } }
             }
             if list.isEmpty, !search.isEmpty {
                 EmptyStage(line: lang.s("connections.none"))
@@ -58,7 +58,7 @@ struct ConnectionsView: View {
     private var his: some View {
         if !store.offers.isEmpty {
             SandySection(lang.s("connections.offered")) {
-                ForEach(store.offers) { service in
+                CardRows(store.offers, icons: false) { service in
                     listed(service)
                         .swipeActions(edge: .trailing) { dismissButton(service) }
                         .contextMenu { dismissButton(service) }
@@ -66,7 +66,7 @@ struct ConnectionsView: View {
             }
         }
         if !store.services.isEmpty {
-            SandySection(lang.s("connections.mine")) { ForEach(store.services) { row($0) } }
+            SandySection(lang.s("connections.mine")) { CardRows(store.services) { row($0) } }
         }
         QuietNote(lang.s("connections.footer"))
     }
@@ -106,6 +106,7 @@ struct ConnectionsView: View {
         }
         .swipeActions(edge: .trailing) {
             Button(lang.s("connections.remove"), role: .destructive) { removing = Ask(id: service.key) }
+                .tint(Theme.Colors.deep)
         }
     }
 

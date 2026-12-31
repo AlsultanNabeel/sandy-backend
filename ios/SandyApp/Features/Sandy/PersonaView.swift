@@ -56,7 +56,7 @@ struct PersonaView: View {
     @ViewBuilder
     private var dialect: some View {
         if !form.availableDialects.isEmpty {
-            SandyGroup(title: lang.s("persona.dialectLabel")) {
+            CardGroup(title: lang.s("persona.dialectLabel"), icons: false) {
                 ForEach(form.availableDialects) { option in
                     PickRow(title: option.label, picked: form.dialect == option.key) { form.dialect = option.key }
                 }
@@ -65,7 +65,7 @@ struct PersonaView: View {
     }
 
     private var replyLength: some View {
-        SandyGroup(title: lang.s("persona.lengthLabel"), note: lang.s("persona.lengthHint")) {
+        PageGroup(title: lang.s("persona.lengthLabel"), note: lang.s("persona.lengthHint")) {
             SandySegments(options: [("auto", lang.s("persona.lengthAuto")), ("short", lang.s("persona.lengthShort")),
                                     ("normal", lang.s("persona.lengthNormal")), ("long", lang.s("persona.lengthLong"))],
                           picked: $form.replyLength)
@@ -73,14 +73,14 @@ struct PersonaView: View {
     }
 
     private var replyModel: some View {
-        SandyGroup(title: lang.s("persona.modelLabel"), note: lang.s("persona.modelHint")) {
+        PageGroup(title: lang.s("persona.modelLabel"), note: lang.s("persona.modelHint")) {
             SandySegments(options: [("auto", lang.s("persona.modelAuto")), ("big", lang.s("persona.modelBig"))],
                           picked: $form.replyModel)
         }
     }
 
     private var ownWords: some View {
-        SandyGroup(title: lang.s("persona.customLabel"), note: lang.s("persona.customHint")) {
+        PageGroup(title: lang.s("persona.customLabel"), note: lang.s("persona.customHint")) {
             TextField(lang.s("persona.customPlaceholder"), text: $form.customInstructions, axis: .vertical)
                 .lineLimit(4...10)
                 .sandyField()

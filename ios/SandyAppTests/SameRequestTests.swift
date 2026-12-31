@@ -65,11 +65,4 @@ final class SameRequestTests: XCTestCase {
         XCTAssertEqual(error?.kind, .unauthorized)
         XCTAssertEqual(signedOut, 1)
     }
-
-    func testTheAskBarSaysTheServersReason() {
-        let limit = APIError(message: "خلصت رسائل اليوم.", code: "quota", kind: .server, status: 429)
-        XCTAssertEqual(AskBar.failure(limit), "خلصت رسائل اليوم.")
-        XCTAssertEqual(AskBar.failure(APIError(message: "x", kind: .connection)),
-                       LanguageManager.shared.s("today.askFailed"))
-    }
 }

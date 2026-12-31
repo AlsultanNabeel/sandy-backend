@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// One of his devices as a square: its icon, name and state in a word, and its main one or two
-/// controls. On, it is her body's blue. A tap opens every control it has; a long press edits or deletes it.
+/// One of his devices as a square: its symbol and its switch on top, its name and state in a word
+/// under them. On, its symbol stands on her body's blue. What has no switch has its main buttons
+/// at the bottom. A tap opens every control it has; a long press edits or deletes it.
 struct DeviceTile: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -14,27 +15,29 @@ struct DeviceTile: View {
     var mainOnly = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Image(systemName: Self.icon(device))
-                .symbol(Theme.Icon.lg)
-                .foregroundColor(isOn ? Theme.Colors.eye : Theme.Colors.ice)
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                TileBadge(icon: Self.icon(device), on: isOn)
+                Spacer(minLength: Theme.Spacing.sm)
+                if hasSwitch { power }
+            }
+            .frame(minHeight: 36)
+            Spacer(minLength: Theme.Spacing.gap)
             Text(device.label)
                 .font(Theme.Typography.strong)
-                .foregroundColor(isOn ? Theme.Colors.eye : Theme.Colors.text)
+                .foregroundColor(Theme.Colors.eye)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
             Text(device.online ? Self.stateWord(device, lang) : lang.s("control.offline"))
                 .font(Theme.Typography.quiet)
-                .foregroundColor(isOn ? Theme.Colors.eye : Theme.Colors.quiet)
+                .foregroundColor(Theme.Colors.quiet)
                 .lineLimit(1)
                 .contentTransition(.opacity)
-            Spacer(minLength: 0)
-            quickControls
+            buttons.padding(.top, Theme.Spacing.gap)
         }
         .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-        .cardSurface(fill: isOn ? Theme.Colors.body : Theme.Colors.surface1)
+        .frame(maxWidth: .infinity, minHeight: 132, maxHeight: .infinity, alignment: .topLeading)
+        .cardSurface(fill: isOn ? Theme.Colors.surface2 : Theme.Colors.surface1)
         .contentShape(RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous))
         .onTapGesture { open() }
         .opacity(device.online ? 1 : 0.6)
@@ -55,22 +58,29 @@ struct DeviceTile: View {
         return device.online && !s.isEmpty && s != "off" && s != "0" && s != "close"
     }
 
-    /// The one or two things done most: power for a switch or a light, open and close for a
-    /// cover, play and stop for media, the first two remote buttons.
+    /// Turned on and off with a switch: a switch and a light.
+    private var hasSwitch: Bool {
+        device.controlType == "switch" || device.controlType == "dimmer" && !device.levelsOnly
+    }
+
+    private var power: some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { on in
+            Haptics.play(.selection)
+            store.control(api: state.api, device: device, action: on ? "on" : "off")
+        })) {
+            Text(device.label).accessibilityHidden(true)
+        }
+        .labelsHidden()
+        .disabled(!device.online)
+        .accessibilityLabel(device.label)
+        .accessibilityIdentifier("device." + device.name)
+    }
+
+    /// What it does without a switch: open and close for a cover, play and stop for media, a
+    /// remote's buttons, a choice's values.
     @ViewBuilder
-    private var quickControls: some View {
+    private var buttons: some View {
         switch device.controlType {
-        case "switch", "dimmer" where !device.levelsOnly:
-            Toggle(isOn: Binding(get: { isOn }, set: { on in
-                Haptics.play(.selection)
-                store.control(api: state.api, device: device, action: on ? "on" : "off")
-            })) {
-                Text(device.label).accessibilityHidden(true)
-            }
-            .labelsHidden()
-            // On the blue of a device that is on, its own switch is the deeper blue.
-            .toggleStyle(SwitchToggleStyle(tint: Theme.Colors.deep))
-            .accessibilityLabel(device.label)
         case "cover":
             pair(("control.action.open", "open"), ("control.action.close", "close"))
         case "media":
@@ -112,7 +122,7 @@ struct DeviceTile: View {
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, Theme.Spacing.sm)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(isOn ? Theme.Colors.deep : Theme.Colors.surface2))
+                .background(Capsule().fill(isOn ? Theme.Colors.surface1 : Theme.Colors.surface2))
         }
         .buttonStyle(PressScale())
         .disabled(!device.online)
@@ -133,7 +143,7 @@ struct DeviceTile: View {
                         .font(Theme.Typography.label)
                         .foregroundColor(Theme.Colors.text)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Capsule().fill(isOn ? Theme.Colors.deep : Theme.Colors.surface2))
+                        .background(Capsule().fill(isOn ? Theme.Colors.surface1 : Theme.Colors.surface2))
                 }
                 .disabled(!device.online)
             }
@@ -266,18 +276,35 @@ struct DeviceTileRows: View {
     var body: some View {
         // Two squares a row, but a device with more buttons than a square holds takes the row,
         // so every button shows (`DeviceTile.isWide`).
-        VStack(spacing: Theme.Spacing.md) {
+        VStack(spacing: Theme.Spacing.gap) {
             ForEach(DeviceTile.rows(devices)) { row in
-                HStack(alignment: .top, spacing: Theme.Spacing.md) {
+                HStack(alignment: .top, spacing: Theme.Spacing.gap) {
                     ForEach(row.devices) { device in
                         DeviceTile(device: device, store: store, open: { open(device) }, edit: { edit(device) })
                     }
                     if row.devices.count == 1, let only = row.devices.first, !DeviceTile.isWide(only) {
-                        Color.clear.frame(maxWidth: .infinity)
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
                     }
                 }
+                // Two beside each other are as tall as the taller one.
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// The symbol of a square, on a round ground that is her body's blue when the thing is on.
+struct TileBadge: View {
+    let icon: String
+    var on = false
+
+    var body: some View {
+        Image(systemName: icon)
+            .symbol(20)
+            .foregroundColor(on ? Theme.Colors.eye : Theme.Colors.ice)
+            .frame(width: 36, height: 36)
+            .background(Circle().fill(on ? Theme.Colors.body : Theme.Colors.surface2))
+            .accessibilityHidden(true)
     }
 }
 
@@ -304,6 +331,7 @@ struct DeviceDetailSheet: View {
             if let device {
                 QuietNote(device.online ? DeviceTile.stateWord(device, lang) : lang.s("control.offline"))
                 DeviceCard(device: device, store: store, chrome: false)
+                if hasTimer(device) { SandyCard { timer(device) } }
                 HStack(spacing: Theme.Spacing.sm) {
                     Button(lang.s("control.device.edit")) {
                         dismiss()
@@ -319,6 +347,28 @@ struct DeviceDetailSheet: View {
                 }
                 .buttonStyle(.sandyLink)
             }
+        }
+        .task { await store.loadTimers(api: state.api) }
+    }
+
+    /// What can be turned off later: she is asked for it in words, and keeps it.
+    private func hasTimer(_ device: DeviceItem) -> Bool {
+        ["switch", "media"].contains(device.controlType) || device.controlType == "dimmer" && !device.levelsOnly
+    }
+
+    @ViewBuilder private func timer(_ device: DeviceItem) -> some View {
+        let waiting = store.timers.filter { $0.device == device.name }
+        DeviceTimersSection(timers: waiting, devices: store.devices) { timer in
+            Task { await store.cancelTimer(api: state.api, timer) }
+        }
+        if waiting.isEmpty {
+            Button {
+                dismiss()
+                ChatPrefill.shared.open(String(format: lang.s("control.timers.ask"), device.label) + " ")
+            } label: {
+                SandyRow(icon: "timer", title: lang.s("control.timers.offLater"))
+            }
+            .buttonStyle(.row)
         }
     }
 }

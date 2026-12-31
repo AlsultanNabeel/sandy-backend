@@ -35,8 +35,8 @@ struct SchedulesView: View {
             }
             ForEach(days, id: \.name) { day in
                 SandySection(day.name) {
-                    ForEach(day.items) { item in
-                        row(item)
+                    CardRows(day.items) { item in
+                        ReminderRow(item: item, store: store) { editing = item }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) { store.delete(api: state.api, item) } label: {
                                     Label(lang.s("blocks.delete"), systemImage: "trash")
@@ -91,7 +91,10 @@ struct SchedulesView: View {
                             save: { new in
                                 Task { _ = await store.update(api: state.api, item, new.reminderEdit) }
                             },
-                            delete: { store.delete(api: state.api, item) }, dismiss: close)
+                            delete: { store.delete(api: state.api, item) },
+                            finish: store.kind == "reminder" && (item.recurrence ?? "").isEmpty
+                                ? { store.complete(api: state.api, item) } : nil,
+                            dismiss: close)
         }
     }
 
@@ -105,30 +108,27 @@ struct SchedulesView: View {
         return out
     }
 
-    private func row(_ item: ScheduleItem) -> some View {
-        let time = NotificationManager.parseISO(item.fireAt).map {
-            $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(AppLocale.current))
+}
+
+/// One reminder on its day: ticked when it is done, with its time; one that repeats has nothing to
+/// tick, nor has a message on its way to him.
+private struct ReminderRow: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    let item: ScheduleItem
+    @ObservedObject var store: SchedulesStore
+    let open: () -> Void
+    @State private var ticking = false
+
+    var body: some View {
+        let repeats = !(item.recurrence ?? "").isEmpty
+        TickRow(text: item.text, icon: store.kind != "reminder" ? "envelope" : repeats ? "repeat" : nil,
+                ticking: $ticking, tick: { store.complete(api: state.api, item) }, open: open) {
+            RowMarks(time: NotificationManager.parseISO(item.fireAt).map(DayRow.time), alarm: item.isAlarm)
         }
-        return HStack(spacing: Theme.Spacing.md) {
-            Text(verbatim: time ?? "")
-                .font(Theme.Typography.strong)
-                .foregroundColor(Theme.Colors.ice)
-                .frame(minWidth: 72, alignment: .leading)
-            Text(item.text).foregroundColor(Theme.Colors.text)
-            Spacer(minLength: 0)
-            if item.isAlarm || !(item.recurrence ?? "").isEmpty {
-                Image(systemName: item.isAlarm ? "alarm" : "repeat")
-                    .symbol(Theme.Icon.sm)
-                    .foregroundColor(Theme.Colors.quiet)
-            }
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .onTapGesture { editing = item }
-        .rowAccessibility(label: [item.text, BlockDate.text(item.fireAt) ?? "",
-                                  (item.recurrence ?? "").isEmpty ? "" : lang.s("a11y.repeats")]
-                                    .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
-                          hint: lang.s("a11y.rowHint"), open: { editing = item },
+        .rowAccessibility(label: [item.text, BlockDate.text(item.fireAt) ?? "", repeats ? lang.s("a11y.repeats") : ""]
+                            .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
+                          hint: lang.s("a11y.rowHint"), open: open,
                           actions: A11yText.reminderActions(item, store: store, api: state.api))
     }
 }

@@ -8,17 +8,15 @@ struct TableRows: View {
     @State private var making = false
 
     var body: some View {
-        Group {
+        SandyCard {
             ForEach(store.tables) { t in
                 NavigationLink { TableView(store: store, tableID: t.id) } label: {
                     SandyRow(icon: "tablecells", title: t.name, value: lang.n("tables.rows", t.rows))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.row)
             }
-            Button { making = true } label: {
-                SandyRow(icon: "plus", title: lang.s("tables.new"), value: nil)
-            }
-            .buttonStyle(.plain)
+            Button { making = true } label: { SandyRow(icon: "plus", title: lang.s("tables.new"), value: nil) }
+                .buttonStyle(.rowAction)
         }
         .task { await store.load(api: state.api) }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
@@ -152,9 +150,9 @@ struct TableView: View {
             notice
             if let table {
                 empty
-                ForEach(shown) { row in
+                CardRows(shown, icons: false) { row in
                     Button { editing = row } label: { TableRowLine(table: table, row: row) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.row)
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { remove(row) } label: {
                                 Label(lang.s("common.delete"), systemImage: "trash")
@@ -239,22 +237,16 @@ private struct TableVersionsSheet: View {
     var body: some View {
         NavigationStack {
             SandyList {
-                Section {
-                    Button(lang.s("tables.restore")) { asking = true }.buttonStyle(.sandySecond)
-                    QuietNote(lang.s("tables.restoreHint"))
-                }
+                Button(lang.s("tables.restore")) { asking = true }.buttonStyle(.sandySecond)
+                QuietNote(lang.s("tables.restoreHint"))
                 SandySection(lang.s("tables.versions")) {
                     if kept.isEmpty {
                         Text(lang.s(failed ? "boards.versionsFailed" : "tables.noVersions"))
                             .foregroundColor(Theme.Colors.quiet)
                     }
-                    ForEach(kept) { v in
-                        VStack(alignment: .leading) {
-                            Text(String(format: lang.s("tables.version"), AppLocale.number(v.version)))
-                                .font(Theme.Typography.strong)
-                            Text((v.fields ?? []).map(\.name).joined(separator: lang.s("common.listSeparator")))
-                                .font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
-                        }
+                    CardRows(kept, icons: false) { v in
+                        SandyRow(title: String(format: lang.s("tables.version"), AppLocale.number(v.version)),
+                                 detail: (v.fields ?? []).map(\.name).joined(separator: lang.s("common.listSeparator")))
                     }
                 }
             }

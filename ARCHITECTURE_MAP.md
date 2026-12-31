@@ -3742,25 +3742,31 @@ were removed on 14 Oct 2026 (§4.6).
 `ios/SandyApp/`, SwiftUI, about 42 000 lines, 26 feature folders. Swift is one module,
 so folders are organisation only. How it looks and why is `BRAND.md`.
 
-- `App/`: `SandyApp`, `AppState` (holds the base URL), `MainTabView`. **Three tabs**:
-  Today, Sandy and My Life, on `SandyTabBar` (the curve of her head with her mark on it: tap = chat,
-  hold = live call; the chat covers the bar and has a way back to the tab he came from). Profile
-  opens from the corner of Today (`Features/Profile/ProfileView.swift`, since
-  14 Dec 2026): his name with his interests in a line and a pencil (`EditProfileSheet`, a
-  `SandySheet`), then three groups, what she knows about him (memory, the `fact` log; people;
-  his listening sessions, `Features/Listen/ListenView.swift` with the `listen` switch since 16 Dec
-  2026, each opening a sheet with its summary, points, tasks and words and «احفظها»، «امسحها»،
-  «ضيف المهام» through `/api/listen`; rules; persona), what runs on its own (tasks, skills, suggestions, the browser) and devices
-  (the robot with «متّصل»/«مفصول», her moves between tasks with the `idle_life` switch since 16 Dec 2026,
-  `Features/Idle/IdleView.swift` through `/api/idle`: on or off, how often, quiet for an hour, a move now,
-  his birthday, his way home, her moments to try now, and every move with the day it unlocks, a tap on one
-  playing it; home control), each row with its count read now
-  (`ProfileCounts`: one GET each in parallel, a failed or switched-off one shows no number,
-  memory says «200+» at the read's limit), then «الإعدادات» (`ProfileSettingsView`: language,
-  display, notifications, weather, premium, permissions, account, developer, help, version) and
-  signing out (asked in a small sheet, `ConfirmCard`). Photos are in My Life (`LifeRoute.photos`). A tab bar button always shows
-  its tab at the root: tapping it with a screen pushed in that tab rebuilds the tab's
-  stack (its root's disappearing while the tab is shown marks it as pushed).
+- `App/`: `SandyApp`, `AppState` (holds the base URL), `MainTabView`. **Four tabs** in the system's
+  own tab bar (since 31 Dec 2026): Today, Sandy (its mark drawn by `SandyTabMark`), Home and My Life,
+  each its own `NavigationStack`; `AccountButton` is in the same corner of all four roots. What
+  plays (`CallBar`, `RadioBar`) stands between a stack and the bar. The call is a `fullScreenCover`
+  told by `CallScreen.shared`, growing out of the button it was opened from (`TalkButton`,
+  `callSpace`); closing it keeps the call. A tap on the tab he is in rebuilds its stack at its root
+  (its root's disappearing while the tab is shown marks it as pushed); the conversation
+  (`ChatStore`) is held here, so it outlives that.
+  His account (`Features/Profile/ProfileView.swift`): his name with his interests
+  (`EditProfileSheet`), then how she is with him (persona; memory, the `fact` log; rules; skills; her
+  moves between tasks with the `idle_life` switch, `Features/Idle/IdleView.swift` through
+  `/api/idle`: on or off, how often, quiet for an hour, a move now, his birthday, his way home, her
+  moments to try now, and every move with the day it unlocks, a tap on one playing it), what runs on
+  its own (tasks, the browser, services, suggestions), each row with its count read now
+  (`ProfileCounts`: one GET each in parallel, a failed or switched-off one shows no number, memory
+  says «200+» at the read's limit), then «الإعدادات» (`ProfileSettingsView`: notifications, display,
+  language, currency; account, usage, premium; permissions; help, developer; signing out, asked in a
+  small sheet, `ConfirmCard`; the version). His listening sessions are in My Life
+  (`Features/Listen/ListenView.swift` with the `listen` switch, each opening a sheet with its
+  summary, points, tasks and words and «احفظها»، «امسحها»، «ضيف المهام» through `/api/listen`).
+- `Features/Everything/`: «كل إشي بعمله» (`EverythingView`, since 31 Dec 2026): all she can do
+  (`Ability.groups`), searched, each with the words that ask for it, «جرّبها هلأ» (the words wait in
+  the chat's field, `ChatPrefill.open`; nothing is sent for him) and the way to its page. An ability
+  whose switch is off for the account is not listed (`Ability.isOn`). A new feature adds itself
+  here: `everything.<id>` and `everything.<id>.say` in both languages.
 - `Features/Photos/`: the album (`PhotosView`, `PhotosStore`): a grid of equal squares, an album
   strip that stays when a filter is empty, and a tap that opens `PhotoViewer` full screen (swipe
   through the grid's photos, pinch or double tap to zoom; name, caption, albums and tags, date;
@@ -3771,21 +3777,21 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   people, and `PhotoGroupSheet` to make or change one with its photos ticked (`POST` with
   `photo_ids`, `PATCH` with `add` / `remove`); deleting a group is asked first and keeps its
   photos. The viewer names a photo's groups.
-- `Features/Today/`: one thing first (since 30 Dec 2026). `TodayView` is Sandy and «الجاي»
-  (`NextUp`: the next timed task or reminder still ahead today and how far in words, kept true by a
-  `TimelineView`; with none left today, the next day's first thing, «أول إشي بكرا»; with none at
-  all, her line), «خلصت» under it, profile and the weather in the corners, and «كمان ٣ لليوم»
-  that opens `RestOfDayPage`. That page is the built-in page `today` (`UI_CUSTOMIZATION.md`): one
-  line from Sandy (the daily nudge's text when there is one, its question answered under it,
-  `NudgeAnswerField`, with an X that skips today's and a way to stop them, else the day in a
-  sentence); «بانتظارك» (`Features/Hub/WaitingSection.swift`, the hub inline, below); the rest of
-  today by its times (`DayTimes`, late first, «هلأ» only between late and coming rows); untimed
-  tasks; habits; Focus, Home and Robot (Home when `DevicesStore` has home devices, Robot when a node
-  has `audio`, both remembered in `UserDefaults`); today's spending. Both draw the same `DayStore`.
-  The ask bar (`AskBar`: one field for everything, sent to `/api/agent/stream`) is a
-  `safeAreaInset` at the bottom of that page; her reply shows over it, and its starts of sentences
-  only while it is focused, by the hour (`AskBar.suggestionsKey`, `today.suggest.*`); the quick-add
-  shortcut opens the page and focuses it.
+- `Features/Today/`: what is there, and what now (since 31 Dec 2026). `TodayView` is the greeting by
+  the hour with the weather and his account in the corner; Sandy beside how much is left and the
+  next thing (`DayStore.said`, kept true by a `TimelineView`); the field (`AskBar`), which gives what
+  he wrote to the chat (`ChatPrefill.say`, sent there on the conversation that is open), has the call
+  at its end while it is empty, and shows starts of sentences only while it is focused, by the hour
+  (`AskBar.suggestionsKey`, `today.suggest.*`; the quick-add shortcut focuses it, `AskFocus`); four
+  ways in (`WaysIn`); then the built-in page `today` (`UI_CUSTOMIZATION.md`) in his order. Its parts
+  are `DayPart` (`DayParts.swift`): one line from Sandy (the daily nudge's text when there is one, its
+  question answered under it, `NudgeAnswerField`, with an X that skips today's and a way to stop
+  them); «بانتظارك» (`Features/Hub/WaitingSection.swift`, the hub inline, below); the day, late first
+  (`DayRow`: a box that ticks, the words, the time); habits (`HabitsCard`); his shortcuts; today's
+  spending; and after them «بيتك», two of his devices (`HomeGlance`). «كله» opens the whole day by
+  parts (`WholeDayPage`). Someone with nothing in it yet (`DayStore.isBlank` once read, and never
+  used before on this phone, `TodayView.usedKey`) finds `StartHere` in its place: a first reminder, a
+  first device, everything she does. All of it draws one `DayStore`.
 - **Signing out** (`AppState.signOut`) clears the account's cache files, the widgets,
   Spotlight and the scheduled notifications, and `App/SessionReset.clearShared` wipes
   every shared store that holds the account in memory, so the next account on the phone
@@ -3869,7 +3875,7 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   the server's words; a page without `weekly` reads as off). The summary's push (`kind`
   `weekly_summary`) opens this screen (`NotificationManager.route`).
 - **Phase nine in the app** (§2.4e). Her live lines: `sendMessageStreaming`'s `onStep` gets the
-  tool and its `line`; the chat (`ChatStore`) and the ask bar (`AskBar`) show the line, else
+  tool and its `line`; the chat (`ChatStore`) shows the line, else
   `ChatStep.label`, each kept at least 600 ms (`StepPacer`, the newest waiting one shown next, said
   by VoiceOver, faded with Reduce Motion honoured); the app's call shows the `working` frame's
   `line` (`GeminiLiveManager.workingLine`). A reply that started background work carries `jobs`
@@ -3915,7 +3921,7 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   minutes, change and stop (`POST /api/radio`). The owner's `RadioHealthView` in Developer
   (`/api/owner/radio/health`, check now). `SandyAppTests/RadioPlayerTests.swift`.
 - `Features/Tables/`: his tables (since 6 Dec 2026, behind the `tables` switch, `TablesAccess`,
-  `AppState.showsTables`): a row each in «كل حياتي» with a new one under them (`LifeRows`); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
+  `AppState.showsTables`): a row each in «الجداول والصفحات» with a new one under them (`TablesIndexView`, from My Life); `TableView` (since 8 Dec 2026 a grid, `TableGrid`: rows in columns,
   a small column of row numbers fixed at the leading side while every field scrolls sideways, or,
   since 9 Dec 2026, the field the server pinned (`SandyTable.pinned`, `TablesStore.pinned`) in its
   place; a cell shows only its own value, never another field's (`TableCell`); a header tap
@@ -4003,15 +4009,14 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   `due` on instead; a task's `data.notes` (where a shared link goes) shows under it, links tappable,
   and is edited in its sheet; habits check in per day as `habit` log
   entries instead of being "done"), one schedules screen (`SchedulesView`, reminders and
-  messages to future self) and the log (`LogView`, the My Life tab, with the on-demand
-  summary, search, and the rows under a title per day, «اليوم», «مبارح», then the date). My Life
-  itself (`Features/Life/LifeView.swift`, since 30 Dec 2026) is Sandy, the month's spending as one
-  number with the limit's line (a tap opens `SpendingPage`: the limit, each category's share, the
-  expense log), and three numbers of what waits (shopping, reminders, people, the last only with
-  `people`). «كل حياتي» and the magnifier open the log, with everything he keeps as rows over it
-  (`LifeRows`: every list and project list with how many are open and the first of them, reminders
-  and messages to the future, people, tables, pages, photos). A row sets a `LifeRoute` the screen
-  pushes (`navigationDestination`). A tick shows and strikes before the row slides off
+  messages to future self) and the log (`LogView`, with the on-demand
+  summary, search, and a card of rows per day (`LogLine.placed`), «اليوم», «مبارح», then the date). My Life
+  itself (`Features/Life/LifeView.swift`, since 31 Dec 2026) is a search field over the month's
+  spending (`SpendingCard`; a tap opens `SpendingPage`: the limit, each category's share, the latest,
+  the expense log), his lists as squares with how many are open (reminders and messages to the
+  future among them), then people, photos, tables and pages, his listening and the log as rows. The
+  search looks in all of it (`LifeSearchStore`: items, reminders, people and tables matched on the
+  phone, the log on the server) and each find opens its place. A tick shows and strikes before the row slides off
   (`DesignSystem/TickBox.swift`). A list's own screen (`ItemsView`) is one list since 14 Dec: the add line on top, the open ones,
   then the done ones folded under «خلصوا ٣» with «فضّي» (no open/done switch). The search's
   server hits live on the store (`LogStore.found`), so an entry found there (older than the
@@ -4081,15 +4086,11 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   `chat.unsent`, so a sign-out spares them) and go up first, under the pick's own id, so the server
   keeps each once; the words never go without them. Until they are up the line is on the phone only,
   so anything but a refusal for good (a busy server, the day's limit, «stop») keeps it and it asks
-  before it goes. The ask bar's line that found no
-  internet waits in the same place, under no conversation (`ChatStore.askBarCid`): the bar says
-  «ما في نت. ببعتها لحالها لما يرجع.» and sends it itself as the same message, back online or back
-  on screen, inside the same window (`ChatStore.askBarDue`); past it, its words come back to the field.
-  `SandyAppTests/OfflineMessageTests.swift`. A photo or file still going up, or refused (too big),
+  before it goes. `SandyAppTests/OfflineMessageTests.swift`. A photo or file still going up, or refused (too big),
   holds the send (`AttachmentComposer.holdsSend`) until it is up or taken away, so a message never
   goes without it in silence; one that found no internet holds nothing and says «ما في نت. ابعتها
   وبتوصل لما يرجع.» (`SandyAppTests/WeakUploadTests.swift`, `OfflinePhotoTests.swift`).
-  A chat or ask-bar reply that deleted or changed something (`undo` on the reply,
+  A chat reply that deleted or changed something (`undo` on the reply,
   `ChatUndo`) offers «تغيّر «…» · تراجع» through the same `UndoCenter` bar for four seconds
   (`ChatStep.offerUndo`); its «تراجع» calls `POST /api/undo` and the tabs reload.
   Done ticks and deletes (lists, reminders, log, conversations, people, rules, a table's rows; none
@@ -4099,7 +4100,7 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   or the app leaving the front). A sign-out sends an offer still up first, with the
   session's token, waiting three seconds at most (`commitBeforeSignOut`); one still up
   when the session ends is dropped, never sent as the next account. `DesignSystem/PermissionCard.swift` shows a denied mic
-  or notifications where they are needed (ask bar mic, the call, reminders, Profile).
+  or notifications where they are needed (the call, reminders, Settings).
   `DesignSystem/DisplaySettings.swift` holds Profile › Display (text step, element scale) and
   `sandyLook()`, the look for everything under it. **The look** (since 30 Dec 2026, `BRAND.md`) is
   one hue from Sandy's own body, dark only: `DesignSystem/Theme.swift` holds every colour, letter
@@ -4107,8 +4108,9 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   too with `SandyMark` (exception sets in the project file). `EdgeLight.swift` is the light on the
   phone's own screen edge: blue at rest, white while she listens, red while she thinks, stronger
   blue with her voice; one `EdgeLightView` over the window, told by `SandyLight` (a call leads, then
-  the chat, then an ask). `Stage.swift` is a screen about one thing with her at the top, `Rows.swift`
-  the rows of a list, `Buttons.swift` the three weights of a button. The phone's glass is off
+  the chat). `Stage.swift` is a screen about one thing with her at the top, `Rows.swift`
+  the rows of a list and the cards they stand in, `TickRow.swift` a row that is ticked, `Buttons.swift`
+  the three weights of a button. The phone's glass is off
   (`UIDesignRequiresCompatibility`). No emoji in the app's own words (notifications aside).
   `DesignSystem/Accessibility.swift` gives list rows one screen-reader element with
   their gestures as named actions, and `Announce` speaks replies, errors and undo offers;
@@ -4205,8 +4207,8 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   `dismiss`). Her voice and neck open `RobotBodyPage`: `RobotVolume`, a percent, and `NeckDial`, a half
   circle drawn left to right in both languages, low angles on the left, chips at a quarter in from
   each end and the middle, from `meta` min/max. Her Wi-Fi is `NodeWiFiView`. While the pulse says she
-  is off, the screen says since when with «شو أعمل؟» (`DiagnoseView`) and shows no controls. Behind the
-  corner, `RobotCarePage`: «صوتي», what happened (`RobotEventsView`, by day), the body test
+  is off, the screen says since when with «شو أعمل؟» (`DiagnoseView`) and shows no controls. Under them, on
+  the same page, looking after her: «صوتي», what happened (`RobotEventsView`, by day), the body test
   (`RobotTestView`: mics with their meters, the speaker and its sweep, gestures, tunes and her light
   as named chips, and any part no place knows yet), «why isn't a part showing?» (`DiagnoseView`,
   `GET /api/diagnose`), her key (`RobotRekeyRow`: asked in a small sheet, `ConfirmCard`, then
@@ -4214,8 +4216,8 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   `window_min`; `robot.rekey.*`; `SandyAppTests/RobotKeyTests.swift`), linking and the firmware
   version. `followsRobot` reads her pulse while one of these is open. A dimmer card elsewhere says what
   its number is from `meta.unit` (`DeviceItem.dimmerUnit`).
-  **His pages** (`Features/Layout/`, since 20 Dec 2026, `UI_CUSTOMIZATION.md`): «باقي اليوم»
-  (`RestOfDayPage`), Home control (`ControlView`) and My Life (`LifePageCanvas` above the log) are the
+  **His pages** (`Features/Layout/`, since 20 Dec 2026, `UI_CUSTOMIZATION.md`): Today
+  (`TodayView`), Home (`ControlView`) and My Life (`LifePageCanvas` under his lists) are the
   built-in pages `today`, `home`, `life`; his own pages (`CustomPageView`) open from a link on any
   page. Each draws `PageCanvas` over its `PageModel` (`LayoutStore.shared.model(_:)`): rows packed
   by `GridPacker` from each component's 12-column span and new-row mark, laid out by `SpanRow` (a
@@ -4499,7 +4501,7 @@ descriptions, none saved), `test_boards_resolve.py`, `test_boards_tools.py`,
 fixtures in `tests/fixtures/boards/` (`board_fixtures.py`); the app's copies in `app/` are written
 by `SANDY_WRITE_BOARD_FIXTURES=1` and read by the iPhone tests.
 
-The app's unit tests run from the terminal with `scripts/run_ios_tests.sh`, which keeps every
+The app's tests run from the terminal with `scripts/run_ios_tests.sh`, which keeps every
 run's log, result bundle and failed tests by name in `ios/test-results/` (not in git). The test
 bundle's principal class (`SandyAppTests/TestRun.swift`, `INFOPLIST_KEY_NSPrincipalClass`)
 removes the cache folders of the accounts the tests made once the run ends.
@@ -4547,7 +4549,9 @@ runs the gate for its area after giving it its tools:
   SwiftLint, then the gate: SwiftLint (errors and any warning over the baseline fail), `swiftc
   -typecheck` over the app's sources, the layout engine's `swift test`, and any other check of the
   app that needs no simulator. The second: `scripts/run_ios_tests.sh`, which builds the whole scheme
-  (the widgets and the share extension too) and runs the app's XCTests on a simulator, its results
+  (the widgets and the share extension too) and runs the app's XCTests on a simulator, then the walks
+  through the signed-in app (`SandyAppUITests/WalkTests`: ask, call, a list, a device, a reminder, the
+  first visit; its server is `App/StagedAnswers.swift`, in debug builds only), its results
   kept as an artifact when it fails.
 
 Android has no gate because there is no Android (§7).

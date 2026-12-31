@@ -26,7 +26,7 @@ struct RobotEventsView: View {
                         EmptyStage(line: lang.s("robot.events.empty"))
                     } else {
                         ForEach(Array(Self.byDay(events, lang).enumerated()), id: \.offset) { _, group in
-                            SandyGroup(title: group.day) {
+                            CardGroup(title: group.day, icons: false) {
                                 ForEach(Array(group.events.enumerated()), id: \.offset) { _, e in row(e) }
                             }
                         }
@@ -91,7 +91,7 @@ struct RobotEventsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, Theme.Spacing.xs)
+        .padding(.vertical, Theme.Spacing.gap)
         .accessibilityElement(children: .combine)
     }
 }

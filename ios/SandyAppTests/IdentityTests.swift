@@ -56,16 +56,13 @@ final class IdentityTests: XCTestCase {
 
     func testTheCallLeadsThenTheChat() {
         let light = SandyLight()
-        light.show(.thinking, from: .ask)
-        light.show(.speaking, from: .chat)
-        XCTAssertEqual(light.mood, .speaking)
+        light.show(.thinking, from: .chat)
+        XCTAssertEqual(light.mood, .thinking)
         light.show(.listening, from: .call)
         XCTAssertEqual(light.mood, .listening)
         light.show(nil, from: .call)
-        XCTAssertEqual(light.mood, .speaking)
-        light.show(nil, from: .chat)
         XCTAssertEqual(light.mood, .thinking)
-        light.show(nil, from: .ask)
+        light.show(nil, from: .chat)
         XCTAssertEqual(light.mood, .idle)
     }
 

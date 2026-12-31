@@ -101,19 +101,20 @@ private struct FocusGroupRows: View {
     let toggle: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
                 Haptics.play(.selection)
                 withAnimation(Animation.easeInOut(duration: 0.2).reduced) { toggle() }
             } label: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: 0) {
                     SandyRow(title: FocusHistoryText.name(group.start, grouping, lang: lang),
                              detail: lang.n("focus.history.count", group.entries.count),
                              value: AppLocale.minutes(group.minutes, short: true))
                     FillLine(share: best > 0 ? Double(group.minutes) / Double(best) : 0).accessibilityHidden(true)
+                        .padding(.bottom, Theme.Spacing.md)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.rowAction)
             .accessibilityAddTraits(.isHeader)
             .accessibilityHint(lang.s(open ? "focus.history.fold" : "focus.history.open"))
 
@@ -121,6 +122,8 @@ private struct FocusGroupRows: View {
                 ForEach(group.entries) { entry in row(entry) }
             }
         }
+        .padding(.horizontal, Theme.Spacing.md)
+        .cardSurface()
     }
 
     private func row(_ entry: FocusLog.Entry) -> some View {
@@ -143,7 +146,7 @@ private struct FocusGroupRows: View {
                 .foregroundColor(Theme.Colors.quiet)
                 .monospacedDigit()
         }
-        .frame(minHeight: 36)
+        .frame(minHeight: 40)
         .accessibilityElement(children: .combine)
     }
 }

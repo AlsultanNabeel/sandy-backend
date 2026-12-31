@@ -41,13 +41,13 @@ extension LightMood {
     }
 }
 
-/// Whoever knows what she is doing says it here, and takes it back when it is over: a call, the
-/// chat, a quick ask. The call leads, then the chat.
+/// Whoever knows what she is doing says it here, and takes it back when it is over: a call or the
+/// chat. The call leads.
 @MainActor
 final class SandyLight: ObservableObject {
     static let shared = SandyLight()
 
-    enum Source: Int, CaseIterable { case call, chat, ask }
+    enum Source: Int, CaseIterable { case call, chat }
 
     @Published private(set) var mood = LightMood.idle
     /// How loud her voice is right now, 0...1, while she speaks.

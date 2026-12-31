@@ -67,7 +67,7 @@ private struct HeadingPiece: View {
 
     var body: some View {
         Text(verbatim: piece.text ?? "")
-            .font(piece.level == 2 ? Theme.Typography.strong : Theme.Typography.answer)
+            .font(piece.level == 2 ? Theme.Typography.strong : Theme.Typography.heading)
             .foregroundColor(Theme.Colors.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, Theme.Spacing.sm)

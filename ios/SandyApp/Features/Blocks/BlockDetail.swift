@@ -184,13 +184,19 @@ enum TimeWords {
     }
 }
 
-/// Words for the chat's field, put there by «احكيلها» on a detail card; or a conversation to open,
-/// from a result on Today that came from it.
+/// What the chat is opened with from elsewhere: words for its field («احكيلها» on a detail card), a
+/// line that goes at once (the ask bar on Today), or a conversation to open (a result on Today).
 @MainActor
 final class ChatPrefill: ObservableObject {
     static let shared = ChatPrefill()
     @Published var text: String?
+    @Published var line: String?
     @Published var conversation: String?
+
+    func say(_ words: String) {
+        line = words
+        DeepLinkRouter.shared.ask(.chat)
+    }
 
     func open(_ words: String) {
         text = words

@@ -43,7 +43,7 @@ struct SpanRow: Layout {
 /// draft with every component editable. The host draws its own built-in parts (`part`); a part
 /// of another page is drawn by that page's code (`ForeignPart`), a feature as its shortcut, a
 /// device as its square, his page as a link to it.
-struct PageCanvas<Part: View>: View {
+struct PageCanvas<Part: View, After: View>: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var model: PageModel
@@ -52,6 +52,8 @@ struct PageCanvas<Part: View>: View {
     /// The built-in page whose parts this host draws itself ("" for none).
     let family: String
     @ViewBuilder let part: (String) -> Part
+    /// The host's own, after the page's parts and before the first thing he put there that is none.
+    @ViewBuilder let afterParts: () -> After
     let openDevice: (DeviceItem) -> Void
     let editDevice: (DeviceItem) -> Void
 
@@ -59,13 +61,16 @@ struct PageCanvas<Part: View>: View {
         let draft = editor.page
         let page = draft ?? model.page
         let editing = draft != nil
-        let gap: CGFloat = page.density == .compact ? Theme.Spacing.sm : 12
+        let gap: CGFloat = page.density == .compact ? Theme.Spacing.sm : Theme.Spacing.gap
         let packed = GridPacker.rows(shown(page, editing: editing), span: width)
         let rows = page.density == .compact ? Theme.Spacing.md : Theme.Spacing.xl
+        let cut = packed.first { !$0.items.contains { $0.kind == .section } }?.id
         VStack(alignment: .leading, spacing: 0) {
             if editing { CustomizeBar(editor: editor) }
             ForEach(packed) { row in
-                SpanRow(spans: row.spans, spacing: gap, above: row.id == packed.first?.id && !editing ? 0 : rows) {
+                let leads = row.id == packed.first?.id && !editing
+                if !editing && row.id == cut { own(above: leads ? 0 : rows) }
+                SpanRow(spans: row.spans, spacing: gap, above: leads && cut != row.id ? 0 : rows) {
                     ForEach(row.items) { c in
                         EditableCell(component: c, editing: editing, editor: editor,
                                      title: LayoutText.title(c, lang: lang, devices: devices.devices,
@@ -80,6 +85,7 @@ struct PageCanvas<Part: View>: View {
             if editing {
                 EndDropZone(editor: editor).padding(.top, rows)
             } else {
+                if cut == nil { own(above: rows) }
                 arrangeButton.padding(.top, rows)
             }
         }
@@ -98,6 +104,10 @@ struct PageCanvas<Part: View>: View {
                 .environmentObject(state)
                 .environmentObject(lang)
         }
+    }
+
+    private func own(above: CGFloat) -> some View {
+        SpanRow(spans: [ComponentCatalog.columns], spacing: 0, above: above) { VStack(spacing: 0) { afterParts() } }
     }
 
     /// Outside editing: what he has not hidden and can see. Editing: everything, the rest dimmed.
@@ -167,6 +177,15 @@ struct PageCanvas<Part: View>: View {
     }
 }
 
+extension PageCanvas where After == EmptyView {
+    init(model: PageModel, editor: PageEditor, devices: DevicesStore, family: String,
+         @ViewBuilder part: @escaping (String) -> Part, openDevice: @escaping (DeviceItem) -> Void,
+         editDevice: @escaping (DeviceItem) -> Void) {
+        self.init(model: model, editor: editor, devices: devices, family: family, part: part,
+                  afterParts: { EmptyView() }, openDevice: openDevice, editDevice: editDevice)
+    }
+}
+
 /// A component as customize mode shows it: its live content, untouchable so a drag never
 /// presses a button in it, with an outline, a remove button, a settings button and a mark when
 /// hidden. Dragged by its id onto another (it lands before that one, which shows a bar where).
@@ -222,7 +241,7 @@ struct EditableCell<Content: View>: View {
                     .fill(Theme.Colors.body.opacity(targeted ? 0.10 : 0.03)))
             HStack(alignment: .top, spacing: Theme.Spacing.xs) {
                 Button { withAnimation(.snappy) { editor.remove(component.id) } } label: {
-                    Image(systemName: "minus.circle").cornerButton()
+                    Image(systemName: "minus.circle").bareButton()
                 }
                 .accessibilityHidden(true)
                 if component.hidden {

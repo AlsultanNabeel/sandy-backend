@@ -164,7 +164,7 @@ struct ShortcutFace: View {
             symbol
             name(Theme.Typography.body)
             Spacer(minLength: 0)
-            Image(systemName: "chevron.forward").symbol(Theme.Icon.sm).foregroundColor(Theme.Colors.quiet)
+            RowArrow()
         }
     }
 

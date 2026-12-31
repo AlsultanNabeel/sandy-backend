@@ -26,18 +26,19 @@ struct FocusView: View {
             await loadWeek()
             if state.showsScenes { await robot.load(api: state.api) }
         }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(lang.s("tabs.focus"))
         .task { await loadWeek() }
         .task(id: state.showsScenes) { if state.showsScenes { await robot.load(api: state.api) } }
     }
 
     /// The past sessions, on a page of their own with search and grouping.
     private var historyRow: some View {
-        NavigationLink { FocusHistoryView() } label: {
-            SandyRow(icon: "chart.bar", title: lang.s("focus.history.title"), detail: weekLine)
+        SandyCard {
+            NavigationLink { FocusHistoryView() } label: {
+                SandyRow(icon: "chart.bar", title: lang.s("focus.history.title"), detail: weekLine)
+            }
+            .buttonStyle(.row)
         }
-        .buttonStyle(.plain)
     }
 
     private var weekLine: String? {
@@ -116,8 +117,8 @@ private struct TimerSection: View {
     }
 
     /// What the time over which it stands is: focus, or break, and which round.
-    private var caption: String {
-        guard status.active else { return lang.s("tabs.focus") }
+    private var caption: String? {
+        guard status.active else { return nil }
         return lang.s(status.isBreak ? "focus.timer.phaseBreak" : "focus.timer.phaseFocus") + " · "
             + String(format: lang.s("focus.line.cycle"), AppLocale.number(status.cycleIdx),
                      AppLocale.number(status.cycles))
@@ -265,7 +266,7 @@ private struct FocusNumbersCard: View {
                 .foregroundColor(Theme.Colors.text)
             Spacer()
             Text(AppLocale.number(value.wrappedValue))
-                .font(Theme.Typography.answer)
+                .font(Theme.Typography.heading)
                 .foregroundColor(Theme.Colors.text)
                 .monospacedDigit()
                 .contentTransition(.numericText())
