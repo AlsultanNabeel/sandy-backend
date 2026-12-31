@@ -13,7 +13,7 @@ struct PhotoGroupStrip: View {
     let onNew: () -> Void
 
     var body: some View {
-        SandyGroup(title: lang.s("photos.groups")) {
+        PageGroup(title: lang.s("photos.groups")) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: Theme.Spacing.sm) {
                     newCard
@@ -93,7 +93,7 @@ struct PhotoGroupHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(group.title)
-                .font(Theme.Typography.answer)
+                .font(Theme.Typography.heading)
                 .foregroundColor(Theme.Colors.eye)
             if !group.facts.isEmpty { QuietNote(group.facts.joined(separator: lang.s("common.listSeparator"))) }
             if !group.people.isEmpty {

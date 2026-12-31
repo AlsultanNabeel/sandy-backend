@@ -52,7 +52,7 @@ struct AccountView: View {
     // ── ربط روبوت ────────────────────────────────────────────────────────────
 
     private var pairSection: some View {
-        SandyGroup(title: lang.s("account.pair")) {
+        PageGroup(title: lang.s("account.pair")) {
             QuietNote(lang.s("account.pair.hint"))
 
             TextField(lang.s("account.pair.code"), text: $code)
@@ -70,7 +70,7 @@ struct AccountView: View {
     // ── روبوتاتك ─────────────────────────────────────────────────────────────
 
     private var robotsSection: some View {
-        SandyGroup(title: lang.s("account.robots")) {
+        CardGroup(title: lang.s("account.robots")) {
             ForEach(nodes, id: \.nodeId) { n in
                 SandyRow(icon: n.online ? "wifi" : "wifi.slash", title: n.label.isEmpty ? n.nodeId : n.label,
                          detail: n.nodeId) {
@@ -91,7 +91,7 @@ struct AccountView: View {
 
     /// A lost phone, or one he gave away: its session ends without deleting the account.
     private var devicesSection: some View {
-        SandyGroup(title: lang.s("account.others")) {
+        PageGroup(title: lang.s("account.others")) {
             QuietNote(lang.s("account.others.warn"))
             SandyButton(title: lang.s("account.others.button"), weight: .second, isLoading: endingOthers) {
                 Task { await signOutOthers() }
@@ -103,8 +103,7 @@ struct AccountView: View {
     // ── حذف الحساب ───────────────────────────────────────────────────────────
 
     private var dangerSection: some View {
-        SandyGroup(title: lang.s("account.danger")) {
-
+        PageGroup(title: lang.s("account.danger")) {
             // «صفّر» قبل «احذف»، وهاد ترتيب مقصود.
             //
             // أغلب اللي بيوصل لهون بدّه يفضّي مش يمشي. لو الحذف كان الخيار

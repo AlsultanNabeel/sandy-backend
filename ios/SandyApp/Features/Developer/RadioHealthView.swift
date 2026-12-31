@@ -14,12 +14,10 @@ struct RadioHealthView: View {
             if !notice.isEmpty {
                 SandyNotice(notice, kind: .gentleWarning)
             }
-            Section {
-                Button(lang.s("radio.check")) { checkNow() }
-            }
+            Button(lang.s("radio.check")) { checkNow() }.buttonStyle(.sandySecond)
             ForEach(Self.moods(rows), id: \.self) { mood in
                 SandySection(mood) {
-                    ForEach(rows.filter { $0.mood == mood }) { row in
+                    CardRows(rows.filter { $0.mood == mood }, icons: false) { row in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.name).font(Theme.Typography.strong).lineLimit(1)
                             Text(Self.line(row.link))
@@ -29,6 +27,7 @@ struct RadioHealthView: View {
                                 .font(Theme.Typography.quiet)
                                 .foregroundColor(row.backup.benched ? Theme.Colors.ice : Theme.Colors.quiet)
                         }
+                        .padding(.vertical, Theme.Spacing.sm)
                     }
                 }
             }

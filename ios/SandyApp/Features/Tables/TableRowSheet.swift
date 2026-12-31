@@ -208,7 +208,7 @@ struct TableSchemaSheet: View {
             }
             SandyGroup(title: lang.s("tables.name")) {
                 TextField(lang.s("tables.name"), text: $name)
-                    .font(Theme.Typography.answer)
+                    .font(Theme.Typography.heading)
                     .sandyField()
             }
             SandyGroup(title: lang.s("tables.fields")) {

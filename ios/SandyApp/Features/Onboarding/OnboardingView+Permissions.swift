@@ -40,6 +40,9 @@ extension OnboardingView {
                 }
             }
         }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.sm)
+        .cardSurface()
         .animation(Animation.easeInOut(duration: 0.2).reduced, value: status)
     }
 

@@ -346,7 +346,7 @@ struct ShareSheetView: View {
         HStack(spacing: 12) {
             SandyMark(width: 36)
             Text(ShareText.t("شارك مع ساندي", "Share with Sandy"))
-                .font(Theme.Typography.answer)
+                .font(Theme.Typography.heading)
                 .foregroundStyle(Theme.Colors.eye)
             Spacer()
             Button(ShareText.t("تم", "Done")) { model.close() }

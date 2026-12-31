@@ -18,9 +18,7 @@ struct PaywallView: View {
         StagePage(mood: "love", title: lang.s(subs.isSubscriber ? "paywall.subscribed" : "paywall.title"),
                   line: lang.s(subs.isSubscriber ? "paywall.subscribedSub" : "paywall.tagline")) {
             if !subs.isSubscriber {
-                VStack(spacing: Theme.Spacing.sm) {
-                    ForEach(features, id: \.self) { SandyRow(icon: "checkmark", title: lang.s($0)) }
-                }
+                SandyCard { ForEach(features, id: \.self) { SandyRow(icon: "checkmark", title: lang.s($0)) } }
                 purchase
             }
         }
@@ -38,7 +36,7 @@ struct PaywallView: View {
         VStack(spacing: Theme.Spacing.sm) {
             // السعر من المتجر لو متوفّر، وإلا نص بديل.
             Text(subs.priceText.isEmpty ? lang.s("paywall.priceFallback") : subs.priceText)
-                .font(Theme.Typography.answer)
+                .font(Theme.Typography.heading)
                 .foregroundColor(Theme.Colors.eye)
             SandyButton(title: lang.s("paywall.cta"), isLoading: subs.busy) {
                 Task { await subs.purchase(api: state.api) }

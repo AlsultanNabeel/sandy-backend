@@ -7,7 +7,7 @@ struct ChangePasswordRow: View {
     @State private var done = false
 
     var body: some View {
-        SandyGroup(title: lang.s("auth.password")) {
+        PageGroup(title: lang.s("auth.password")) {
             SandyButton(title: lang.s("password.change"), weight: .second) { done = false; open = true }
             if done { SandyNotice(lang.s("password.change.done")) }
         }

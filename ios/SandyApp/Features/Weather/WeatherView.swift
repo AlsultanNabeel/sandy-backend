@@ -135,8 +135,7 @@ struct WeatherView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(SandyBackground())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(lang.s("weather.title"))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
         .animation(Animation.sandy.reduced, value: store.snapshot?.city)
         .task { await store.load(api: state.api) }
@@ -156,7 +155,7 @@ struct WeatherView: View {
             StageWords(caption: snap.city, title: snap.tempDisplay, isNumber: true,
                        line: WeatherSky.text(snap.description, in: lang.lang))
         }
-        VStack(spacing: Theme.Spacing.sm) {
+        SandyCard {
             row("thermometer.medium", "weather.feelsLike", "\(snap.feelsLikeC)°")
             row("arrow.up.arrow.down", "weather.highLow", "\(snap.maxTempC)° / \(snap.minTempC)°")
             row("humidity", "weather.humidity", "\(snap.humidity)%")
@@ -164,7 +163,7 @@ struct WeatherView: View {
         }
         .padding(.horizontal, Theme.Spacing.lg)
         if let ahead = snap.ahead, !ahead.isEmpty {
-            VStack(spacing: Theme.Spacing.sm) {
+            SandyCard {
                 ForEach(Array(ahead.prefix(2).enumerated()), id: \.offset) { n, day in
                     SandyRow(icon: WeatherSky.symbol(for: day.description),
                              title: lang.s(n == 0 ? "weather.tomorrow" : "weather.dayAfter"),

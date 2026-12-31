@@ -14,34 +14,26 @@ struct CostsView: View {
             }
             AllowancesSection(store: allowances)
             if let c = store.costs {
-                Section {
-                    LabeledContent(lang.s("developer.total"), value: TraceFormat.usd(c.totalUsd))
-                        .font(Theme.Typography.strong)
-                    Text(lang.n("developer.lastDays", c.days))
-                        .font(Theme.Typography.quiet)
-                        .foregroundColor(Theme.Colors.quiet)
+                SandyCard(icons: false) {
+                    SandyRow(title: lang.s("developer.total"), detail: lang.n("developer.lastDays", c.days),
+                             value: TraceFormat.usd(c.totalUsd))
                 }
-                SandySection(lang.s("developer.byUser")) {
+                CardGroup(title: lang.s("developer.byUser"), icons: false) {
                     ForEach(c.byUser, id: \.self) { user in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(user.label.isEmpty ? user.userId : user.label)
-                                    .font(Theme.Typography.strong).lineLimit(1)
-                                Spacer()
-                                Text(TraceFormat.usd(user.usd))
-                            }
-                            Text(turns(user.turns) + " · " + TraceFormat.tokens(user.tokensIn, user.tokensOut, lang))
-                                .font(Theme.Typography.quiet)
-                                .foregroundColor(Theme.Colors.quiet)
-                        }
+                        SandyRow(title: user.label.isEmpty ? user.userId : user.label,
+                                 detail: turns(user.turns) + " · "
+                                     + TraceFormat.tokens(user.tokensIn, user.tokensOut, lang),
+                                 value: TraceFormat.usd(user.usd))
                     }
                 }
-                SandySection(lang.s("developer.bySource")) {
+                .padding(.top, Theme.Spacing.lg)
+                CardGroup(title: lang.s("developer.bySource"), icons: false) {
                     ForEach(c.bySource, id: \.self) { source in
-                        LabeledContent(lang.s("developer.\(source.source)"),
-                                       value: turns(source.turns) + " · " + TraceFormat.usd(source.usd))
+                        SandyRow(title: lang.s("developer.\(source.source)"), detail: turns(source.turns),
+                                 value: TraceFormat.usd(source.usd))
                     }
                 }
+                .padding(.top, Theme.Spacing.lg)
             }
         }
         .overlay { if store.loading && store.costs == nil { LoadingDots() } }
