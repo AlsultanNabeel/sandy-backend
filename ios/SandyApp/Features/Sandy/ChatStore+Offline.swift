@@ -6,14 +6,11 @@ import Foundation
 /// the server answers a turn it already ran from its ledger, never runs it twice); after that
 /// it waits for his tap. It is no longer kept once its reply is in, or once the server refused it.
 /// Its photos and files go with it; those that never went up are on the phone too and go up first
-/// (`ChatStore+Picks.swift`). The ask bar's lines are kept here too, under `askBarCid`, and the bar
-/// sends them itself (`askBarDue`).
+/// (`ChatStore+Picks.swift`).
 extension ChatStore {
     /// The one window: back online within it, a line written offline sends itself.
     static let sendsItselfWithin: TimeInterval = 600
     static let unsentKey = "chat.unsent"
-    /// The ask bar's lines belong to no conversation.
-    static let askBarCid = ""
 
     struct UnsentLine: Codable, Equatable {
         let cid: String
@@ -56,19 +53,6 @@ extension ChatStore {
                                 picks: picks.isEmpty ? nil : picks, since: first))
         keepUnsent(lines, api)
         return first
-    }
-
-    /// The ask bar's oldest waiting line, inside the window; those past it are no longer kept and
-    /// come back as `expired`, for their words to go back in the field.
-    static func askBarDue(_ api: APIClient, now: Date = Date()) -> (due: UnsentLine?, expired: [UnsentLine]) {
-        let lines = unsent(api)
-        let mine = lines.filter { $0.cid == askBarCid }.sorted { $0.since < $1.since }
-        let expired = mine.filter { now.timeIntervalSince($0.since) > sendsItselfWithin }
-        if !expired.isEmpty {
-            let gone = Set(expired.map(\.clientMsgId))
-            keepUnsent(lines.filter { !gone.contains($0.clientMsgId) }, api)
-        }
-        return (mine.first { now.timeIntervalSince($0.since) <= sendsItselfWithin }, expired)
     }
 
     /// Its reply came, or the server refused it: it is not waiting any more.

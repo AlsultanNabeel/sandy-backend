@@ -2,30 +2,28 @@ import SwiftUI
 
 // MARK: - The log (My life)
 
+/// What happened, newest first, a card for each day: all of it, or one kind (expenses, what she knows
+/// of him). The field searches the whole of it on the server.
 struct LogView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var kinds = KindsStore.shared
     @StateObject private var store: LogStore
-    /// «كل حياتي»: everything he keeps, and the search over all of it, above the log.
-    private let isLife: Bool
+    /// Opened for one kind; without one, the kinds are to pick from over the days.
+    private let only: String?
 
-    init(kind: String? = nil, isLife: Bool = false, searching: Bool = false) {
+    init(kind: String? = nil, search: String = "") {
         _store = StateObject(wrappedValue: LogStore(kind: kind))
-        _searching = State(initialValue: searching)
-        self.isLife = isLife
+        _search = State(initialValue: search)
+        only = kind
     }
+
     @State private var adding = false
     @State private var editing: LogEntry?
     @State private var summary: String?
     @State private var summarizing = false
     @State private var bringing = false
-    @State private var search = ""
-    @State private var searching: Bool
-    @ObservedObject private var lifeStats = LifeStatsStore.shared
-    @State private var route: LifeRoute?
-    /// The search of «كل حياتي» also looks in lists, reminders, people and tables.
-    @StateObject private var lifeSearch = LifeSearchStore()
+    @State private var search: String
 
     private var query: String { search.trimmingCharacters(in: .whitespaces) }
 
@@ -48,43 +46,34 @@ struct LogView: View {
     }
 
     private var title: String {
-        if isLife { return lang.s("life.all") }
-        return store.kind.map { kinds.kindOrBare($0, .log).label(lang.lang) } ?? lang.s("life.title")
+        store.kind.map { kinds.kindOrBare($0, .log).label(lang.lang) } ?? lang.s("life.log")
     }
 
     var body: some View {
         SandyList {
-            if isLife {
-                if query.isEmpty {
-                    // The built-in page `life`: whatever he put above his rows (`LifePageCanvas`).
-                    LifePageCanvas()
-                    LifeRows(stats: lifeStats.stats, projects: lifeStats.projects, route: $route)
-                    GroupLabel(title: lang.s("life.log")).padding(.top, Theme.Spacing.lg)
-                } else {
-                    LifeSearchResults(found: lifeSearch.found)
-                }
-                filters.listRowInsets(EdgeInsets())
-            }
+            if only == nil { filters.listRowInsets(EdgeInsets()) }
             BlockNotices(store: store)
             if shown.isEmpty && store.loading && !store.hasSnapshot {
                 SkeletonList()
             } else if shown.isEmpty && !store.loading {
                 EmptyStage(line: lang.s("blocks.emptyLog"))
             }
-            ForEach(LogLine.lines(of: shown)) { line in
+            ForEach(LogLine.placed(LogLine.lines(of: shown))) { placed in
                 // One view a line, always: with a title or a day's rows behind an `if` or a loop
                 // of their own, the list counted every line again for each row it brought up.
                 VStack(alignment: .leading, spacing: 0) {
-                    switch line {
+                    switch placed.line {
                     case .day(let day): dayTitle(day)
-                    case .entry(let entry): row(entry)
+                    case .entry(let entry): LogEntryRow(entry: entry, store: store) { editing = entry }
                     }
                 }
+                .cardRow(first: placed.first, last: placed.last, inCard: placed.isEntry)
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    if case .entry(let entry) = line {
+                    if case .entry(let entry) = placed.line {
                         Button(role: .destructive) { store.delete(api: state.api, entry) } label: {
                             Label(lang.s("blocks.delete"), systemImage: "trash")
                         }
+                        .tint(Theme.Colors.deep)
                     }
                 }
             }
@@ -92,9 +81,8 @@ struct LogView: View {
         }
         // Always shown: a search field that slides in on the same pull as the refresh
         // made the list jump.
-        .searchable(text: $search, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: lang.s(isLife ? "life.search" : "blocks.search"))
-        .navigationDestination(item: $route) { $0.destination }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: lang.s("blocks.search"))
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) { summaryMenu }
@@ -106,38 +94,19 @@ struct LogView: View {
         .task {
             await kinds.load(api: state.api)
             await store.load(api: state.api)
-            if isLife { await lifeStats.load(api: state.api, withProjects: true) }
         }
-        .pullToRefresh {
-            async let rows: Void = store.load(api: state.api)
-            async let numbers: Void = isLife ? lifeStats.load(api: state.api, withProjects: true) : ()
-            _ = await (rows, numbers)
-        }
+        .pullToRefresh { await store.load(api: state.api) }
         .refreshOnReturn {
             // Not over the older pages he brought: a load keeps only the newest.
             if store.entries.count <= LogStore.page { await store.load(api: state.api) }
         }
         .onChange(of: store.kind) { Task { await store.load(api: state.api) } }
         .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
-            lifeSearch.forget()
             Task { await store.load(api: state.api) }
         }
         .task(id: "\(query)|\(store.kind ?? "")") { await lookUp() }
-        .task(id: isLife ? query : "") {
-            guard isLife else { return }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            await lifeSearch.search(api: state.api, query, lists: kinds.lists.map(\.name))
-        }
         .sheet(isPresented: $adding) { LogAddSheet(store: store, title: title) }
-        .smallSheet(item: $editing) { entry, close in
-            BlockDetailCard(subject: .entry(entry), title: kinds.kindOrBare(entry.kind, .log).label(lang.lang),
-                            save: { new in
-                                store.update(api: state.api, entry, text: new.trimmed, amount: new.expenseAmount,
-                                             category: new.expenseCategory, at: new.time ?? Date())
-                            },
-                            delete: { store.delete(api: state.api, entry) }, dismiss: close)
-        }
+        .logEntryCard($editing, store: store)
         .sheet(item: Binding(get: { summary.map(SummaryText.init) }, set: { summary = $0?.text })) { s in
             SummarySheet(text: s.text).environmentObject(lang)
         }
@@ -156,7 +125,7 @@ struct LogView: View {
             if !cal.isDate(day, equalTo: Date(), toGranularity: .year) { style = style.year() }
             text = day.formatted(style)
         }
-        return GroupLabel(title: text).padding(.top, Theme.Spacing.md)
+        return GroupHead(title: text).padding(.top, Theme.Spacing.lg)
     }
 
     private var filters: some View {
@@ -215,6 +184,23 @@ struct LogView: View {
             summarizing = false
         }
     }
+}
+
+/// One thing that happened: what, of what kind and when, and how much it cost. A tap opens it.
+struct LogEntryRow: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var life = LifeStatsStore.shared
+    let entry: LogEntry
+    /// Its kind is said under it, where kinds stand together.
+    var showsKind = true
+    let store: LogStore
+    let open: () -> Void
+
+    static func icon(_ entry: LogEntry) -> String {
+        entry.kind == "expense" ? ExpenseCategory.icon(entry.category)
+            : KindsStore.shared.kind(entry.kind, .log)?.icon ?? "circle"
+    }
 
     /// The amount with its currency's name, his own too: «7 دولار» in the words beside a bare 377
     /// reads as dollars. What he paid, when its value is not known yet.
@@ -226,22 +212,44 @@ struct LogView: View {
         return entry.paid.map { CurrencyRow.said($0.amount, $0.currency) }
     }
 
-    private func row(_ entry: LogEntry) -> some View {
-        let k = kinds.kind(entry.kind, .log)
-        let time = NotificationManager.parseISO(entry.at ?? "").map {
-            $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(AppLocale.current))
+    var body: some View {
+        let kind = KindsStore.shared.kind(entry.kind, .log)?.label(lang.lang)
+        let money = Self.money(entry, mine: life.stats.currency)
+        let time = NotificationManager.parseISO(entry.at ?? "").map(DayRow.time)
+        SandyRow(icon: Self.icon(entry), title: entry.text,
+                 detail: showsKind ? [kind, time].compactMap { $0 }.joined(separator: " · ")
+                                   : BlockDate.text(entry.at), value: money)
+            .onTapGesture(perform: open)
+            .rowAccessibility(label: [kind ?? "", entry.text, money ?? "", BlockDate.text(entry.at) ?? ""]
+                                .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
+                              hint: lang.s("a11y.rowHint"), open: open,
+                              actions: [(lang.s("a11y.delete"), { store.delete(api: state.api, entry) })])
+    }
+}
+
+extension View {
+    /// The card of one thing that happened: changed or deleted there.
+    func logEntryCard(_ item: Binding<LogEntry?>, store: LogStore) -> some View {
+        modifier(LogEntryCard(entry: item, store: store))
+    }
+}
+
+private struct LogEntryCard: ViewModifier {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @Binding var entry: LogEntry?
+    let store: LogStore
+
+    func body(content: Content) -> some View {
+        content.smallSheet(item: $entry) { entry, close in
+            BlockDetailCard(subject: .entry(entry),
+                            title: KindsStore.shared.kindOrBare(entry.kind, .log).label(lang.lang),
+                            save: { new in
+                                store.update(api: state.api, entry, text: new.trimmed, amount: new.expenseAmount,
+                                             category: new.expenseCategory, at: new.time ?? Date())
+                            },
+                            delete: { store.delete(api: state.api, entry) }, dismiss: close)
         }
-        return SandyRow(icon: entry.kind == "expense" ? ExpenseCategory.icon(entry.category) : k?.icon ?? "circle",
-                        title: entry.text,
-                        detail: [k?.label(lang.lang), time].compactMap { $0 }.joined(separator: " · "),
-                        value: Self.money(entry, mine: lifeStats.stats.currency))
-        .onTapGesture { editing = entry }
-        .rowAccessibility(label: [k?.label(lang.lang) ?? "", entry.text,
-                                  Self.money(entry, mine: lifeStats.stats.currency) ?? "",
-                                  BlockDate.text(entry.at) ?? ""]
-                                    .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
-                          hint: lang.s("a11y.rowHint"), open: { editing = entry },
-                          actions: [(lang.s("a11y.delete"), { store.delete(api: state.api, entry) })])
     }
 }
 
@@ -274,6 +282,26 @@ enum LogLine: Identifiable, Equatable {
         switch self {
         case .day(let day): return "day:\(day.timeIntervalSince1970)"
         case .entry(let entry): return entry.id
+        }
+    }
+
+    /// A line and where it stands in its day's card.
+    struct Placed: Identifiable {
+        let line: LogLine
+        let first: Bool
+        let last: Bool
+
+        var id: String { line.id }
+        var isEntry: Bool { if case .entry = line { return true } else { return false } }
+    }
+
+    static func placed(_ lines: [LogLine]) -> [Placed] {
+        func opensDay(_ i: Int) -> Bool {
+            guard lines.indices.contains(i) else { return true }
+            if case .day = lines[i] { return true } else { return false }
+        }
+        return lines.enumerated().map { i, line in
+            Placed(line: line, first: opensDay(i - 1), last: opensDay(i + 1))
         }
     }
 

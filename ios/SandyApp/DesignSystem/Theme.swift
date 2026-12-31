@@ -11,9 +11,9 @@ enum Theme {
         /// Behind every screen.
         static let home = Color(hex: 0x020A1B)
         /// Cards, fields and sheets.
-        static let surface1 = Color(hex: 0x02153A)
+        static let surface1 = Color(hex: 0x04153A)
         /// Second buttons, his own messages, the empty part of a line.
-        static let surface2 = Color(hex: 0x021F56)
+        static let surface2 = Color(hex: 0x0A2660)
         /// The deep of her face: the light behind her on a stage.
         static let deep = Color(hex: 0x02379C)
 
@@ -37,8 +37,12 @@ enum Theme {
         /// The one colour that is not hers: something needs care. Never decoration.
         static let warning = Color(hex: 0xFFB648)
 
-        /// Hairlines and the edges of fields.
-        static let line = rim.opacity(0.18)
+        /// The bar with the four tabs.
+        static let bar = Color(hex: 0x031029)
+        /// Hairlines between the rows of a card.
+        static let line = ice.opacity(0.12)
+        /// Over a row while a finger is on it.
+        static let pressed = ice.opacity(0.10)
 
         /// The fill of the main button.
         static let bodyFill = LinearGradient(colors: [body, bodyEnd], startPoint: .top, endPoint: .bottom)
@@ -47,7 +51,8 @@ enum Theme {
     }
 
     /// Readex Pro, Arabic and Latin drawn together (SIL Open Font License 1.1, its text ships
-    /// beside the files in `Resources/Fonts`). Five sizes, and each follows the text size.
+    /// beside the files in `Resources/Fonts`). Four sizes for words, one for the tabs and one for the
+    /// number a screen is about; each follows the text size.
     enum Typography {
         /// The names inside the files, which is how the system finds them.
         enum Face: String, CaseIterable {
@@ -63,13 +68,13 @@ enum Theme {
 
         /// The one large number of a screen.
         static let number = font(56, .bold, relativeTo: .largeTitle)
-        static let title = font(32, .bold, relativeTo: .largeTitle)
-        /// Her answer, a sheet's title, a number among others.
-        static let answer = font(24, .semibold, relativeTo: .title2)
+        static let title = font(30, .bold, relativeTo: .largeTitle)
+        /// The name over a group, a sheet's title, her line on Today, a number among others.
+        static let heading = font(20, .semibold, relativeTo: .title3)
         static let body = font(17)
         static let strong = font(17, .semibold)
-        static let quiet = font(14, relativeTo: .subheadline)
-        static let label = font(14, .semibold, relativeTo: .subheadline)
+        static let quiet = font(15, relativeTo: .subheadline)
+        static let label = font(15, .semibold, relativeTo: .subheadline)
     }
 
     enum Corner {
@@ -78,8 +83,8 @@ enum Theme {
         static let tile: CGFloat = 16
         /// Buttons and fields: round ends, like her arms.
         static let round: CGFloat = 26
-        static let card: CGFloat = 24
-        static let sheet: CGFloat = 40
+        static let card: CGFloat = 20
+        static let sheet: CGFloat = 32
     }
 }
 

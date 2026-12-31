@@ -7,11 +7,16 @@ struct BoardRows: View {
     @ObservedObject var store: BoardsStore
 
     var body: some View {
-        ForEach(store.boards) { b in
-            NavigationLink { BoardView(boardID: b.id) } label: {
-                SandyRow(icon: b.icon ?? "rectangle.grid.1x2", title: b.title, value: lang.n("boards.pieces", b.pieces))
+        if !store.boards.isEmpty {
+            SandyCard {
+                ForEach(store.boards) { b in
+                    NavigationLink { BoardView(boardID: b.id) } label: {
+                        SandyRow(icon: b.icon ?? "rectangle.grid.1x2", title: b.title,
+                                 value: lang.n("boards.pieces", b.pieces))
+                    }
+                    .buttonStyle(.row)
+                }
             }
-            .buttonStyle(.plain)
         }
     }
 }
@@ -205,6 +210,7 @@ private struct BoardArrangeSheet: View {
                 Section {
                     ForEach(pieces) { p in
                         Text(verbatim: BoardArrangeSheet.name(p, lang))
+                            .cardRow(first: p.id == pieces.first?.id, last: p.id == pieces.last?.id, icons: false)
                     }
                     .onMove { pieces.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { pieces.remove(atOffsets: $0) }
@@ -252,7 +258,7 @@ private struct BoardVersionsSheet: View {
     var body: some View {
         NavigationStack {
             SandyList {
-                ForEach(kept) { v in
+                CardRows(kept, icons: false) { v in
                     SandyListLink {
                         BoardVersionView(store: store, boardID: boardID, version: v.version,
                                          current: v.version == store.board?.version) { dismiss() }

@@ -313,7 +313,7 @@ final class ScreenSnapshots: XCTestCase {
                 state.serverFeatures = ServerFeatures(on: ["people"])
                 state.onboarding.name = ar ? "نبيل" : "Nabeel"
                 state.onboarding.interests = ar ? ["القهوة", "الروبوتات", "الجري"] : ["Coffee", "Robots", "Running"]
-            }, ProfileView())
+            }, NavigationStack { ProfileView() })
             try await snap("settings", lang, height: 1700, NavigationStack { ProfileSettingsView() })
         }
     }

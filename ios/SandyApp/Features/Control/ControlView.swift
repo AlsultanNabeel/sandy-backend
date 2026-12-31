@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Home control (owner, 14 Dec): only what is really there. His own gear first, as tiles with
-/// their state in a word and every control they have; the robot's parts as rows that open
-/// the robot screen; his Sandy boards under them. With no gear yet, «علّمني جهاز جديد» is the
-/// screen and its button the one coloured thing on it. «+» in the toolbar adds a device or links
-/// a board. Scenes show only with the `scenes` switch (`ScenesAccess`).
+/// البيت (owner, 14 Dec): only what is really there. The robot first, one row that opens her
+/// screen; then his own gear as squares, the last of them adds one; what he timed, and his Sandy
+/// boards. With no gear yet, what to do first stands in its place. «+» in the corner adds a device
+/// or links a board. Scenes show only with the `scenes` switch (`ScenesAccess`).
 ///
 /// Since 20 Dec 2026 it is the built-in page `home` (`UI_CUSTOMIZATION.md`): those parts and
 /// whatever else he puts here, in his order and sizes (`PageCanvas`), and the host of its parts on
@@ -22,8 +21,6 @@ struct ControlView: View {
     @State private var showPairNode = false
     @State private var renamingNode: NodeItem?
     @State private var unpairing: NodeItem?
-    /// His timed device commands («طفّي المكيف بعد ساعة»), read with the devices.
-    @State private var timers: [DeviceTimer] = []
 
     /// One part by itself, embedded on another page; nil for the whole page.
     private let only: String?
@@ -96,37 +93,38 @@ struct ControlView: View {
                 }
                 content(open, edit)
             }
-            .padding(Theme.Spacing.lg)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(SandyBackground())
-        .navigationTitle(lang.s("control.title"))
+        .navigationTitle(lang.s("tabs.home"))
+        .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if !store.nodes.isEmpty {
-                        Button { adding = .ir } label: {
-                            Label(lang.s("control.teach.title"), systemImage: "dot.radiowaves.left.and.right")
-                        }
-                        Button { adding = .switch } label: {
-                            Label(lang.s("control.device.add"), systemImage: "plus")
-                        }
-                    }
-                    Button { showPairNode = true } label: {
-                        Label(lang.s("control.node.pair"), systemImage: "antenna.radiowaves.left.and.right")
-                    }
-                } label: {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu { ways } label: {
                     Image(systemName: "plus").cornerButton()
                 }
                 .accessibilityLabel(lang.s("control.add"))
             }
+            AccountButton()
         }
-        .pullToRefresh {
-            await store.load(api: state.api)
-            await loadTimers()
-        }
+        .pullToRefresh { await reload() }
         .animation(Animation.sandy.reduced, value: store.devices.map(\.id))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
+    }
+
+    /// The ways to add something: teach a remote, add a device by hand, link a board.
+    @ViewBuilder private var ways: some View {
+        if !store.nodes.isEmpty {
+            Button { adding = .ir } label: {
+                Label(lang.s("control.teach.title"), systemImage: "dot.radiowaves.left.and.right")
+            }
+            Button { adding = .switch } label: { Label(lang.s("control.device.add"), systemImage: "plus") }
+        }
+        Button { showPairNode = true } label: {
+            Label(lang.s("control.node.pair"), systemImage: "antenna.radiowaves.left.and.right")
+        }
     }
 
     @ViewBuilder
@@ -139,6 +137,10 @@ struct ControlView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.xxl)
         } else {
+            // She leads the page, unless he hid her from it.
+            if !editor.isEditing, page.page.visible.contains(where: { $0.kind == .section && $0.ref == "robot" }) {
+                robotRow
+            }
             // In his order and sizes (`PageCanvas`, the page `home`): this page's own parts, and
             // any feature, device, part of another page or page of his he put here.
             PageCanvas(model: page, editor: editor, devices: store, family: "home",
@@ -152,17 +154,17 @@ struct ControlView: View {
         switch key {
         case "devices": roomDevices(open, edit)
         case "timers":
-            if !timers.isEmpty {
-                SandyGroup(title: lang.s("control.timers.title")) {
-                    DeviceTimersSection(timers: timers, devices: store.devices) { timer in
-                        Task { await cancelTimer(timer) }
+            if !store.timers.isEmpty {
+                CardGroup(title: lang.s("control.timers.title")) {
+                    DeviceTimersSection(timers: store.timers, devices: store.devices) { timer in
+                        Task { await store.cancelTimer(api: state.api, timer) }
                     }
                 }
             }
-        case "robot": robotRows
+        case "robot": if only != nil || editor.isEditing { robotRow }
         case "scenes":
             if state.showsScenes {
-                SandyGroup(title: lang.s("robot.scenes")) { ScenesSection(store: scenes, devices: store.devices) }
+                PageGroup(title: lang.s("robot.scenes")) { ScenesSection(store: scenes, devices: store.devices) }
             }
         case "boards": boards
         default: EmptyView()
@@ -182,13 +184,29 @@ struct ControlView: View {
                                            devices: byRoom.devices.filter { !placed.contains($0.name) })
                 }
                 .filter { !$0.devices.isEmpty }
-            ForEach(rooms, id: \.room) { room in
-                // Rooms are named only when there are two or more.
-                SandyGroup(title: rooms.count < 2 ? "" : room.room.isEmpty ? lang.s("control.noRoom") : room.room) {
-                    DeviceTileRows(devices: room.devices, store: store, open: open, edit: edit)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                ForEach(rooms, id: \.room) { room in
+                    // Rooms are named only when there are two or more.
+                    PageGroup(title: rooms.count < 2 ? lang.s("control.devices")
+                                : room.room.isEmpty ? lang.s("control.noRoom") : room.room) {
+                        DeviceTileRows(devices: room.devices, store: store, open: open, edit: edit)
+                    }
                 }
+                if only == nil { addTile }
             }
         }
+    }
+
+    /// The last square: the ways to add one, where the devices are.
+    private var addTile: some View {
+        Menu { ways } label: {
+            Label(lang.s("control.device.add"), systemImage: "plus")
+                .font(Theme.Typography.label)
+                .foregroundColor(Theme.Colors.ice)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .cardSurface()
+        }
+        .padding(.top, Theme.Spacing.gap - Theme.Spacing.xl)
     }
 
     /// The empty screen: what a new device is and the one coloured button to teach one.
@@ -205,20 +223,17 @@ struct ControlView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Her parts, one row each with what they show now; a row opens the robot screen.
+    /// The robot in one row, there or not; it opens her screen, with every part of hers.
     @ViewBuilder
-    private var robotRows: some View {
-        let order = [SandyMood.Device.face, RobotPart.head, RobotPart.screen, RobotPart.volume]
-        let parts = order.compactMap { name in store.robotDevices.first { $0.name == name } }
-        if !parts.isEmpty {
-            SandyGroup(title: lang.s("tabs.robot")) {
-                ForEach(parts) { part in
-                    NavigationLink { RobotView() } label: {
-                        SandyRow(icon: DeviceTile.icon(part), title: part.label,
-                                 value: DeviceTile.stateWord(part, lang))
-                    }
-                    .buttonStyle(.plain)
+    private var robotRow: some View {
+        if !store.robotDevices.isEmpty {
+            let there = store.robotDevices.contains(where: \.online)
+            SandyCard {
+                NavigationLink { RobotView() } label: {
+                    SandyRow(icon: RowIcon.her, title: lang.s("tabs.robot"),
+                             value: lang.s(there ? "control.online" : "control.offline"))
                 }
+                .buttonStyle(.row)
             }
         }
     }
@@ -228,7 +243,7 @@ struct ControlView: View {
     @ViewBuilder
     private var boards: some View {
         if !store.nodes.isEmpty {
-            SandyGroup(title: lang.s("control.section.nodes")) {
+            CardGroup(title: lang.s("control.section.nodes")) {
                 ForEach(store.nodes) { nodeRow($0) }
             }
         }
@@ -273,13 +288,7 @@ struct ControlView: View {
                 Button(role: .destructive) { unpairing = node } label: {
                     Label(lang.s("control.node.unpair"), systemImage: "minus.circle")
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .symbol(Theme.Icon.md)
-                    .foregroundColor(Theme.Colors.quiet)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
+            } label: { Image(systemName: "ellipsis").bareButton() }
             .accessibilityLabel(lang.s("control.node.more"))
         }
         .accessibilityElement(children: .contain)
@@ -287,22 +296,6 @@ struct ControlView: View {
 
     private func reload() async {
         await store.load(api: state.api)
-        await loadTimers()
-    }
-
-    private func loadTimers() async {
-        guard let rows = try? await state.api.schedules(kind: "scene") else { return }
-        timers = DeviceTimer.make(rows)
-    }
-
-    /// Gone from the list once the server (or the phone's outbox) has it, as a reminder's cancel.
-    private func cancelTimer(_ timer: DeviceTimer) async {
-        do {
-            try await state.api.deleteSchedule(id: timer.id)
-            Haptics.play(.selection)
-            timers.removeAll { $0.id == timer.id }
-        } catch {
-            store.notify("control.timers.cancelFailed")
-        }
+        await store.loadTimers(api: state.api)
     }
 }

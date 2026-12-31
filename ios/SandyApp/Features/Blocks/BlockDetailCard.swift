@@ -14,25 +14,29 @@ struct BlockDetailCard: View {
     var logKinds: [BlockKind] = []
     let save: (BlockDraft) -> Void
     var delete: (() -> Void)?
+    /// It can be done: the card's main button, in place of the one that only closes it.
+    var finish: (() -> Void)?
     let dismiss: () -> Void
 
     @State private var draft: BlockDraft
     /// What was there when the card opened, for the one «تراجع» when it closes.
     private let original: BlockDraft
     @State private var lastSaved: BlockDraft
+    /// Deleted or done from here: closing has nothing to put back.
     @State private var deleted = false
     @State private var exactTime = false
     @FocusState private var titleFocused: Bool
 
     init(subject: BlockSubject, title: String, isNew: Bool = false, draft: BlockDraft? = nil,
          logKinds: [BlockKind] = [], save: @escaping (BlockDraft) -> Void,
-         delete: (() -> Void)? = nil, dismiss: @escaping () -> Void) {
+         delete: (() -> Void)? = nil, finish: (() -> Void)? = nil, dismiss: @escaping () -> Void) {
         self.subject = subject
         self.title = title
         self.isNew = isNew
         self.logKinds = logKinds
         self.save = save
         self.delete = delete
+        self.finish = finish
         self.dismiss = dismiss
         let start = draft ?? BlockDraft(subject)
         original = start
@@ -139,7 +143,7 @@ struct BlockDetailCard: View {
         TextField(lang.s(isReminder ? "blocks.reminderPlaceholder"
                          : isEntry ? "blocks.entryPlaceholder" : "blocks.itemPlaceholder"),
                   text: $draft.text, axis: .vertical)
-            .font(Theme.Typography.answer)
+            .font(Theme.Typography.heading)
             .foregroundColor(Theme.Colors.eye)
             .lineLimit(1...5)
             .focused($titleFocused)
@@ -169,7 +173,7 @@ struct BlockDetailCard: View {
             HStack(spacing: Theme.Spacing.sm) {
                 TextField(lang.s("blocks.amount"), text: $draft.amount)
                     .keyboardType(.decimalPad)
-                    .font(Theme.Typography.answer)
+                    .font(Theme.Typography.heading)
                     .foregroundColor(Theme.Colors.eye)
                     .frame(minHeight: 44)
                 if isNew { CurrencyMenu(picked: $draft.currency) }
@@ -213,7 +217,9 @@ struct BlockDetailCard: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.rowAction)
+                .padding(.horizontal, Theme.Spacing.md)
+                .cardSurface()
                 .accessibilityHint(lang.s("blocks.detail.pickTime"))
                 if exactTime {
                     DatePicker(lang.s("blocks.when"), selection: Binding(get: { time }, set: { draft.time = $0 }),
@@ -335,23 +341,30 @@ struct BlockDetailCard: View {
             ChatPrefill.shared.open(String(format: lang.s("blocks.detail.talkPrefill"), draft.trimmed))
             dismiss()
         } label: {
-            SandyRow(title: lang.s("blocks.detail.talk")) { SandyAvatar(size: 36) }
+            SandyRow(icon: "bubble", title: lang.s("blocks.detail.talk"))
         }
-        .buttonStyle(PressScale())
+        .buttonStyle(.row)
+        .padding(.horizontal, Theme.Spacing.md)
+        .cardSurface()
     }
 
     private var actions: some View {
         VStack(spacing: Theme.Spacing.xs) {
-            SandyButton(title: lang.s(isNew ? "blocks.detail.add" : "common.done")) {
+            SandyButton(title: lang.s(isNew ? "blocks.detail.add" : finish == nil ? "common.done" : "today.finish")) {
                 if isNew {
                     guard canAdd else { return }
                     Haptics.play(.success)
                     save(draft)
                     lastSaved = draft
+                } else if let finish {
+                    keep()
+                    deleted = true
+                    finish()
                 }
                 dismiss()
             }
             .disabled(!canAdd)
+            .accessibilityIdentifier("cardMain")
             if let delete, !isNew {
                 Button(lang.s("blocks.delete")) {
                     deleted = true

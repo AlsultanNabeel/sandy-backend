@@ -1,112 +1,174 @@
 import SwiftUI
 
-/// حياتي: her, what he spent this month against his limit, and three numbers of what waits for him
-/// (shopping, reminders, people). Everything else he keeps is behind «كل حياتي», the search too.
+/// حياتي: everything he keeps, in one page: what he spent this month, his lists as squares with how
+/// much is open in each, and the rest as rows. The field on top searches all of it.
 struct LifeView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var life = LifeStatsStore.shared
     @ObservedObject private var kinds = KindsStore.shared
-    @StateObject private var shopping = ItemsStore(list: "shopping")
     @StateObject private var reminders = SchedulesStore()
+    @StateObject private var future = SchedulesStore(kind: "message_to_future_self")
     @StateObject private var people = PeopleStore()
-    @State private var route: LifeRoute?
-    @State private var height: CGFloat = 0
+    @StateObject private var finder = LifeSearchStore()
+    @State private var search = ""
 
-    private var budget: Double? { life.stats.budget.flatMap { $0 > 0 ? $0 : nil } }
+    private var query: String { search.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
-                SandyScene(mood: "focused")
-                Button { route = .expenses } label: { spending }
-                    .buttonStyle(PressScale())
-                    .padding(.horizontal, Theme.Spacing.lg)
-                numbers
-                Spacer(minLength: 0)
-                Button { route = .all(searching: false) } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Text(lang.s("life.all"))
-                        Image(systemName: "chevron.forward").symbol(Theme.Icon.sm)
-                    }
-                }
-                .buttonStyle(.sandyLink)
-                .padding(.bottom, Theme.Spacing.md)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                if query.isEmpty { everything } else { LifeSearchResults(query: query, finder: finder) }
             }
-            .frame(minHeight: height)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .overlay(alignment: .topTrailing) {
-            Button { route = .all(searching: true) } label: { Image(systemName: "magnifyingglass").cornerButton() }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(lang.s("life.search"))
-                .padding(.horizontal, Theme.Spacing.md)
-        }
+        .scrollDismissesKeyboard(.interactively)
         .background(SandyBackground())
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(item: $route) { $0.destination }
+        .navigationTitle(lang.s("tabs.life"))
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar { AccountButton() }
+        // Always shown: a search field that slides in on the same pull as the refresh made the
+        // page jump.
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: lang.s("life.search"))
+        .task(id: query) {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await finder.search(api: state.api, query, lists: kinds.lists.map(\.name))
+        }
         .task { await load() }
         .pullToRefresh { await load() }
         .refreshOnReturn { await load() }
-        .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in Task { await load() } }
-    }
-
-    private var spending: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            StageWords(caption: lang.s("life.stat.spent"), title: AppLocale.number(Int(life.stats.spent.rounded())),
-                       isNumber: true,
-                       line: budget.map {
-                           String(format: lang.s("life.ofBudget"), AppLocale.number(Int($0.rounded())))
-                       })
-            if let budget { BudgetLine(share: life.stats.spent / budget).frame(maxWidth: 280) }
+        .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
+            finder.forget()
+            Task { await load() }
         }
-        .contentShape(Rectangle())
     }
 
-    private var numbers: some View {
-        HStack(alignment: .top, spacing: 0) {
-            let list = kinds.kindOrBare("shopping", .list)
-            number(shopping.items.count, list.label(lang.lang)) { route = .list(list) }
-            number(reminders.items.count, lang.s("blocks.reminders")) { route = .reminders }
-            if state.showsPeople { number(people.people.count, lang.s("life.people")) { route = .people } }
-        }
-        .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.top, Theme.Spacing.sm)
-    }
-
-    private func number(_ n: Int, _ name: String, open: @escaping () -> Void) -> some View {
-        Button(action: open) {
-            VStack(spacing: 2) {
-                Text(AppLocale.number(n))
-                    .font(Theme.Typography.answer)
-                    .foregroundColor(Theme.Colors.eye)
-                    .contentTransition(.numericText())
-                Text(name).font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet).lineLimit(1)
+    @ViewBuilder private var everything: some View {
+        NavigationLink { SpendingPage() } label: { SpendingCard(stats: life.stats, opens: true) }
+            .buttonStyle(PressScale())
+        PageGroup(title: lang.s("life.lists")) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.gap), count: 2),
+                      spacing: Theme.Spacing.gap) {
+                ForEach(lists) { ListTile(kind: $0) }
+                LifeTile(icon: "bell", title: lang.s("blocks.reminders"), count: reminders.items.count) {
+                    SchedulesView()
+                }
+                LifeTile(icon: "envelope", title: lang.s("blocks.future"), count: future.items.count) {
+                    SchedulesView(kind: "message_to_future_self")
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PressScale())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        CardGroup(title: lang.s("life.kept")) {
+            if state.showsPeople {
+                row("person.2", "life.people", count: people.people.count) { PeopleView() }
+            }
+            row("photo.on.rectangle", "sandy.photos") { PhotosView() }
+            if state.showsTables || state.showsBoards {
+                row("tablecells", "life.tablesPages") { TablesIndexView() }
+            }
+            if state.showsListen { row("ear", "life.listened") { ListenView() } }
+            row("clock.arrow.circlepath", "life.log") { LogView() }
+        }
+        .buttonStyle(.row)
+        LifePageCanvas()
+    }
+
+    private func row<Page: View>(_ icon: String, _ title: String, count: Int = 0,
+                                 @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink(destination: page) {
+            SandyRow(icon: icon, title: lang.s(title), value: count > 0 ? AppLocale.number(count) : nil)
+        }
+    }
+
+    /// His lists, then the projects Sandy keeps from chat («project:<name>»).
+    private var lists: [BlockKind] {
+        kinds.lists + life.projects.map { list in
+            let name = String(list.dropFirst("project:".count))
+            return BlockKind(name: list, block: .list, labels: ["ar": name, "en": name],
+                             icon: "folder", prefix: false)
+        }
     }
 
     private func load() async {
-        async let a: Void = life.load(api: state.api)
-        async let b: Void = shopping.load(api: state.api)
-        async let c: Void = reminders.load(api: state.api)
+        async let a: Void = life.load(api: state.api, withProjects: true)
+        async let b: Void = reminders.load(api: state.api)
+        async let c: Void = future.load(api: state.api)
         async let d: Void = state.showsPeople ? people.load(api: state.api) : ()
         async let e: Void = kinds.load(api: state.api)
         _ = await (a, b, c, d, e)
     }
 }
 
+/// One thing he keeps as a square: its symbol, how much is in it, and its name.
+private struct LifeTile<Page: View>: View {
+    let icon: String
+    let title: String
+    let count: Int
+    @ViewBuilder let page: () -> Page
+
+    var body: some View {
+        NavigationLink(destination: page) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.gap) {
+                HStack {
+                    TileBadge(icon: icon)
+                    Spacer(minLength: Theme.Spacing.sm)
+                    if count > 0 {
+                        Text(AppLocale.number(count))
+                            .font(Theme.Typography.heading)
+                            .foregroundColor(Theme.Colors.eye)
+                            .contentTransition(.numericText())
+                    }
+                }
+                Text(verbatim: title)
+                    .font(Theme.Typography.strong)
+                    .foregroundColor(Theme.Colors.eye)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(Theme.Spacing.md)
+            .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+            .cardSurface()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// One list as a square: how many are open in it; for habits, today's not kept yet.
+private struct ListTile: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @StateObject private var store: ItemsStore
+    let kind: BlockKind
+
+    init(kind: BlockKind) {
+        self.kind = kind
+        _store = StateObject(wrappedValue: ItemsStore(list: kind.name))
+    }
+
+    private var open: Int {
+        store.isHabits ? store.today.filter { store.checkedToday[$0.id] == nil }.count : store.items.count
+    }
+
+    var body: some View {
+        LifeTile(icon: kind.icon, title: kind.label(lang.lang), count: open) { ItemsView(kind: kind) }
+            .accessibilityIdentifier("list." + kind.name)
+            .task { await store.load(api: state.api) }
+            .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in
+                Task { await store.load(api: state.api) }
+            }
+    }
+}
+
 /// The built-in page `life` (`UI_CUSTOMIZATION.md`): any feature, device, part of another page
-/// or page of his that he put on My Life, in his order and sizes, above its rows and its log.
-/// The log stays one list: its search and filters are over the whole of it (`UI_CUSTOMIZATION.md`
-/// 7.3). Devices are read only when one is on the page.
-struct LifePageCanvas: View {
+/// or page of his that he put on My Life, in his order and sizes, under everything he keeps.
+/// Devices are read only when one is on the page.
+private struct LifePageCanvas: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var page = LayoutStore.shared.model("life")
@@ -126,50 +188,6 @@ struct LifePageCanvas: View {
     }
 }
 
-/// Where a button on My Life goes. It sets this and the screen pushes it (`navigationDestination`):
-/// several NavigationLinks in one list row are one tap target, and one tap pushed all of them.
-enum LifeRoute: Hashable {
-    case list(BlockKind)
-    case reminders
-    case future
-    case expenses
-    case people
-    case tables
-    case table(String)
-    case board(String)
-    case photos
-    /// Everything he keeps and the log under it, ready to write in its search or not.
-    case all(searching: Bool)
-
-    @ViewBuilder var destination: some View {
-        switch self {
-        case .list(let kind): ItemsView(kind: kind)
-        case .reminders: SchedulesView()
-        case .future: SchedulesView(kind: "message_to_future_self")
-        case .expenses: SpendingPage()
-        case .people: PeopleView()
-        case .tables: TablesIndexView()
-        case .table(let id): OpenTable(tableID: id)
-        case .board(let id): BoardView(boardID: id)
-        case .photos: PhotosView()
-        case .all(let searching): LogView(isLife: true, searching: searching)
-        }
-    }
-}
-
-/// One table opened by name from a card: its own store, the table list read first so the
-/// screen knows its fields.
-private struct OpenTable: View {
-    @EnvironmentObject var state: AppState
-    @StateObject private var store = TablesStore()
-    let tableID: String
-
-    var body: some View {
-        TableView(store: store, tableID: tableID)
-            .task { await store.load(api: state.api) }
-    }
-}
-
 /// His tables and pages, by name.
 struct TablesIndexView: View {
     @EnvironmentObject var state: AppState
@@ -178,7 +196,7 @@ struct TablesIndexView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 if state.showsTables { TableRows() }
                 if state.showsBoards { BoardRows(store: boards) }
                 DeletedPagesRow()

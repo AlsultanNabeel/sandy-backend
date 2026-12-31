@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The box that ticks a thing done, round at its corners as she is. Ticked, the check shows first
+/// The round box that ticks a thing done. Ticked, the check shows first
 /// (and the row strikes its text through `ticking`), then `action` runs and the row slides away.
 /// Unticking a done one runs at once. With Reduce Motion there is no wait.
 struct TickBox: View {
@@ -22,7 +22,7 @@ struct TickBox: View {
         if checked { return action() }
         withAnimation(Animation.sandy.reduced) { ticking = true }
         Task { @MainActor in
-            if !UIAccessibility.isReduceMotionEnabled { try? await Task.sleep(for: .milliseconds(450)) }
+            if !UIAccessibility.isReduceMotionEnabled { try? await Task.sleep(for: .milliseconds(800)) }
             withAnimation(Animation.sandy.reduced) { action() }
             ticking = false
         }
@@ -32,13 +32,12 @@ struct TickBox: View {
 /// The box itself, 44 points to the finger.
 struct TickMark: View {
     let on: Bool
-    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 24
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 26
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Corner.small, style: .continuous)
         ZStack {
-            shape.fill(on ? Theme.Colors.body : .clear)
-            shape.strokeBorder(on ? .clear : Theme.Colors.quiet, lineWidth: 2)
+            Circle().fill(on ? Theme.Colors.body : .clear)
+            Circle().strokeBorder(on ? .clear : Theme.Colors.ice, lineWidth: 2)
             if on {
                 Image(systemName: "checkmark")
                     .font(.system(size: side * 0.5, weight: .bold))
@@ -47,6 +46,7 @@ struct TickMark: View {
             }
         }
         .frame(width: side, height: side)
+        .scaleEffect(on ? 1.06 : 1)
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
     }

@@ -98,8 +98,9 @@ private struct UndoToast: View {
         }
         .padding(.horizontal, Theme.Spacing.md)
         .frame(minHeight: 52)
-        .cardSurface()
-        .padding(.horizontal, Theme.Spacing.md)
+        .cardSurface(corner: Theme.Corner.round, fill: Theme.Colors.surface2)
+        .shadow(color: Theme.Colors.home.opacity(0.5), radius: 12, y: 4)
+        .padding(.horizontal, Theme.Spacing.lg)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .task(id: offer.id) {
             try? await Task.sleep(for: .seconds(4))

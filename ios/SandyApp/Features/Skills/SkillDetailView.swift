@@ -18,15 +18,13 @@ struct SkillDetailView: View {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
             if let detail {
-                Section {
-                    QuietNote(SkillFormat.state(detail.skill, lang))
-                    if let used = detail.skill.lastUsed {
-                        QuietNote(String(format: lang.s("skills.lastUsed"), SkillFormat.date(used)))
-                    }
+                QuietNote(SkillFormat.state(detail.skill, lang))
+                if let used = detail.skill.lastUsed {
+                    QuietNote(String(format: lang.s("skills.lastUsed"), SkillFormat.date(used)))
                 }
                 SkillWordsSections(words: detail.words)
                 SandySection(lang.s("skills.versions")) {
-                    ForEach(detail.versions) { v in
+                    CardRows(detail.versions, icons: false) { v in
                         SandyListLink {
                             SkillVersionView(skillId: skillId, version: v,
                                              current: v.version == detail.skill.version, store: store)
@@ -35,10 +33,11 @@ struct SkillDetailView: View {
                         }
                     }
                 }
-                Section {
+                VStack(spacing: Theme.Spacing.xs) {
                     actions(detail.skill)
                     QuietNote(lang.s("skills.editByTalk"))
                 }
+                .padding(.top, Theme.Spacing.lg)
             }
         }
         .overlay { if store.loading && detail == nil { LoadingDots() } }
@@ -76,17 +75,21 @@ private struct SkillWordsSections: View {
     let words: SkillWords
 
     var body: some View {
-        Section {
-            if !words.description.isEmpty { SandyRow(title: words.description, detail: lang.s("skills.description")) }
-            if !words.whenToUse.isEmpty { SandyRow(title: words.whenToUse, detail: lang.s("skills.whenToUse")) }
+        if !words.description.isEmpty || !words.whenToUse.isEmpty {
+            SandyCard(icons: false) {
+                if !words.description.isEmpty {
+                    SandyRow(title: words.description, detail: lang.s("skills.description"))
+                }
+                if !words.whenToUse.isEmpty { SandyRow(title: words.whenToUse, detail: lang.s("skills.whenToUse")) }
+            }
         }
-        SandySection(lang.s("skills.steps")) {
+        CardGroup(title: lang.s("skills.steps")) {
             ForEach(Array(words.steps.enumerated()), id: \.offset) { i, step in
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.gap) {
                     Text(SkillFormat.number(i + 1))
                         .font(Theme.Typography.strong)
                         .foregroundColor(Theme.Colors.ice)
-                        .frame(minWidth: 28)
+                        .frame(minWidth: SandyCardLine.icon)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(step.text).textSelection(.enabled)
                         if !step.toolSaid.isEmpty { QuietNote(step.toolSaid) }
@@ -97,15 +100,20 @@ private struct SkillWordsSections: View {
                         }
                     }
                 }
+                .padding(.vertical, Theme.Spacing.gap)
             }
         }
-        if !words.pitfalls.isEmpty {
-            SandySection(lang.s("skills.pitfalls")) {
-                ForEach(Array(words.pitfalls.enumerated()), id: \.offset) { _, p in Text(p) }
+        .padding(.top, Theme.Spacing.lg)
+        lines("skills.pitfalls", words.pitfalls)
+        lines("skills.check", words.check.isEmpty ? [] : [words.check])
+    }
+
+    @ViewBuilder private func lines(_ title: String, _ lines: [String]) -> some View {
+        if !lines.isEmpty {
+            CardGroup(title: lang.s(title), icons: false) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in SandyRow(title: line) }
             }
-        }
-        if !words.check.isEmpty {
-            SandySection(lang.s("skills.check")) { Text(words.check) }
+            .padding(.top, Theme.Spacing.lg)
         }
     }
 }
@@ -155,7 +163,7 @@ private struct SkillVersionView: View {
             }
             if let words { SkillWordsSections(words: words) }
             if !current {
-                Section {
+                VStack {
                     Button(lang.s("skills.rollback")) { confirmRollback = true }
                         .buttonStyle(.sandySecond)
                         .confirmationDialog(

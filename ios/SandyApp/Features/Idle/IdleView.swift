@@ -33,34 +33,43 @@ struct IdleView: View {
     }
 
     private func controls(_ s: IdleSettings) -> some View {
-        Section {
-            Toggle(lang.s("idle.on"), isOn: Binding(
-                get: { s.on },
-                set: { on in Task { await store.change(api: state.api) { try await state.api.setIdle(on: on) } } }))
-            Toggle(lang.s("idle.talk"), isOn: Binding(
-                get: { s.talk },
-                set: { talk in
-                    Task { await store.change(api: state.api) { try await state.api.setIdle(talk: talk) } }
-                }))
-            GroupLabel(title: lang.s("idle.pace"))
-            SandySegments(options: s.paces.map { ($0, IdleText.pace($0, lang)) }, picked: Binding(
-                get: { s.pace }, set: { setPace($0) }))
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            SandyCard(icons: false) {
+                Toggle(isOn: Binding(
+                    get: { s.on },
+                    set: { on in Task { await store.change(api: state.api) { try await state.api.setIdle(on: on) } } })) {
+                    SandyRow(title: lang.s("idle.on"))
+                }
+                Toggle(isOn: Binding(
+                    get: { s.talk },
+                    set: { talk in
+                        Task { await store.change(api: state.api) { try await state.api.setIdle(talk: talk) } }
+                    })) { SandyRow(title: lang.s("idle.talk")) }
+            }
+            SandyGroup(title: lang.s("idle.pace")) {
+                SandySegments(options: s.paces.map { ($0, IdleText.pace($0, lang)) }, picked: Binding(
+                    get: { s.pace }, set: { setPace($0) }))
+            }
             SandyButton(title: lang.s("idle.playAny")) {
                 Task { await store.act(api: state.api) { try await state.api.playIdleMove(nil) } }
             }
             .disabled(!s.robot)
-            if let until = s.mutedUntil, until > Date() {
-                SandyButton(title: String(format: lang.s("idle.mutedUntil"),
-                                          until.formatted(date: .omitted, time: .shortened)), weight: .second) {
-                    Task { await store.change(api: state.api) { try await state.api.setIdle(unmute: true) } }
-                }
-            } else {
-                SandyButton(title: lang.s("idle.muteHour"), weight: .second) {
-                    Task { await store.change(api: state.api) { try await state.api.setIdle(muteMinutes: 60) } }
-                }
-                .disabled(!s.on)
-            }
+            quiet(s)
             QuietNote(lang.s(s.robot ? "idle.footer" : "idle.noRobot"))
+        }
+    }
+
+    /// Quiet for an hour, or back before it is over.
+    @ViewBuilder private func quiet(_ s: IdleSettings) -> some View {
+        if let until = s.mutedUntil, until > Date() {
+            SandyButton(title: String(format: lang.s("idle.mutedUntil"), DayRow.time(until)), weight: .second) {
+                Task { await store.change(api: state.api) { try await state.api.setIdle(unmute: true) } }
+            }
+        } else {
+            SandyButton(title: lang.s("idle.muteHour"), weight: .second) {
+                Task { await store.change(api: state.api) { try await state.api.setIdle(muteMinutes: 60) } }
+            }
+            .disabled(!s.on)
         }
     }
 
@@ -69,28 +78,21 @@ struct IdleView: View {
     }
 
     private func personal(_ s: IdleSettings) -> some View {
-        Section {
-            if editingBirthday {
-                Picker(lang.s("idle.month"), selection: $month) {
-                    ForEach(1...12, id: \.self) { Text(IdleText.month($0, lang)).tag($0) }
+        VStack(spacing: Theme.Spacing.gap) {
+            if editingBirthday { birthdayForm } else {
+                SandyCard {
+                    Button {
+                        month = s.birthday?.month ?? 1
+                        day = s.birthday?.day ?? 1
+                        editingBirthday = true
+                    } label: {
+                        SandyRow(icon: "birthday.cake", title: lang.s("idle.birthday"),
+                                 value: s.birthday.map {
+                                     "\(AppLocale.number($0.day)) \(IdleText.month($0.month, lang))"
+                                 } ?? lang.s("idle.noBirthday"))
+                    }
+                    .buttonStyle(.row)
                 }
-                Stepper(String(format: lang.s("idle.day"), AppLocale.number(day)), value: $day, in: 1...31)
-                Button(lang.s("idle.saveBirthday")) {
-                    editingBirthday = false
-                    Task { await store.act(api: state.api) { try await state.api.setIdleBirthday(month: month,
-                                                                                                 day: day) } }
-                }
-                .buttonStyle(.sandySecond)
-            } else {
-                SandyRow(icon: "birthday.cake", title: lang.s("idle.birthday"),
-                         value: s.birthday.map { "\(AppLocale.number($0.day)) \(IdleText.month($0.month, lang))" }
-                             ?? lang.s("idle.noBirthday"))
-                .onTapGesture {
-                    month = s.birthday?.month ?? 1
-                    day = s.birthday?.day ?? 1
-                    editingBirthday = true
-                }
-                .accessibilityAddTraits(.isButton)
                 if s.birthday != nil {
                     Button(lang.s("idle.forgetBirthday")) {
                         Task { await store.act(api: state.api) { try await state.api.forgetIdleBirthday() } }
@@ -105,6 +107,26 @@ struct IdleView: View {
                 coming("idle.comingHome", "on_way", .second)
             }
         }
+        .padding(.top, Theme.Spacing.md)
+    }
+
+    @ViewBuilder private var birthdayForm: some View {
+        SandyCard(icons: false) {
+            SandyRow(title: lang.s("idle.month")) {
+                Picker(lang.s("idle.month"), selection: $month) {
+                    ForEach(1...12, id: \.self) { Text(IdleText.month($0, lang)).tag($0) }
+                }
+                .labelsHidden()
+            }
+            Stepper(value: $day, in: 1...31) {
+                SandyRow(title: String(format: lang.s("idle.day"), AppLocale.number(day)))
+            }
+        }
+        Button(lang.s("idle.saveBirthday")) {
+            editingBirthday = false
+            Task { await store.act(api: state.api) { try await state.api.setIdleBirthday(month: month, day: day) } }
+        }
+        .buttonStyle(.sandySecond)
     }
 
     private func coming(_ key: String, _ word: String, _ weight: SandyButtonStyle.Weight) -> some View {
@@ -116,16 +138,17 @@ struct IdleView: View {
 
     /// Her moments, to see one now without waiting hours for it (nothing of his changes).
     private func moments(_ s: IdleSettings) -> some View {
-        SandySection(lang.s("idle.tryHeader")) {
+        CardGroup(title: lang.s("idle.tryHeader")) {
             ForEach(s.moments, id: \.self) { moment in
                 tryRow(IdleText.moment(moment, lang), robot: s.robot) { try await state.api.tryIdleMoment(moment) }
             }
         }
+        .padding(.top, Theme.Spacing.lg)
     }
 
     private func moves(_ s: IdleSettings) -> some View {
-        SandySection(String(format: lang.s("idle.movesHeader"),
-                            AppLocale.number(s.moves.filter(\.unlocked).count), AppLocale.number(s.moves.count))) {
+        CardGroup(title: String(format: lang.s("idle.movesHeader"),
+                                AppLocale.number(s.moves.filter(\.unlocked).count), AppLocale.number(s.moves.count))) {
             ForEach(s.moves) { move in
                 if move.unlocked {
                     tryRow(move.label, robot: s.robot) { try await state.api.playIdleMove(move.name) }
@@ -136,12 +159,13 @@ struct IdleView: View {
                 }
             }
         }
+        .padding(.top, Theme.Spacing.lg)
     }
 
     /// One thing she can do on the robot: a press plays it now.
     private func tryRow(_ title: String, robot: Bool, _ play: @escaping () async throws -> IdleOutcome) -> some View {
         Button { Task { await store.act(api: state.api, play) } } label: { SandyRow(icon: "play", title: title) }
-            .buttonStyle(.plain)
+            .buttonStyle(.rowAction)
             .disabled(!robot)
     }
 }

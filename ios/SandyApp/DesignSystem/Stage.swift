@@ -13,7 +13,10 @@ struct SandyScene: View {
         SandyFigure(size: height * 0.86, mood: mood, play: play, loudness: loudness)
             .frame(maxWidth: .infinity)
             .frame(height: height, alignment: .bottom)
-            .background(alignment: .bottom) { SceneLight().frame(height: height * 1.4) }
+            .background(alignment: .bottom) {
+                // Past the margins of a page that has them.
+                SceneLight().frame(height: height * 1.4).padding(.horizontal, -Theme.Spacing.lg)
+            }
     }
 }
 
@@ -28,7 +31,8 @@ private struct SceneLight: View {
             RadialGradient(colors: [Theme.Colors.deep.opacity(0.7), Theme.Colors.deep.opacity(0)],
                            center: UnitPoint(x: 0.5, y: 0.6), startRadius: 0, endRadius: 240)
         }
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)],
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.35),
+                                     .init(color: .black, location: 0.72), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
         .accessibilityHidden(true)
     }

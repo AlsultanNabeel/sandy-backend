@@ -44,15 +44,13 @@ struct BrowserView: View {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
-            Section {
-                StopAllButton(stopped: store.stopped) { value in
-                    Task { await store.setStopped(value, api: state.api) }
-                }
-                QuietNote(lang.s("browser.stopFooter"))
+            StopAllButton(stopped: store.stopped) { value in
+                Task { await store.setStopped(value, api: state.api) }
             }
+            QuietNote(lang.s("browser.stopFooter"))
             if !store.jobs.isEmpty {
                 SandySection(lang.s("browser.live")) {
-                    ForEach(store.jobs) { job in
+                    CardRows(store.jobs) { job in
                         SandyListLink {
                             LiveBrowserView(jobId: job.id)
                         } label: {
@@ -67,8 +65,10 @@ struct BrowserView: View {
                 }
                 ForEach(store.sites) { site in
                     SiteRow(site: site, store: store)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.vertical, Theme.Spacing.sm)
+                        .cardSurface(fill: site.site == focus ? Theme.Colors.surface2 : Theme.Colors.surface1)
                         .id(site.site)
-                        .listRowBackground(site.site == focus ? Theme.Colors.surface1 : Color.clear)
                 }
                 QuietNote(lang.s("browser.levelsFooter"))
             }
@@ -164,7 +164,6 @@ private struct SiteRow: View {
             hosts(site.trusted, title: "browser.trusted", site: site.site)
             hosts(site.refused, title: "browser.refused", site: site.site)
         }
-        .padding(.vertical, Theme.Spacing.xs)
     }
 
     private func setLevel(_ new: String) {
@@ -184,7 +183,7 @@ private struct SiteRow: View {
                     Button {
                         Task { await store.forget(host: host, site: site, api: state.api) }
                     } label: {
-                        Image(systemName: "xmark").cornerButton()
+                        Image(systemName: "xmark").bareButton()
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(String(format: lang.s("browser.forgetHost"), host))

@@ -15,19 +15,28 @@ the language of your last message, and remembers you.
 She has three parts:
 
 - **The app** (iPhone). Chat with her, call her, and see everything she keeps for you: your
-  day, your lists, your tables and pages, your devices, her robot. It has three tabs: Today,
-  Sandy (her head in the middle: tap to chat, hold to call) and My Life. Profile opens from
-  the corner of Today: your name and interests, then what she knows about you, what runs on
-  its own and your devices, each with its number, and Settings at the bottom (weather is there
-  and in the corner of Today). Today opens on one thing: Sandy, and «الجاي» big (tomorrow's first
-  thing when today has nothing left), with a button when it's done. «كمان ٣ لليوم» under it opens the
-  rest of the day: one line from her, «بانتظارك» (what she did and what waits for your answer), what
-  has a time, what can happen whenever, your habits, then Focus, Home and Robot by name (Home and
-  Robot only when you have them). The ask bar sits at the bottom of it by your thumb; its starts of
-  sentences show when you tap it and change with the time of day. My Life opens on what you spent
-  this month against your limit and three numbers of what waits; «كل حياتي» has everything you keep,
-  your photos too, and the search. «رتّب الصفحة» at the bottom
-  of any page (Today, Home, My Life and pages of your own) arranges it your way: drag anything
+  day, your lists, your tables and pages, your devices, her robot. It has four tabs, always at the
+  bottom: Today, Sandy, Home and My Life. Your account is in the same corner of all four.
+  - **Today** says how much is left and what comes next, and has one field for anything: write to
+    her there (or tap the wave at its end to call), and her answer is in the chat. Under it, four
+    ways in (shopping, expenses, reminders, and «كل إشي» with everything she can do), «بانتظارك»
+    (what she did and what waits for your answer), your day, each thing ticked where it stands,
+    your habits, and two of your devices. «كله» opens the whole day. The first time, with nothing
+    in it yet, it shows three things to start with.
+  - **Sandy** is the chat. Before the first word she shows three examples; a tap puts one in the
+    field for you to change and send.
+  - **Home** has the robot, your devices with their switches on them by room, timers, boards, and
+    the way to add one.
+  - **My Life** has this month's spending against your limit, your lists as squares with how much
+    is open in each, then people, photos, tables and pages, and the log. The field on top searches
+    all of it.
+  - **«كل إشي بعمله»** lists all she can do by what it is for, each with the words that ask for it,
+    a way to try it and a way to its page.
+  - **Your account**: your name and interests, how she is with you (her way, what she knows about
+    you, your rules, her skills), what runs on its own, and Settings.
+
+  «رتّب الصفحة» at the bottom of any page (Today, Home, My Life and pages of your own) arranges
+  it your way: drag anything
   to a new place, give each thing its own size (a quarter of a row up to the whole row, short or
   tall, tile, icon, card or row, small or large icon), add any of your devices, any of Sandy's
   features, a part of another page or a link to a page of yours, put the same thing on twice
@@ -61,7 +70,7 @@ still has her older face.
 
 ## Chat and call
 
-**Chat.** Type to her in the Sandy tab, or in the ask bar on Today. Her reply streams in as she
+**Chat.** Type to her in the Sandy tab, or in the field on Today. Her reply streams in as she
 writes it. While she works you see a short line of what she's doing ("searching for iPhone
 prices…") when the `live_status` switch is on. Conversations are saved, titled, and searchable.
 If a message gets cut off and the app sends it again, she never runs it twice. Hold any message
@@ -73,8 +82,8 @@ one chat: «دوّري على…» searches and «ارسميلي…» draws righ
 picture opened full screen can go into your album, be saved or shared, or be changed by your
 words. Reading her replies aloud is a switch in the history.
 
-**Call.** Hold her head at the bottom of the app, or say "Hi Andy" to the robot. It's a live voice
-conversation: she hears you, answers in her own voice, and you can talk over her to stop her.
+**Call.** Tap the wave at the end of the field on Today or in the chat, or say "Hi Andy" to the
+robot. It's a live voice conversation: she hears you, answers in her own voice, and you can talk over her to stop her.
 She does everything on a call that she does in chat. On the app's call screen she stands in her
 home: she listens with a hand to her ear, thinks while she works, and talks with a light that
 follows her voice. After a reply she keeps its feeling for a moment, and when she made a reminder
@@ -83,7 +92,7 @@ or ticked something off, she draws it on her wall. A few things to know:
 - Calls end on their own after 90 seconds of nothing, or after 20 minutes.
 - Voice has a daily allowance: 10 minutes free, 60 for subscribers.
 - On a call she speaks only Arabic or English, nothing else.
-- The robot learns your voice (Profile › Robot › «صوتي»). Once it knows you, a stranger
+- The robot learns your voice (Home › Robot › «صوتي»). Once it knows you, a stranger
   talking to the robot gets a polite Sandy with nothing private, and can't delete anything.
 - To end a call on the robot, say goodbye («سكّري», "hang up"). On the app's call, ask clearly
   («خلص سكّري، باي», "ok bye, hang up"); «باي» alone doesn't end it there.
@@ -131,7 +140,7 @@ How you use it, by talking:
 - «شو عندي اليوم؟», «شو صرفت هالشهر؟», "summarize my week": she reads it back, and the code
   does the sums, never the model.
 - «حطّي ساعات الهدوء من ١١ لـ ٧», «سكّري تنبيهاتك», "what are my quiet hours?": she reads and
-  changes your notification switches and quiet hours, the same ones as Profile › Notifications.
+  changes your notification switches and quiet hours, the same ones as Profile › Settings › Notifications.
   The phone shows the change the next time the app opens.
 - «حطّيلي المروحة بالرئيسية فوق», «كبّري زر التركيز», «اعمليلي صفحة اسمها المطبخ وانقلي المروحة
   عليها», «خبّي العادات», «رجّعي آخر تغيير», «رجّعي الرئيسية زي ما كانت»: she arranges any page,
@@ -146,10 +155,8 @@ deleting a task, a skill, a table, a page or a device happens at once with «ت�
 no «are you sure» first. Only what can't come back still asks: signing out, a robot's new key,
 unpairing a board.
 
-**In the app.** My Life opens on cards with the things themselves: this month's spending as a
-number with the budget's bar, each list with its first few open things (tick one and it strikes
-and slides away, type on its line to add one, both with «تراجع»), your people as initials, your
-tables and pages by name. Under them, what happened, day by day. A list's own page is one list:
+**In the app.** My Life shows this month's spending as a number with the budget's bar, and each
+list as a square with how much is open in it. A list's own page is one list:
 add on top, the done ones folded as «خلصوا ٣» with «فضّي» to clear them.
 
 A new list item or reminder remembers where it came in (the chat, a call, the robot, the app), so
@@ -383,7 +390,7 @@ and add the tasks she heard.
 
 - Saved as one note: title, when, summary, points, suggested tasks.
 - Adding the tasks waits for your yes.
-- The app lists your sessions (Profile, «جلسات الاستماع»): open one to read its summary and what
+- The app lists your sessions (My Life, «جلسات الاستماع»): open one to read its summary and what
   was said, save it, delete it, or add its tasks with a tap.
 - The first time, she reminds you that others should know she's listening.
 - Up to two hours at a time, four hours a day. Ten minutes with nothing heard ends it.
@@ -472,7 +479,7 @@ The robot's screen is her face, with 25 moods.
   you, celebrates your birthday and the holidays, and hums all through the radio. Yours to
   control from every place, all on the same settings: in the chat or on a call («وقّفي حركاتك»,
   «تحرّكي أقل», «اهدي ساعة», «اعملي حركة», «اعملي عطسة», «شو حركاتك؟», «أنا جاي عالبيت»,
-  «عيد ميلادي ٣ نوفمبر»), and in the app's «حركات ساندي» page under Profile (on or off, how
+  «عيد ميلادي ٣ نوفمبر»), and in the app's «حركات ساندي» page under Profile and the robot (on or off, how
   often, quiet for an hour, every move with the day it unlocks, tap one to play it, your
   birthday, your way home). To see one of her moments without waiting hours (boredom, the
   welcome, a glance, an occasion), try it now from the page or by asking («وريني الملل»).
@@ -589,8 +596,8 @@ make, change or delete one by talking, in the chat or on a call: «اعملي م
 she isn't offered them, and the app hides them. The code and your saved scenes stay for when
 there are real devices again.
 
-**Focus.** Pomodoro sessions from the app, from the «تركيز» button on Today: a ring with the time
-and what you're working on, the minutes and rounds in one line you tap to change, and this week's
+**Focus.** Pomodoro sessions from the app, from the «تركيز» button on Today or «كل إشي بعمله»:
+a ring with the time and what you're working on, the minutes and rounds in one line you tap to change, and this week's
 focus in a line on top (a session under a minute doesn't count). It can start and end a scene
 only with scenes on. The robot shows it too: the ring on her face, and a tone at the start, at
 each break and round, and at the end. You can also start, stop or ask about it by talking to her, in the chat or on a call (the

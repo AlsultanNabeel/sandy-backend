@@ -37,7 +37,6 @@ struct RobotRekeyRow: View {
                 if store.rekeying { LoadingDots() }
             }
         }
-        .buttonStyle(.plain)
         .disabled(store.rekeying)
         .smallSheet(item: $asking) { _, close in
             ConfirmCard(title: lang.s("robot.rekey.ask"), note: lang.s("robot.rekey.askNote"),

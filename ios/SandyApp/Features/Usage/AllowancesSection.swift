@@ -15,7 +15,7 @@ struct AllowancesSection: View {
         }
         if let all = store.allowances, !all.users.isEmpty {
             SandySection(lang.s("usage.owner.title")) {
-                ForEach(all.users) { row($0) }
+                CardRows(all.users, icons: false) { row($0) }
                 QuietNote(lang.s("usage.owner.note"))
             }
         }

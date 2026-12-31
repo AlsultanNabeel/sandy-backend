@@ -13,16 +13,14 @@ struct ScheduledTasksView: View {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
-            Section {
-                if store.tasks.isEmpty && !store.loading {
-                    EmptyStage(line: lang.s("tasks.empty"))
-                }
-                ForEach(store.tasks) { task in
-                    SandyListLink {
-                        ScheduledTaskView(taskId: task.id, store: store)
-                    } label: {
-                        row(task)
-                    }
+            if store.tasks.isEmpty && !store.loading {
+                EmptyStage(line: lang.s("tasks.empty"))
+            }
+            CardRows(store.tasks) { task in
+                SandyListLink {
+                    ScheduledTaskView(taskId: task.id, store: store)
+                } label: {
+                    row(task)
                 }
             }
             if let mail = store.email {
@@ -60,8 +58,10 @@ private struct EmailSection: View {
             if !mail.ready {
                 QuietNote(lang.s("tasks.notReady"))
             } else if !mail.address.isEmpty {
-                SandyRow(icon: "envelope", title: mail.address,
-                         detail: lang.s(mail.confirmed ? "tasks.confirmed" : "tasks.waiting"))
+                SandyCard {
+                    SandyRow(icon: "envelope", title: mail.address,
+                             detail: lang.s(mail.confirmed ? "tasks.confirmed" : "tasks.waiting"))
+                }
                 if !mail.confirmed {
                     Button(lang.s("tasks.sendLink")) { ask(mail.address) }
                         .buttonStyle(.sandySecond)
@@ -114,7 +114,7 @@ struct ScheduledTaskView: View {
                     about(task)
                     actions(task)
                 }
-                SandyGroup(title: lang.s("tasks.results")) {
+                PageGroup(title: lang.s("tasks.results")) {
                     if store.results.isEmpty && !store.loading { QuietNote(lang.s("tasks.noResults")) }
                     ForEach(store.results) { result in
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -124,7 +124,8 @@ struct ScheduledTaskView: View {
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.vertical, Theme.Spacing.sm)
+                        .padding(Theme.Spacing.md)
+                        .cardSurface()
                     }
                 }
             }
@@ -144,15 +145,17 @@ struct ScheduledTaskView: View {
 
     /// What it does in his words, where it stands and how it tells him.
     private func about(_ task: ScheduledTask) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             Text(task.instructions)
                 .foregroundColor(Theme.Colors.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            SandyRow(icon: "clock", title: TaskFormat.state(task, lang),
-                     detail: task.failures > 0 ? task.lastError : nil, warns: true)
-            SandyRow(icon: "bell", title: TaskFormat.how(task.way, lang))
-                .accessibilityLabel(lang.s("tasks.how") + " " + TaskFormat.how(task.way, lang))
+            SandyCard {
+                SandyRow(icon: "clock", title: TaskFormat.state(task, lang),
+                         detail: task.failures > 0 ? task.lastError : nil, warns: true)
+                SandyRow(icon: "bell", title: TaskFormat.how(task.way, lang))
+                    .accessibilityLabel(lang.s("tasks.how") + " " + TaskFormat.how(task.way, lang))
+            }
         }
     }
 

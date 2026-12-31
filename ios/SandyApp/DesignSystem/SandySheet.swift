@@ -45,7 +45,7 @@ struct SandySheet<Content: View>: View {
         HStack(spacing: Theme.Spacing.sm) {
             SheetTitle(title)
             Spacer(minLength: 0)
-            Button { dismiss() } label: { Image(systemName: "xmark").cornerButton() }
+            Button { dismiss() } label: { Image(systemName: "xmark").cornerButton(Theme.Colors.surface2) }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(lang.s("common.close"))
         }
@@ -71,7 +71,7 @@ struct SheetTitle: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(Theme.Typography.answer)
+            .font(Theme.Typography.heading)
             .foregroundColor(Theme.Colors.eye)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
@@ -79,9 +79,10 @@ struct SheetTitle: View {
 }
 
 extension View {
-    /// Her card's blue behind a sheet, its wide top corners and the handle.
+    /// Her card's blue behind a sheet, its wide top corners and the handle to pull it down by.
     func sheetLook() -> some View {
-        presentationBackground(Theme.Colors.surface1)
+        environment(\.onSheet, true)
+            .presentationBackground(Theme.Colors.surface1)
             .presentationCornerRadius(Theme.Corner.sheet)
             .presentationDragIndicator(.visible)
     }

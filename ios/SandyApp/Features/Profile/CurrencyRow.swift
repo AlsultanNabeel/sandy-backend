@@ -32,7 +32,7 @@ struct CurrencyRow: View {
         NavigationLink { CurrencyPage() } label: {
             SandyRow(icon: "banknote", title: lang.s("settings.currency"), value: Self.name(life.stats.currency ?? ""))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .task { await life.load(api: state.api) }
     }
 }
@@ -47,9 +47,11 @@ private struct CurrencyPage: View {
         let chosen = life.stats.currency ?? ""
         SandyList {
             QuietNote(lang.s("settings.currencyNote"))
-            ForEach([""] + CurrencyRow.choices(with: chosen), id: \.self) { code in
-                PickRow(title: CurrencyRow.name(code), picked: code == chosen) {
-                    life.setCurrency(api: state.api, code)
+            SandyCard(icons: false) {
+                ForEach([""] + CurrencyRow.choices(with: chosen), id: \.self) { code in
+                    PickRow(title: CurrencyRow.name(code), picked: code == chosen) {
+                        life.setCurrency(api: state.api, code)
+                    }
                 }
             }
         }

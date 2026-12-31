@@ -8,7 +8,7 @@ enum L10nIdle {
 
     static let table = L10nTable(
         ar: [
-            "title": .text("حركات ساندي"),
+            "title": .text("حركاتها لحالها"),
             "on": .text("تتحرّك بين المهام"),
             "talk": .text("تتحرّك مع كلامها بالشات والمكالمة"),
             "pace": .text("قديش"),
@@ -56,7 +56,7 @@ enum L10nIdle {
             "month10": .text("أكتوبر"), "month11": .text("نوفمبر"), "month12": .text("ديسمبر"),
         ],
         en: [
-            "title": .text("Sandy's moves"),
+            "title": .text("Her moves on her own"),
             "on": .text("Moves between tasks"),
             "talk": .text("Moves as she talks in chat and calls"),
             "pace": .text("How often"),

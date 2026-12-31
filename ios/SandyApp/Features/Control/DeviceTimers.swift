@@ -25,7 +25,7 @@ struct DeviceTimer: Identifiable, Equatable {
     }
 }
 
-/// The timers as rows: the device by its name, what it will do and when, and a cancel button.
+/// The timers as a card's rows: the device by its name, what it will do and when, and a cancel button.
 struct DeviceTimersSection: View {
     @EnvironmentObject var lang: LanguageManager
     let timers: [DeviceTimer]
@@ -33,12 +33,11 @@ struct DeviceTimersSection: View {
     let cancel: (DeviceTimer) -> Void
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            ForEach(timers) { timer in
-                SandyRow(icon: "timer", title: label(timer.device), detail: what(timer) + " · " + when(timer.at)) {
-                    Button(lang.s("control.timers.cancel")) { cancel(timer) }
-                        .buttonStyle(.sandy(.link, wide: false))
-                }
+        ForEach(timers) { timer in
+            SandyRow(icon: "timer", title: label(timer.device), detail: what(timer) + " · " + when(timer.at)) {
+                Button(lang.s("control.timers.cancel")) { cancel(timer) }
+                    .buttonStyle(.sandy(.link, wide: false))
+                    .padding(.trailing, -Theme.Spacing.md)
             }
         }
     }

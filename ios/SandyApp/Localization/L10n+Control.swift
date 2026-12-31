@@ -16,8 +16,10 @@ enum L10nControl {
 
     static let table = L10nTable(
         ar: [
+            "timers.ask": .text("طفّي %@ بعد"),
+            "timers.offLater": .text("اطفيه بوقت"),
+            "devices": .text("أجهزتك"),
             // ── Entry point + screen ──
-            "title":            .text("التحكّم بالبيت"),
             "add":              .text("ضيف"),
             "teach.title":      .text("علّمني جهاز جديد"),
             "teach.hint":       .text("بعلّم الروبوت ريموت جهازك، مكيف أو تلفزيون، زر زر. بعدها بتتحكّم فيه من هون أو بالحكي."),
@@ -37,7 +39,7 @@ enum L10nControl {
             "device.open":      .text("افتح"),
             "state.on":         .text("شغّال"),
             "state.off":        .text("مطفي"),
-            "timers.title":     .text("أوامر مأجّلة"),
+            "timers.title": .text("بمواعيد"),
             "timers.turnOn":    .text("بيشتغل"),
             "timers.turnOff":   .text("بينطفي"),
             "timers.set":       .text("بيصير %@"),
@@ -80,7 +82,7 @@ enum L10nControl {
             "dimmer.percent": .text("المستوى"),
 
             // ── Add / edit device sheet ──
-            "device.add":        .text("إضافة جهاز"),
+            "device.add": .text("ضيف جهاز"),
             "device.addTitle":   .text("جهاز جديد"),
             "device.editTitle":  .text("تعديل الجهاز"),
             "device.delete":     .text("حذف"),
@@ -163,8 +165,10 @@ enum L10nControl {
             "unknownType": .text("نوع تحكّم (%@) ما بيعرفه هاد الإصدار من التطبيق. حدّثه."),
         ],
         en: [
+            "timers.ask": .text("Turn off %@ in"),
+            "timers.offLater": .text("Turn off later"),
+            "devices": .text("Your devices"),
             // ── Entry point + screen ──
-            "title":            .text("Home control"),
             "add":              .text("Add"),
             "teach.title":      .text("Teach me a new device"),
             "teach.hint":       .text("I'll teach the robot your device's remote, an AC or a TV, one button at a time. Then you control it from here or by talking."),
@@ -184,7 +188,7 @@ enum L10nControl {
             "device.open":      .text("Open"),
             "state.on":         .text("On"),
             "state.off":        .text("Off"),
-            "timers.title":     .text("Scheduled commands"),
+            "timers.title": .text("Timed"),
             "timers.turnOn":    .text("Turns on"),
             "timers.turnOff":   .text("Turns off"),
             "timers.set":       .text("Set to %@"),
@@ -227,7 +231,7 @@ enum L10nControl {
             "dimmer.percent": .text("Level"),
 
             // ── Add / edit device sheet ──
-            "device.add":        .text("Add device"),
+            "device.add": .text("Add a device"),
             "device.addTitle":   .text("New device"),
             "device.editTitle":  .text("Edit device"),
             "device.delete":     .text("Delete"),

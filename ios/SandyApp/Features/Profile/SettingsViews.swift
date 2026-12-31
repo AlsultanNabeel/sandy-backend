@@ -111,21 +111,20 @@ struct NotificationSettingsView: View {
     var body: some View {
         SandyList {
             PermissionCard(kind: .notifications)
-            Section {
-                Toggle(lang.s("settings.reminders"), isOn: $prefs.reminders)
-                Toggle(lang.s("settings.daily"), isOn: $prefs.daily)
-                Toggle(lang.s("settings.proactive"), isOn: $prefs.proactive)
-                Toggle(lang.s("settings.question"), isOn: $prefs.question)
-                QuietNote(lang.s("settings.kindsNote"))
+            CardGroup(title: "", note: lang.s("settings.kindsNote"), icons: false) {
+                toggle("settings.reminders", $prefs.reminders)
+                toggle("settings.daily", $prefs.daily)
+                toggle("settings.proactive", $prefs.proactive)
+                toggle("settings.question", $prefs.question)
             }
-            SandySection(lang.s("settings.quiet")) {
-                Toggle(lang.s("settings.quiet"), isOn: $quiet.animation(Animation.default.reduced))
+            CardGroup(title: "", note: lang.s("settings.quietNote"), icons: false) {
+                toggle("settings.quiet", $quiet.animation(Animation.default.reduced))
                 if quiet {
-                    DatePicker(lang.s("settings.quietFrom"), selection: $start, displayedComponents: .hourAndMinute)
-                    DatePicker(lang.s("settings.quietTo"), selection: $end, displayedComponents: .hourAndMinute)
+                    clock("settings.quietFrom", $start)
+                    clock("settings.quietTo", $end)
                 }
-                QuietNote(lang.s("settings.quietNote"))
             }
+            .padding(.top, Theme.Spacing.md)
         }
         .navigationTitle(lang.s("settings.notifications"))
         .task { await load() }
@@ -133,6 +132,16 @@ struct NotificationSettingsView: View {
         .onChange(of: quiet) { apply() }
         .onChange(of: start) { apply() }
         .onChange(of: end) { apply() }
+    }
+
+    private func toggle(_ title: String, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) { SandyRow(title: lang.s(title)) }
+    }
+
+    private func clock(_ title: String, _ time: Binding<Date>) -> some View {
+        SandyRow(title: lang.s(title)) {
+            DatePicker(lang.s(title), selection: time, displayedComponents: .hourAndMinute).labelsHidden()
+        }
     }
 
     /// The server's copy wins on open (another phone may have changed it), unless a change
@@ -171,7 +180,7 @@ struct SupportView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                SandyGroup(title: lang.s("settings.feedbackTitle"), note: lang.s("settings.feedbackNote")) {
+                PageGroup(title: lang.s("settings.feedbackTitle"), note: lang.s("settings.feedbackNote")) {
                     TextField(lang.s("settings.feedbackPlaceholder"), text: $text, axis: .vertical)
                         .lineLimit(4...10)
                         .sandyField()

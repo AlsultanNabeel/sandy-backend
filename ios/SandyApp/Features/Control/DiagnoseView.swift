@@ -40,7 +40,7 @@ struct DiagnoseView: View {
     }
 
     private func boards(_ r: DiagnoseReport) -> some View {
-        SandyGroup(title: lang.s("robot.diag.boards")) {
+        CardGroup(title: lang.s("robot.diag.boards")) {
             if r.nodes.isEmpty { line("exclamationmark.circle", lang.s("robot.diag.noBoards"), Theme.Colors.warning) }
             ForEach(r.nodes, id: \.nodeId) { n in
                 line(n.online == true ? "checkmark" : "exclamationmark.circle",
@@ -53,7 +53,7 @@ struct DiagnoseView: View {
 
     private func checks(_ r: DiagnoseReport) -> some View {
         let c = r.checks
-        return SandyGroup(title: lang.s("robot.diag.parts")) {
+        return CardGroup(title: lang.s("robot.diag.parts")) {
             if c.declaredButNoCatalogueEntry.isEmpty && c.catalogueHasButBoardNeverDeclared.isEmpty {
                 line("checkmark", lang.s("robot.diag.allKnown"), Theme.Colors.ice)
             }
@@ -76,14 +76,14 @@ struct DiagnoseView: View {
     }
 
     private func line(_ icon: String, _ text: String, _ color: Color) -> some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            Image(systemName: icon).symbol(Theme.Icon.md).foregroundColor(color).frame(width: 28)
+        HStack(alignment: .top, spacing: Theme.Spacing.gap) {
+            Image(systemName: icon).symbol(Theme.Icon.md).foregroundColor(color).frame(width: SandyCardLine.icon)
                 .accessibilityHidden(true)
             Text(text)
                 .foregroundColor(Theme.Colors.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, Theme.Spacing.xs)
+        .padding(.vertical, Theme.Spacing.gap)
         .accessibilityElement(children: .combine)
     }
 }

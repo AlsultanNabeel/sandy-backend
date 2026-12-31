@@ -7,7 +7,7 @@ enum L10nBrowser {
 
     static let table = L10nTable(
         ar: [
-            "title": .text("المتصفح"),
+            "title": .text("المواقع"),
             "sites": .text("المواقع اللي ساندي داخلة فيها"),
             "empty": .text("لسا ما في مواقع. ضيف واحد من «ضيف موقع»، أو لما ساندي تفتح صفحة بدها دخول بتبعتلك رابط تسجّل منه بإيدك."),
             "addSite": .text("ضيف موقع"),
@@ -55,7 +55,7 @@ enum L10nBrowser {
             "saveFailed": .text("ما زبط هلّق، جرّب كمان شوي."),
         ],
         en: [
-            "title": .text("Browser"),
+            "title": .text("Sites"),
             "sites": .text("Sites Sandy is signed in to"),
             "empty": .text("No sites yet. Add one with «Add a site», or when Sandy opens a page that needs signing in she sends you a link to sign in yourself."),
             "addSite": .text("Add a site"),
