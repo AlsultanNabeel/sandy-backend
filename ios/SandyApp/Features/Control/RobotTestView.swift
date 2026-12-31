@@ -76,17 +76,19 @@ struct RobotTestView: View {
     // ── المايكات ─────────────────────────────────────────────────────────────
 
     private var micSection: some View {
-        SandyGroup(title: lang.s("robot.test.mics")) {
+        PageGroup(title: lang.s("robot.test.mics")) {
 
             QuietNote(lang.s("robot.test.mics.hint"))
 
             if tele?.hasMicReadings == true {
-                micMeter(title: lang.s("robot.test.mic.left"),
-                         level: tele?.micLeft ?? 0,
-                         muted: tele?.micLeftMuted ?? false)
-                micMeter(title: lang.s("robot.test.mic.right"),
-                         level: tele?.micRight ?? 0,
-                         muted: tele?.micRightMuted ?? false)
+                SandyCard(icons: false) {
+                    micMeter(title: lang.s("robot.test.mic.left"),
+                             level: tele?.micLeft ?? 0,
+                             muted: tele?.micLeftMuted ?? false)
+                    micMeter(title: lang.s("robot.test.mic.right"),
+                             level: tele?.micRight ?? 0,
+                             muted: tele?.micRightMuted ?? false)
+                }
             } else {
                 // ولا قراءة وصلت. غالبًا فيرموير أقدم من هاي الميزة — نقولها
                 // بدل ما نرسم مقياسين ساكنين ع صفر ونخلي المستخدم يستنتج غلط.
@@ -116,8 +118,9 @@ struct RobotTestView: View {
             }
 
             FillLine(share: muted ? 0 : Double(min(100, max(0, level))) / 100)
-            .animation(Animation.easeOut(duration: 0.25).reduced, value: level)
+                .animation(Animation.easeOut(duration: 0.25).reduced, value: level)
         }
+        .padding(.vertical, Theme.Spacing.gap)
         // شريط بلا وصف = «صورة» بصوت القارئ، والمقياس هو كل معنى هاي الشاشة.
         // بنجمّع السطر كله بعنصر واحد بقيمة منطوقة، فالأعمى بيقدر يعمل نفس
         // الفحص: يكتم واحد، يحكي، ويسمع الرقم التاني بيتغيّر.
@@ -130,7 +133,7 @@ struct RobotTestView: View {
     // ── السماعة ──────────────────────────────────────────────────────────────
 
     private var speakerSection: some View {
-        SandyGroup(title: lang.s("robot.test.speaker")) {
+        PageGroup(title: lang.s("robot.test.speaker")) {
             QuietNote(lang.s("robot.test.speaker.hint"))
             deviceRow(Part.volume)
             deviceRow(Part.speakerTest)
@@ -140,7 +143,7 @@ struct RobotTestView: View {
     // ── الوش والرقبة ─────────────────────────────────────────────────────────
 
     private var faceSection: some View {
-        SandyGroup(title: lang.s("robot.test.body")) {
+        PageGroup(title: lang.s("robot.test.body")) {
             chips(Part.face, title: "robot.control.face", prefix: "mood", fallback: SandyMood.all)
             // الرقبة: الخط بيوصلها لزاوية، والحركات بتخليها تعني إشي. التنين
             // فوق بعض قصدًا — «لف الراس ٦٠ درجة» و«أومي» تنين طلبين ع نفس
@@ -163,7 +166,7 @@ struct RobotTestView: View {
     private var otherSection: some View {
         let rest = Self.unplaced(store.robotDevices)
         if !rest.isEmpty {
-            SandyGroup(title: lang.s("robot.control.other")) {
+            PageGroup(title: lang.s("robot.control.other")) {
                 ForEach(rest) { device in DeviceCard(device: device, store: store) }
             }
         }
