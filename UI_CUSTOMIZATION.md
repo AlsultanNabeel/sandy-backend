@@ -12,9 +12,9 @@ This is how it works and why it is shaped so (owner's request, 20 Dec 2026). The
 
 ### 1.1 Navigation
 
-`MainTabView` holds three tabs, each its own `NavigationStack`: «اليوم» (`TodayView`), Sandy
-(`ChatView`) and My Life (`LifeView`, which is `LogView(isLife: true)`). Profile is a sheet from
-the corner of «اليوم». Every other screen is pushed from one of those with a `NavigationLink`
+`MainTabView` holds four tabs, each its own `NavigationStack`: «اليوم» (`TodayView`), Sandy
+(`ChatView`), Home (`ControlView`) and My Life (`LifeView`). Profile is pushed from the same corner
+of all four. Every other screen is pushed from one of those with a `NavigationLink`
 whose destination is built in place (no path binding), or opened as a sheet from a deep link,
 a notification or Spotlight (`notifs.pendingRoute`, `DeepLinkRouter`). Tapping a tab that has a
 screen pushed rebuilds its stack (`resets`).
@@ -27,9 +27,9 @@ shared between pages.
 
 | Screen | What it is | Eligible as a page? |
 | --- | --- | --- |
-| «باقي اليوم» `RestOfDayPage`, behind «اليوم» (`TodayView`: Sandy and the next thing) | 7 parts (`sandy_line`, `waiting`, `up_next`, `rest_of_day`, `anytime`, `habits`, `spent`), drawn by key, and three shortcuts to start with (Focus, Home, the robot) | Yes, built-in page `today` |
+| «اليوم» `TodayView`, under her, the field and the four ways in | 7 parts (`sandy_line`, `waiting`, `up_next`, `rest_of_day`, `anytime`, `habits`, `spent`), drawn by key, and three shortcuts to start with (Focus, Home, the robot) | Yes, built-in page `today` |
 | Home control `ControlView` | 5 parts (`devices`, `timers`, `robot`, `scenes`, `boards`), drawn by key | Yes, built-in page `home` |
-| My Life `LogView(isLife:)` | a filtered, searchable day-by-day log with cards on top | Yes, built-in page `life`: a canvas above the log. The log itself is one scrolling list with its own filters and search and is not split into components (see 7.3) |
+| My Life `LifeView` | his spending, lists and what he keeps, searched from the top | Yes, built-in page `life`: a canvas under them. The log is a page of its own, one scrolling list with its own filters and search, and is not split into components (see 7.3) |
 | Chat `ChatView` | the conversation | No: its layout is the conversation |
 | Profile, settings, account | system screens | No: a safety line (sign-out, delete) stays where he expects it |
 | Feature screens (Focus, Weather, Photos, Tables, Browser...) | leaf screens with one job | No as pages; yes as components (a shortcut that opens them) |
@@ -39,7 +39,7 @@ shared between pages.
 
 | Kind | Refs | State it needs | Drawn by |
 | --- | --- | --- | --- |
-| `section` | the 12 keys above. Keys are unique across screens, so a key alone says which screen family it belongs to | the family's stores: Today parts read `ItemsStore` (tasks, habits), `SchedulesStore`, `DailyNudgeStore`, `WeatherStore`, `LogStore(expense)`, `HubStore`; Home parts read `DevicesStore`, device timers, `RobotStore` (scenes), boards | `RestOfDayPage` (`DayPart`) and `ControlView`, whole or one part at a time (1.5) |
+| `section` | the 12 keys above. Keys are unique across screens, so a key alone says which screen family it belongs to | the family's stores: Today parts read `ItemsStore` (tasks, habits), `SchedulesStore`, `DailyNudgeStore`, `WeatherStore`, `LogStore(expense)`, `HubStore`; Home parts read `DevicesStore`, device timers, `RobotStore` (scenes), boards | `TodayView` (`DayPart`) and `ControlView`, whole or one part at a time (1.5) |
 | `feature` | 18 shortcuts (`focus`, `focus_history`, `home`, `robot`, `weather`, `photos`, `reminders`, `expenses`, `tasks`, `people`, `skills`, `rules`, `suggestions`, `idle`, `browser`, `listen`, `tables`, `persona`) | `AppState` switches (a feature switched off is not shown or offered) | `ShortcutFace` |
 | `device` | any of his devices by name | `DevicesStore` | `DeviceTile` through `DeviceTileRows` |
 | `page` | a custom page id | the layout itself | `ShortcutFace`: a link that opens the page |
@@ -245,7 +245,7 @@ it through its call.
 2. **Whole-document saves with a revision** instead of operation logs: a document is a few
    kilobytes, one user edits it, and a whole document is always valid after a clean.
 3. **My Life's log** stays one list: splitting a filtered, searchable feed into movable pieces
-   would break its search and filters. Its page is the canvas above the log.
+   would break its search and filters. My Life's page is the canvas under his lists.
 
 ## 8. Performance and testing
 
