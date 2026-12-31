@@ -16,8 +16,8 @@ CATALOG = (LAYOUT / "Engine" / "ComponentCatalog.swift").read_text(encoding="utf
 VIEWS = (LAYOUT / "ComponentViews.swift").read_text(encoding="utf-8")
 STORE = (LAYOUT / "LayoutStore.swift").read_text(encoding="utf-8")
 TODAY = (APP / "Features" / "Today" / "TodayView.swift").read_text(encoding="utf-8")
-# «باقي اليوم», the page itself; TodayView shows its one large thing and draws a part put elsewhere.
-DAY = (APP / "Features" / "Today" / "RestOfDayPage.swift").read_text(encoding="utf-8")
+# Today's parts, which TodayView arranges and other pages can hold too.
+DAY = (APP / "Features" / "Today" / "DayParts.swift").read_text(encoding="utf-8")
 CONTROL = (APP / "Features" / "Control" / "ControlView.swift").read_text(encoding="utf-8")
 LIFE = (APP / "Features" / "Life" / "LifeView.swift").read_text(encoding="utf-8")
 API = (APP / "Core" / "Networking" / "APIClient+Layout.swift").read_text(encoding="utf-8")
@@ -75,11 +75,11 @@ def _cases(src: str, start: str) -> set:
 def test_each_built_in_page_draws_all_its_parts_through_the_canvas():
     assert _cases(DAY, "struct DayPart: View") == set(SL.SECTIONS["today"])
     assert _cases(CONTROL, "private func sectionView(") == set(SL.SECTIONS["home"])
-    for src, page in ((DAY, "today"), (CONTROL, "home"), (LIFE, "life")):
+    for src, page in ((TODAY, "today"), (CONTROL, "home"), (LIFE, "life")):
         assert f'LayoutStore.shared.model("{page}")' in src
         assert f'PageEditor(pageID: "{page}")' in src
         assert f'family: "{page}"' in src
-    assert "LifePageCanvas()" in (APP / "Features" / "Blocks" / "LogView.swift").read_text(encoding="utf-8")
+    assert "LifePageCanvas()" in LIFE
 
 
 def test_a_part_of_one_page_is_drawn_on_another_by_its_own_page():

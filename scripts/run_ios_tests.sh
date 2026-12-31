@@ -1,11 +1,12 @@
 #!/bin/zsh
-# Runs the app's unit tests on a simulator and always keeps what happened, pass or fail:
+# Runs the app's tests on a simulator and always keeps what happened, pass or fail:
 #   ios/test-results/<date-time>/log.txt          the whole xcodebuild output
 #   ios/test-results/<date-time>/result.xcresult  the result bundle (open it in Xcode)
 #   ios/test-results/<date-time>/failures.txt     each failed test by name, with its message
 # ios/test-results/latest points at the newest run.
 #
-#   scripts/run_ios_tests.sh                                      every SandyAppTests test
+#   scripts/run_ios_tests.sh                                      every SandyAppTests test, and the
+#                                                                 walks through the app (WalkTests)
 #   scripts/run_ios_tests.sh -only-testing:SandyAppTests/OutboxTests   just some
 # SANDY_SIM picks the simulator (default: iPhone 16 Pro).
 set -u
@@ -14,7 +15,7 @@ results=$root/ios/test-results
 out=$results/$(date +%Y-%m-%d_%H-%M-%S)
 mkdir -p $out
 
-(( $# )) || set -- -only-testing:SandyAppTests
+(( $# )) || set -- -only-testing:SandyAppTests -only-testing:SandyAppUITests/WalkTests
 app=(-project $root/ios/SandyApp.xcodeproj -scheme SandyApp
      -destination "platform=iOS Simulator,name=${SANDY_SIM:-iPhone 16 Pro}")
 # CI throws the build away: no index for an editor. A laptop keeps it, Xcode shares the build.
