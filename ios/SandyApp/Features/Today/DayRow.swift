@@ -61,9 +61,9 @@ struct DayRow: View {
 
     private func row(late: Bool) -> some View {
         TickRow(text: source.text, icon: source.canFinish ? nil : "repeat", ticking: $ticking,
-                tick: { day.done(source, api: state.api) }, open: open) {
+                tick: { day.done(source, api: state.api) }, open: open, end: {
             RowMarks(time: date.map(Self.time), late: late, important: source.isImportant)
-        }
+        })
         .contextMenu { menu }
         .rowAccessibility(label: label(late: late), value: source.canFinish ? lang.s("a11y.notDone") : "",
                           hint: lang.s("a11y.rowHint"), open: open, actions: actions)

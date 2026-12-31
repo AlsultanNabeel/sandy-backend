@@ -7,6 +7,7 @@ enum L10nToday {
 
     static let table = L10nTable(
         ar: [
+            "shopping": .text("التسوق"),
             "reading": .text("لحظة، عم شوف يومك"),
             "restHabits": .text("وبهيك بكون يومك خلص"),
             "habitsLeft": .text("ضايلة عادة وحدة|ضايلين عادتين|ضايل %@ عادات|ضايل %@ عادة"),
@@ -57,6 +58,7 @@ enum L10nToday {
             "habit": .text("عادة"),
         ],
         en: [
+            "shopping": .text("Shopping"),
             "reading": .text("One moment, reading your day"),
             "restHabits": .text("And then your day is done"),
             "habitsLeft": .text("%@ habit left|%@ habits left"),
