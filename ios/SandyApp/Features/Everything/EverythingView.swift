@@ -81,7 +81,7 @@ struct Ability: Identifiable, Hashable {
                  Ability(id: "weather", icon: "cloud.sun"), Ability(id: "future", icon: "envelope")]),
         ("money", [Ability(id: "spending", icon: "creditcard"),
                    Ability(id: "receipt", icon: "doc.text.viewfinder", hasPage: false)]),
-        ("home", [Ability(id: "devices", icon: "house"), Ability(id: "robot", icon: "face.smiling"),
+        ("home", [Ability(id: "devices", icon: "house"), Ability(id: "robot", icon: RowIcon.her),
                   Ability(id: "radio", icon: "radio", hasPage: false)]),
         ("work", [Ability(id: "research", icon: "magnifyingglass", hasPage: false), Ability(id: "forms", icon: "safari"),
                   Ability(id: "tasks", icon: "checklist"), Ability(id: "services", icon: "link"),

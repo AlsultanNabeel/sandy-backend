@@ -44,6 +44,11 @@ final class StagedAnswers: URLProtocol {
             row["status"] = "pending"
             added[key(url.path, row["list"] as? String), default: []].append(row)
         }
+        // «after POST …»: what the reads answer from then on.
+        if let after = answers["after " + asked],
+           let now = try? JSONDecoder().decode([String: String].self, from: Data(after.utf8)) {
+            answers.merge(now) { _, new in new }
+        }
         let body = Data((answers[key(asked, list)] ?? answers[asked] ?? "{}").utf8)
         guard asked.hasPrefix("GET"), let new = added[key(url.path, list)], var kept = object(body) else { return body }
         kept["items"] = (kept["items"] as? [[String: Any]] ?? []) + new

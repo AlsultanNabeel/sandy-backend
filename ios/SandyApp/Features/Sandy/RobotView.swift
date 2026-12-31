@@ -56,7 +56,7 @@ struct RobotView: View {
             RobotNotices(store: store, node: node)
             SandyCard {
                 if store.face != nil || devices.part(RobotPart.screen) != nil {
-                    row("face.smiling", "robot.control.face",
+                    row(RowIcon.her, "robot.control.face",
                         value: RobotMoods.label("mood", store.displayMood, lang)) {
                         RobotFacePage(store: store, devices: devices)
                     }

@@ -19,7 +19,7 @@ final class WalkTests: XCTestCase {
         XCTAssertTrue(ask.waitForExistence(timeout: 20), "no field on Today")
         ask.tap()
         ask.typeText("What is on today")
-        app.buttons["send"].tap()
+        app.buttons["send"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Only the bank at four."].waitForExistence(timeout: 20),
                       "her answer is not in the chat")
     }
@@ -40,7 +40,7 @@ final class WalkTests: XCTestCase {
     @MainActor
     func testAddingToAListFromToday() {
         open(Self.home)
-        app.buttons["Shopping"].firstMatch.tap()
+        tap("Shopping")
         let add = app.textFields["add"]
         XCTAssertTrue(add.waitForExistence(timeout: 20), "no line to add with")
         XCTAssertTrue(app.staticTexts["Milk"].exists || app.buttons["Milk"].exists, "his list did not come")
@@ -66,7 +66,7 @@ final class WalkTests: XCTestCase {
     @MainActor
     func testAddingAReminderFromToday() {
         open(Self.home)
-        app.buttons["Reminders"].firstMatch.tap()
+        tap("Reminders")
         let add = app.navigationBars.buttons["Add"]
         XCTAssertTrue(add.waitForExistence(timeout: 20), "no way to add a reminder")
         add.tap()
@@ -114,6 +114,13 @@ final class WalkTests: XCTestCase {
         for title in ["Allow", "OK"] where alert.buttons[title].exists { return alert.buttons[title].tap() }
     }
 
+    /// One of the four ways in under the field, once it is there.
+    @MainActor
+    private func tap(_ way: String) {
+        XCTAssertTrue(app.buttons[way].firstMatch.waitForExistence(timeout: 20), "no «\(way)» on Today")
+        app.buttons[way].firstMatch.tap()
+    }
+
     /// A row by its words, whatever kind of element it came out as.
     @MainActor
     private func anything(_ words: String) -> XCUIElement {
@@ -135,15 +142,22 @@ final class WalkTests: XCTestCase {
 
     private static let empty = [String: String]()
 
+    private static func lamp(_ state: String) -> String {
+        #"""
+        {"items": [{"name": "lamp", "label": "Desk lamp", "room": "", "control_type": "switch",
+                    "state": "\#(state)", "online": true,
+                    "transport": {"kind": "node", "node_id": "n1", "output": "relay"}}]}
+        """#
+    }
+
     private static let home = [
         "GET /api/items?list=shopping":
             #"{"items": [{"id": "s1", "list": "shopping", "text": "Milk", "done": false}]}"#,
         "GET /api/items?list=tasks":
             #"{"items": [{"id": "t1", "list": "tasks", "text": "Tidy the wardrobe", "done": false}]}"#,
-        "GET /api/devices": #"""
-        {"items": [{"name": "lamp", "label": "Desk lamp", "room": "", "control_type": "switch", "state": "off",
-                    "online": true, "transport": {"kind": "node", "node_id": "n1", "output": "relay"}}]}
-        """#,
+        "GET /api/devices": lamp("off"),
+        "after POST /api/devices/lamp/control": (try? JSONEncoder().encode(["GET /api/devices": lamp("on")]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "",
         "GET /api/nodes": #"{"items": [{"node_id": "n1", "label": "Plug", "online": true, "capabilities": []}]}"#,
         "POST /api/devices/lamp/control": #"{"ok": true, "state": "on"}"#,
         "POST /api/agent/stream": """

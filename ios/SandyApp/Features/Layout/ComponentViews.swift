@@ -26,7 +26,7 @@ enum LayoutCatalog {
     static func icon(_ feature: String) -> String { icons[feature] ?? "square.grid.2x2" }
 
     private static let icons: [String: String] = [
-        "focus": "target", "focus_history": "chart.bar", "home": "house", "robot": "face.smiling",
+        "focus": "target", "focus_history": "chart.bar", "home": "house", "robot": RowIcon.her,
         "weather": "cloud.sun", "photos": "photo.on.rectangle", "reminders": "bell", "expenses": "creditcard",
         "tasks": "checklist", "people": "person.2", "skills": "book.pages", "rules": "text.badge.checkmark",
         "suggestions": "lightbulb", "idle": "sparkles", "browser": "safari", "listen": "ear",
@@ -169,7 +169,7 @@ struct ShortcutFace: View {
     }
 
     private var symbol: some View {
-        Image(systemName: icon).symbol(glyph).foregroundColor(Theme.Colors.ice)
+        RowIcon(name: icon, size: glyph).foregroundColor(Theme.Colors.ice)
     }
 
     private func name(_ font: Font) -> some View {

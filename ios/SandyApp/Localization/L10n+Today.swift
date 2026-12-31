@@ -81,7 +81,7 @@ enum L10nToday {
             "afternoon": .text("Good afternoon"),
             "morning": .text("Good morning"),
             "hello": .text("Hello"),
-            "ask": .text("What do you need? Write to me"),
+            "ask": .text("What do you need?"),
             "suggest.morning": .items(["What's on today?", "Remind me to", "Add a task", "I need to buy"]),
             "suggest.afternoon": .items(["I spent", "Remind me to", "I need to buy", "Look up"]),
             "suggest.evening": .items(["How did today go?", "I spent", "I read", "Tomorrow I need to"]),

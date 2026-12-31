@@ -15,11 +15,9 @@ struct SandyRow<End: View>: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.gap) {
             if let icon {
-                Image(systemName: icon)
-                    .symbol(Theme.Icon.md)
+                RowIcon(name: icon, size: Theme.Icon.md)
                     .foregroundColor(Theme.Colors.ice)
                     .frame(width: SandyCardLine.icon)
-                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: title)
@@ -41,6 +39,23 @@ struct SandyRow<End: View>: View {
         .padding(.vertical, Theme.Spacing.sm)
         .frame(minHeight: 56)
         .contentShape(Rectangle())
+    }
+}
+
+/// What a row, a tile or a shortcut is, as a picture: a symbol, always in outline, or her own head
+/// where it is about her robot.
+struct RowIcon: View {
+    static let her = "sandy"
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if name == Self.her { SandyMark(width: size * 1.2) } else {
+                Image(systemName: name.hasSuffix(".fill") ? String(name.dropLast(5)) : name).symbol(size)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

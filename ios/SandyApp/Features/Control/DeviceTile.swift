@@ -257,7 +257,7 @@ struct DeviceTile: View {
             }
         case "cover": return "blinds.horizontal.closed"
         case "media": return "play.rectangle"
-        case "enum": return device.name == SandyMood.Device.face ? "face.smiling" : "slider.horizontal.3"
+        case "enum": return device.name == SandyMood.Device.face ? RowIcon.her : "slider.horizontal.3"
         case "ir": return "av.remote"
         case "text": return "text.bubble"
         default: return "switch.2"
@@ -299,12 +299,10 @@ struct TileBadge: View {
     var on = false
 
     var body: some View {
-        Image(systemName: icon)
-            .symbol(20)
+        RowIcon(name: icon, size: 20)
             .foregroundColor(on ? Theme.Colors.eye : Theme.Colors.ice)
             .frame(width: 36, height: 36)
             .background(Circle().fill(on ? Theme.Colors.body : Theme.Colors.surface2))
-            .accessibilityHidden(true)
     }
 }
 

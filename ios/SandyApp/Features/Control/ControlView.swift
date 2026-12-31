@@ -230,7 +230,7 @@ struct ControlView: View {
             let there = store.robotDevices.contains(where: \.online)
             SandyCard {
                 NavigationLink { RobotView() } label: {
-                    SandyRow(icon: "face.smiling", title: lang.s("tabs.robot"),
+                    SandyRow(icon: RowIcon.her, title: lang.s("tabs.robot"),
                              value: lang.s(there ? "control.online" : "control.offline"))
                 }
                 .buttonStyle(.row)

@@ -28,6 +28,11 @@ enum NavigationLook {
         bar.compactAppearance = scrolled
         bar.tintColor = UIColor(Theme.Colors.ice)
 
+        // The search under a title: one of her fields.
+        let search = UITextField.appearance(whenContainedInInstancesOf: [UISearchBar.self])
+        search.backgroundColor = UIColor(Theme.Colors.surface1)
+        search.textColor = UIColor(Theme.Colors.text)
+
         let tabs = UITabBarAppearance()
         tabs.configureWithOpaqueBackground()
         tabs.backgroundColor = UIColor(Theme.Colors.bar)
