@@ -46,26 +46,30 @@ struct ChatHistoryPage: View {
                 QuietNote(lang.s("chat.historyEmpty"))
             }
             ForEach(grouped, id: \.0) { bucket, convs in
-                SandySection(lang.s("chat.\(bucket)")) { ForEach(convs) { conversation($0) } }
+                SandySection(lang.s("chat.\(bucket)")) { CardRows(convs, icons: false) { conversation($0) } }
             }
             SandySection(lang.s("chat.howSheAnswers")) {
                 Toggle(isOn: $voiceReplies) { SandyRow(icon: "speaker.wave.2", title: lang.s("chat.readAloud")) }
+                    .cardRow(last: false)
                 Toggle(isOn: Binding(get: { robot.on }, set: { _ in Task { await robot.toggle(api: state.api) } })) {
                     SandyRow(icon: "hifispeaker", title: lang.s("chat.robotVoice.turnOn"))
                 }
                 .disabled(robot.saving)
+                .cardRow(first: false)
             }
         } else if searched == typed, hits.isEmpty {
             EmptyStage(line: lang.s("chat.searchEmpty"), mood: "curious")
         } else {
-            ForEach(hits) { h in
+            CardRows(hits, icons: false) { h in
                 Button { open(h.id) } label: { SandyRow(title: named(h.title), detail: h.snippet) }
+                    .buttonStyle(.row)
             }
         }
     }
 
     private func conversation(_ c: ConversationMeta) -> some View {
         Button { open(c.id) } label: { SandyRow(title: named(c.title)) }
+            .buttonStyle(.row)
             .task { await store.loadOlder(api: state.api, after: c.id) }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) { delete(c) }
             .swipeActions(edge: .leading) { rename(c).tint(Theme.Colors.body) }

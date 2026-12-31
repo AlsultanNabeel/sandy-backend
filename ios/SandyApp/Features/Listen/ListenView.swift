@@ -15,18 +15,13 @@ struct ListenView: View {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice)
             }
-            Section {
-                if store.sessions.isEmpty && !store.loading {
-                    EmptyStage(line: lang.s("listen.empty"))
-                }
-                ForEach(store.sessions) { session in
-                    row(session)
-                        .contentShape(Rectangle())
-                        .onTapGesture { open = session }
-                        .accessibilityAddTraits(.isButton)
-                }
-                QuietNote(lang.s("listen.kept"))
+            if store.sessions.isEmpty && !store.loading {
+                EmptyStage(line: lang.s("listen.empty"))
             }
+            CardRows(store.sessions) { session in
+                Button { open = session } label: { row(session) }.buttonStyle(.row)
+            }
+            QuietNote(lang.s("listen.kept"))
         }
         .overlay { if store.loading && store.sessions.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("listen.title"))
@@ -93,7 +88,7 @@ private struct ListenSessionSheet: View {
             }
             if !shown.points.isEmpty {
                 SandyGroup(title: lang.s("listen.points")) {
-                    ForEach(shown.points, id: \.self) { SandyRow(title: "• " + $0) }
+                    SandyCard(icons: false) { ForEach(shown.points, id: \.self) { SandyRow(title: $0) } }
                 }
             }
             if !shown.tasks.isEmpty { tasks }
@@ -105,15 +100,18 @@ private struct ListenSessionSheet: View {
 
     private var tasks: some View {
         SandyGroup(title: lang.s("listen.tasks")) {
-            ForEach(shown.tasks) { task in
-                SandyRow(icon: task.added ? "checkmark" : "circle",
-                         title: task.due.isEmpty ? task.text : task.text + " (" + task.due + ")", dimmed: task.added) {
-                    if !task.added {
-                        Button(lang.s("listen.addOne")) {
-                            run { try await state.api.addListenTasks(id: session.id, which: [task.n]) }
+            SandyCard {
+                ForEach(shown.tasks) { task in
+                    SandyRow(icon: task.added ? "checkmark" : "circle",
+                             title: task.due.isEmpty ? task.text : task.text + " (" + task.due + ")",
+                             dimmed: task.added) {
+                        if !task.added {
+                            Button(lang.s("listen.addOne")) {
+                                run { try await state.api.addListenTasks(id: session.id, which: [task.n]) }
+                            }
+                            .buttonStyle(.sandy(.link, wide: false))
+                            .disabled(store.working)
                         }
-                        .buttonStyle(.sandy(.link, wide: false))
-                        .disabled(store.working)
                     }
                 }
             }

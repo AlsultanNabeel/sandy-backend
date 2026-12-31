@@ -42,7 +42,7 @@ extension ChatView {
             AttachButton(composer: composer)
             if inputFocused {
                 Button(action: dismissKeyboard) {
-                    Image(systemName: "keyboard.chevron.compact.down").cornerButton()
+                    Image(systemName: "keyboard.chevron.compact.down").bareButton()
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(lang.s("common.done"))
@@ -64,16 +64,13 @@ extension ChatView {
         .writingField(inputFocused, leading: Theme.Spacing.xs)
     }
 
-    /// The one round button at the field's end: stops a reply on its way (keeping what already
-    /// arrived), sends what is written, or calls her when nothing is.
+    /// The one button at the field's end: stops a reply on its way (keeping what already arrived),
+    /// sends what is written, or calls her when nothing is.
     @ViewBuilder private var mainButton: some View {
         if store.replying {
             round("stop", "a11y.stop") { store.stop(api: state.api) }
         } else if trimmedInput.isEmpty && composer.items.isEmpty {
-            round("mic", "chat.liveCall") {
-                dismissKeyboard()
-                showLive = true
-            }
+            TalkButton(place: "sandy")
         } else {
             // إصلاح (3): مستحيل ترسل رسالة فاضية — الزر معطّل ما لم يوجد نص فعلي.
             round("arrow.up", "chat.send", action: send)
@@ -100,7 +97,8 @@ extension ChatView {
         // Equatable row: a streamed chunk re-renders only the growing bubble.
         ChatBubbleRow(isUser: m.role == "user", text: m.role == "user" ? m.text : m.parts.shownText(m.text),
                       failed: m.failed, attachments: m.attachments,
-                      liveJob: m.liveJob, boards: m.boards, jobs: m.jobs, large: newest && m.isShort)
+                      liveJob: m.liveJob, boards: m.boards, jobs: m.jobs,
+                      mood: newest ? (store.replying ? "speaking" : "idle") : nil)
             .equatable()
             .contentShape(Rectangle())
             .onLongPressGesture {
@@ -117,6 +115,7 @@ extension ChatView {
                 if case .send = part { speech.stopSpeaking() }
                 speak { await tapped(part, on: m.id) }
             }
+            .padding(.leading, ChatBubbleRow.beside)
         }
         if m.role == "sandy", let heard = m.robotVoice {
             under(lang.s(heard.lineKey), heard.spoken ? "hifispeaker" : "hifispeaker.slash")
@@ -133,6 +132,7 @@ extension ChatView {
             .foregroundColor(Theme.Colors.quiet)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, ChatBubbleRow.beside)
     }
 
     private func tapped(_ part: ChatPart, on id: UUID) async -> String? {
@@ -189,7 +189,7 @@ extension ChatView {
     }
 
     /// Runs a send and reads the reply aloud when voice replies are on.
-    private func speak(_ run: @escaping () async -> String?) {
+    func speak(_ run: @escaping () async -> String?) {
         Task {
             let reply = await run()
             // Said by the robot already: the phone does not say it a second time.
@@ -199,6 +199,16 @@ extension ChatView {
                 }
             }
         }
+    }
+
+    /// Something said to her with one tap. While a reply is on its way it waits in the field.
+    func say(_ words: String) {
+        guard !store.sending, !store.replying else {
+            input = words
+            return
+        }
+        speech.stopSpeaking()
+        speak { await store.send(api: state.api, text: words, attachments: [], picks: []) }
     }
 
     // MARK: - الأفعال
@@ -287,27 +297,30 @@ struct MessageActions: View {
     private var free: Bool { !store.replying && !store.stopping }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SheetTitle(lang.s(message.role == "sandy" ? "chat.herAnswer" : "chat.yourLine"))
-            row("chat.copy", "doc.on.doc") { UIPasteboard.general.string = chat.words(message) }
-            ShareLink(item: chat.words(message)) {
-                SandyRow(icon: "square.and.arrow.up", title: lang.s("chat.share"))
+            SandyCard { actions }.buttonStyle(.rowAction)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        row("chat.copy", "doc.on.doc") { UIPasteboard.general.string = chat.words(message) }
+        ShareLink(item: chat.words(message)) {
+            SandyRow(icon: "square.and.arrow.up", title: lang.s("chat.share"))
+        }
+        row("chat.selectText", "text.cursor") { chat.selecting = SelectableMessage(text: chat.words(message)) }
+        if message.role == "sandy" {
+            if free, message.id == store.messages.last?.id {
+                row("chat.regenerate", "arrow.clockwise") { chat.regenerate() }
             }
-            row("chat.selectText", "text.cursor") { chat.selecting = SelectableMessage(text: chat.words(message)) }
-            if message.role == "sandy" {
-                if free, message.id == store.messages.last?.id {
-                    row("chat.regenerate", "arrow.clockwise") { chat.regenerate() }
-                }
-                row(robot.on ? "chat.robotVoice.turnOff" : "chat.robotVoice.turnOn", "hifispeaker") {
-                    Task { await robot.toggle(api: state.api) }
-                }
-            }
-            if free, store.canEdit(message) { row("chat.editMessage", "pencil") { chat.edit(message) } }
-            if free, message.offlineSince != nil {
-                row("chat.offline.delete", "trash") { store.dropWaiting(state.api, message) }
+            row(robot.on ? "chat.robotVoice.turnOff" : "chat.robotVoice.turnOn", "hifispeaker") {
+                Task { await robot.toggle(api: state.api) }
             }
         }
-        .buttonStyle(PressScale())
+        if free, store.canEdit(message) { row("chat.editMessage", "pencil") { chat.edit(message) } }
+        if free, message.offlineSince != nil {
+            row("chat.offline.delete", "trash") { store.dropWaiting(state.api, message) }
+        }
     }
 
     private func row(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View {

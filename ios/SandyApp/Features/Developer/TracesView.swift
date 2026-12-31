@@ -13,7 +13,7 @@ struct TracesView: View {
             } else if store.traces.isEmpty && !store.loading {
                 Text(lang.s("developer.tracesEmpty")).foregroundColor(Theme.Colors.quiet)
             }
-            ForEach(store.traces) { trace in
+            CardRows(store.traces, icons: false) { trace in
                 SandyListLink { TraceDetailView(id: trace.id) } label: { TraceRow(trace: trace) }
             }
         }
@@ -50,6 +50,7 @@ private struct TraceRow: View {
             .font(Theme.Typography.quiet)
             .foregroundColor(Theme.Colors.quiet)
         }
+        .padding(.vertical, Theme.Spacing.sm)
     }
 }
 
@@ -67,12 +68,15 @@ struct TraceDetailView: View {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
             if let t = store.opened {
-                Section {
-                    LabeledContent(lang.s("developer.\(t.source)"), value: t.routedBy)
-                    LabeledContent(TraceFormat.when(t), value: TraceFormat.ms(t.msTotal))
-                    LabeledContent(lang.s("developer.total"), value: TraceFormat.usd(t.costUsd))
-                    Text(TraceFormat.tokens(t.tokensIn, t.tokensOut, lang))
-                    if let error = t.error { LabeledContent(lang.s("developer.error"), value: error) }
+                SandyCard(icons: false) {
+                    SandyRow(title: lang.s("developer.\(t.source)"), value: t.routedBy)
+                    SandyRow(title: TraceFormat.when(t), value: TraceFormat.ms(t.msTotal))
+                    SandyRow(title: lang.s("developer.total"),
+                             detail: TraceFormat.tokens(t.tokensIn, t.tokensOut, lang),
+                             value: TraceFormat.usd(t.costUsd))
+                    if let error = t.error {
+                        SandyRow(title: lang.s("developer.error"), detail: error, warns: true)
+                    }
                 }
                 Section {
                     if t.request == nil && t.reply == nil {

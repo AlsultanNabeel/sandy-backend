@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The robot: her in her home as its screen shows her, the mood she is in, how she is connected,
-/// and her face, her voice, her neck and her Wi-Fi as rows. Looking after her (his voice, the test,
-/// what happened, her key, linking) is a page behind the corner. Off, the screen says since when and
+/// The robot: her in her home as its screen shows her, the mood she is in and how she is connected;
+/// under them what of her he can change, and looking after her. Off, the page says since when and
 /// what to do, so no control looks like it worked. Scenes are not here: they belong to home control.
 struct RobotView: View {
     @EnvironmentObject var state: AppState
@@ -26,20 +25,14 @@ struct RobotView: View {
                 } else {
                     LoadingDots().frame(maxWidth: .infinity).padding(.vertical, Theme.Spacing.xxl)
                 }
+                care
             }
+            .buttonStyle(.row)
+            .padding(.horizontal, Theme.Spacing.lg)
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(SandyBackground())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                NavigationLink { RobotCarePage(store: store, devices: devices) } label: {
-                    Image(systemName: "ellipsis").cornerButton()
-                }
-                .accessibilityLabel(lang.s("robot.care"))
-            }
-        }
+        .navigationTitle(lang.s("tabs.robot"))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: enabled)
         .task { await devices.load(api: state.api) }
@@ -56,14 +49,14 @@ struct RobotView: View {
             SandyFigure(size: 220, look: .home, mood: store.displayMood)
                 .clipShape(RoundedRectangle(cornerRadius: 56, style: .continuous))
                 .shadow(color: Theme.Colors.body.opacity(0.45), radius: 28)
-                .padding(.top, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.md)
                 .accessibilityHidden(true)
-            StageWords(caption: lang.s("tabs.robot"), title: RobotMoods.label("mood", store.displayMood, lang),
+            StageWords(title: RobotMoods.label("mood", store.displayMood, lang),
                        line: RobotStatus.line(node, lang: lang))
             RobotNotices(store: store, node: node)
-            VStack(spacing: Theme.Spacing.sm) {
+            SandyCard {
                 if store.face != nil || devices.part(RobotPart.screen) != nil {
-                    row("face.smiling", "robot.control.face",
+                    row(RowIcon.her, "robot.control.face",
                         value: RobotMoods.label("mood", store.displayMood, lang)) {
                         RobotFacePage(store: store, devices: devices)
                     }
@@ -82,9 +75,28 @@ struct RobotView: View {
                 if let board = devices.robotNode {
                     row("wifi", "wifi.title", value: store.live?.ssid ?? "") { devices.wifiPage(board, state.api) }
                 }
+                if state.showsIdle { row("sparkles", "idle.title") { IdleView() } }
             }
         }
-        .padding(.horizontal, Theme.Spacing.lg)
+    }
+
+    /// Looking after her: his voice, the test, what happened to her, her key and linking.
+    private var care: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.gap) {
+            CardGroup(title: lang.s("robot.care")) {
+                row("mic", "robot.hub.voice") { VoiceLearnView() }
+                if let board = devices.robotNode {
+                    row("waveform.path.ecg", "robot.test.title") { RobotTestView(store: devices, node: board) }
+                }
+                row("book", "robot.hub.events") { RobotEventsView() }
+                row("info.circle", "robot.hub.diagnose") { DiagnoseView() }
+                if let node = store.live { RobotRekeyRow(store: store, node: node) }
+                row("link", "robot.hub.pairing") { AccountView() }
+            }
+            if let version = store.live?.firmwareVersion, !version.isEmpty {
+                QuietNote(String(format: lang.s("robot.version"), version))
+            }
+        }
     }
 
     /// She is off, or there is no robot yet.
@@ -93,7 +105,7 @@ struct RobotView: View {
             SandyScene(mood: "sleepy")
             Group {
                 if let node = store.live {
-                    StageWords(caption: lang.s("tabs.robot"), title: RobotStatus.line(node, lang: lang))
+                    StageWords(title: RobotStatus.line(node, lang: lang))
                     NavigationLink(lang.s("robot.status.whatToDo")) { DiagnoseView() }
                         .buttonStyle(.sandySecond)
                 } else {
@@ -102,53 +114,12 @@ struct RobotView: View {
                         .buttonStyle(.sandyMain)
                 }
             }
-            .padding(.horizontal, Theme.Spacing.lg)
         }
     }
 
-    private func row<Page: View>(_ icon: String, _ titleKey: String, value: String,
+    private func row<Page: View>(_ icon: String, _ titleKey: String, value: String? = nil,
                                  @ViewBuilder page: @escaping () -> Page) -> some View {
         NavigationLink(destination: page) { SandyRow(icon: icon, title: lang.s(titleKey), value: value) }
-            .buttonStyle(.plain)
-    }
-}
-
-/// Everything else about her, one row each: what she knows of him, and looking after her.
-struct RobotCarePage: View {
-    @EnvironmentObject var state: AppState
-    @EnvironmentObject var lang: LanguageManager
-    @ObservedObject var store: RobotStore
-    @ObservedObject var devices: DevicesStore
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                if !store.notice.isEmpty { SandyNotice(store.notice) }
-                link("mic", "robot.hub.voice") { VoiceLearnView() }
-                if let board = devices.robotNode {
-                    link("waveform.path.ecg", "robot.test.title") { RobotTestView(store: devices, node: board) }
-                    link("wifi", "wifi.title") { devices.wifiPage(board, state.api) }
-                }
-                link("book", "robot.hub.events") { RobotEventsView() }
-                link("info.circle", "robot.hub.diagnose") { DiagnoseView() }
-                Spacer().frame(height: Theme.Spacing.md)
-                if let node = store.live { RobotRekeyRow(store: store, node: node) }
-                link("link", "robot.hub.pairing") { AccountView() }
-                if let version = store.live?.firmwareVersion, !version.isEmpty {
-                    QuietNote(String(format: lang.s("robot.version"), version)).padding(.top, Theme.Spacing.md)
-                }
-            }
-            .padding(Theme.Spacing.lg)
-        }
-        .background(SandyBackground())
-        .navigationTitle(lang.s("robot.care"))
-        .followsRobot(store)
-    }
-
-    private func link<Page: View>(_ icon: String, _ titleKey: String,
-                                  @ViewBuilder page: @escaping () -> Page) -> some View {
-        NavigationLink(destination: page) { SandyRow(icon: icon, title: lang.s(titleKey)) }
-            .buttonStyle(.plain)
     }
 }
 
@@ -188,7 +159,9 @@ struct RobotBodyPage: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 if let volume = devices.part(RobotPart.volume) { RobotVolume(store: devices, device: volume) }
                 if let head = devices.part(RobotPart.head) {
-                    SandyGroup(title: lang.s("robot.control.neck")) { NeckDial(store: devices, device: head) }
+                    PageGroup(title: lang.s("robot.control.neck")) {
+                        NeckDial(store: devices, device: head)
+                    }
                 }
             }
             .padding(Theme.Spacing.lg)

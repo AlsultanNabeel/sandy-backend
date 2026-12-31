@@ -8,7 +8,7 @@ enum L10nPersona {
 
     static let table = L10nTable(
         ar: [
-            "title":              .text("شخصية ساندي"),
+            "title": .text("شخصيتها ولهجتها"),
             "intro":              .text("لو ما غيّرت شي هون، بتضل ساندي بشخصيتها اللطيفة الافتراضية. هويتها الفلسطينية ثابتة دايماً ومش قابلة للتغيير."),
             "dialectLabel":       .text("اللهجة"),
             "dialectHint":        .text("التطبيق كله وساندي بيحكوا فيها: الشاشات والإشعارات والشات والمكالمة والروبوت."),
@@ -43,7 +43,7 @@ enum L10nPersona {
             "loadError":          .text("ما قدرت أجيب إعدادات الشخصية."),
         ],
         en: [
-            "title":              .text("Sandy's Personality"),
+            "title": .text("Her character"),
             "intro":              .text("If you leave this untouched, Sandy keeps her default warm personality. Her Palestinian identity is always fixed and can't be changed."),
             "dialectLabel":       .text("Dialect"),
             "dialectHint":        .text("The Arabic the app and Sandy speak: screens, notifications, chat, calls and the robot."),

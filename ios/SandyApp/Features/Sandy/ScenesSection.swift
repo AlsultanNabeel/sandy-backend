@@ -25,7 +25,7 @@ struct ScenesSection: View {
             if store.scenes.isEmpty && !store.loading {
                 QuietNote(lang.s("robot.empty"))
             }
-            ForEach(store.scenes) { scene in sceneCard(scene) }
+            if !store.scenes.isEmpty { SandyCard(icons: false) { ForEach(store.scenes) { sceneCard($0) } } }
             SandyButton(title: lang.s("robot.add"), systemImage: "plus", weight: .second) { showAdd = true }
         }
         .animation(Animation.sandy.reduced, value: store.scenes.map(\.id))
@@ -171,7 +171,7 @@ private struct SceneEditorSheet: View {
             Button {
                 actions.removeAll { $0.id == act.wrappedValue.id }
             } label: {
-                Image(systemName: "minus.circle").cornerButton()
+                Image(systemName: "minus.circle").bareButton()
                     .accessibilityLabel(LanguageManager.shared.s("a11y.removeAction"))
             }
             .buttonStyle(.plain)

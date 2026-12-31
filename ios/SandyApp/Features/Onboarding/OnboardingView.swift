@@ -156,7 +156,7 @@ struct OnboardingView: View {
     // ٢ — شو بتعمل
     private var featuresPage: some View {
         StagePage(mood: "proud", title: lang.s("onboarding.featuresTitle")) {
-            VStack(spacing: Theme.Spacing.md) {
+            SandyCard {
                 SandyRow(icon: "text.bubble", title: lang.s("onboarding.featChatTitle"),
                          detail: lang.s("onboarding.featChatBody"))
                 SandyRow(icon: "calendar", title: lang.s("onboarding.featTasksTitle"),

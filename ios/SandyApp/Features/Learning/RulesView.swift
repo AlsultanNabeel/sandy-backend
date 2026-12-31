@@ -14,22 +14,19 @@ struct RulesView: View {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
-            Section {
-                if store.rules.isEmpty && !store.loading {
-                    EmptyStage(line: lang.s("learning.rulesEmpty"))
-                }
-                ForEach(store.rules) { rule in
-                    row(rule)
-                        .contentShape(Rectangle())
-                        .onTapGesture { editing = .edit(rule) }
-                        .swipeActions(edge: .trailing) {
-                            Button(lang.s("learning.remove"), role: .destructive) { store.remove(rule, api: state.api) }
-                        }
-                }
-                if !store.rules.isEmpty {
-                    QuietNote(String(format: lang.s("learning.rulesCount"), number(store.rules.count),
-                                number(store.max)))
-                }
+            if store.rules.isEmpty && !store.loading {
+                EmptyStage(line: lang.s("learning.rulesEmpty"))
+            }
+            CardRows(store.rules, icons: false) { rule in
+                row(rule)
+                    .onTapGesture { editing = .edit(rule) }
+                    .swipeActions(edge: .trailing) {
+                        Button(lang.s("learning.remove"), role: .destructive) { store.remove(rule, api: state.api) }
+                            .tint(Theme.Colors.deep)
+                    }
+            }
+            if !store.rules.isEmpty {
+                QuietNote(String(format: lang.s("learning.rulesCount"), number(store.rules.count), number(store.max)))
             }
         }
         .overlay { if store.loading && store.rules.isEmpty { LoadingDots() } }

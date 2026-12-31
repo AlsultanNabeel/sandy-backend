@@ -50,12 +50,15 @@ struct DisplayPage: View {
     private var preview: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(lang.s("profile.display.previewTitle"))
-                .font(Theme.Typography.answer)
+                .font(Theme.Typography.heading)
                 .foregroundColor(Theme.Colors.eye)
             Text(lang.s("profile.display.previewBody"))
                 .foregroundColor(Theme.Colors.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(Theme.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(lang.s("profile.display.preview"))
     }

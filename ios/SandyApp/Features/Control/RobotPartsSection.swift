@@ -228,7 +228,7 @@ struct NeckDial: View {
                     .position(knob)
                 VStack(spacing: 0) {
                     Text(AppLocale.number(Int(angle.rounded())) + "°")
-                        .font(Theme.Typography.answer)
+                        .font(Theme.Typography.heading)
                         .foregroundColor(Theme.Colors.text)
                         .monospacedDigit()
                         .contentTransition(.numericText())

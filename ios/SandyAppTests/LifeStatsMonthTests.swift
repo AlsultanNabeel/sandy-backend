@@ -43,7 +43,7 @@ final class LifeStatsMonthTests: XCTestCase {
     /// «7 دولار» in an expense's words beside a bare 377.22 read as dollars.
     func testAnAmountIsShownWithItsCurrency() {
         func said(_ data: [String: JSONValue], mine: String?) -> String? {
-            LogView.money(LogEntry(id: "e", kind: "expense", text: "سيرفر", at: nil, data: data), mine: mine)
+            LogEntryRow.money(LogEntry(id: "e", kind: "expense", text: "سيرفر", at: nil, data: data), mine: mine)
         }
         let paid: [String: JSONValue] = ["amount": .number(377), "currency": .string("EGP"), "paid": .number(7),
                                          "paid_currency": .string("USD")]

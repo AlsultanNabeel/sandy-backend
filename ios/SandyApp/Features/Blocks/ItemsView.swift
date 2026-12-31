@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - A list
 
 /// One list, one screen: the open ones, the done ones folded under «خلصوا ٣» with «فضّي», and the
-/// line to add at the bottom. Habits have no done half: they are kept per day.
+/// line to add on top. Habits have no done half: they are kept per day.
 struct ItemsView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -28,6 +28,7 @@ struct ItemsView: View {
 
     var body: some View {
         SandyList {
+            if !isHabits { addBar.padding(.bottom, Theme.Spacing.sm) }
             BlockNotices(store: open)
             if isHabits {
                 HabitProgressLine(habits: open)
@@ -44,7 +45,7 @@ struct ItemsView: View {
                     QuietNote(lang.s("blocks.allDone"))
                 }
             }
-            ForEach(open.ordered) { item in
+            CardRows(open.ordered) { item in
                 itemRow(item, in: open)
                     .transition(.asymmetric(insertion: .opacity,
                                             removal: .move(edge: .leading).combined(with: .opacity)))
@@ -62,12 +63,12 @@ struct ItemsView: View {
             }
             if !open.archived.isEmpty {
                 archivedFold
-                if showDone { ForEach(open.archived) { archivedRow($0) } }
+                if showDone { CardRows(open.archived, icons: false) { archivedRow($0) } }
             }
             if !isHabits && !closed.items.isEmpty {
                 doneFold
                 if showDone {
-                    ForEach(closed.items) { item in
+                    CardRows(closed.items) { item in
                         itemRow(item, in: closed)
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) { closed.delete(api: state.api, item) } label: {
@@ -77,15 +78,6 @@ struct ItemsView: View {
                             }
                     }
                 }
-            }
-        }
-        // The line to add stands under the list, by the thumb.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isHabits {
-                addBar
-                    .padding(.horizontal, Theme.Spacing.lg)
-                    .padding(.vertical, Theme.Spacing.sm)
-                    .background(Theme.Colors.home.ignoresSafeArea(edges: .bottom))
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -98,7 +90,9 @@ struct ItemsView: View {
             BlockDetailCard(subject: .item(item, isHabit: isHabits, hasNotes: notes), title: title,
                             save: { store.update(api: state.api, item,
                                                  $0.itemDraft(isHabit: isHabits, hasNotes: notes)) },
-                            delete: { store.delete(api: state.api, item) }, dismiss: close)
+                            delete: { store.delete(api: state.api, item) },
+                            finish: isHabits || item.done ? nil : { store.toggle(api: state.api, item) },
+                            dismiss: close)
         }
         .sheet(isPresented: $addingFull) {
             let notes = ListItem.listsWithNotes.contains(open.list)
@@ -184,35 +178,15 @@ struct ItemsView: View {
 
     private func itemRow(_ item: ListItem, in store: ItemsStore) -> some View {
         let checked = store.isHabits ? store.checkedToday[item.id] != nil : item.done
-        let struck = item.done || ticking.contains(item.id)
-        return HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            TickBox(checked: checked,
-                    ticking: Binding(get: { ticking.contains(item.id) },
-                                     set: { if $0 { ticking.insert(item.id) } else { ticking.remove(item.id) } })) {
-                store.toggle(api: state.api, item)
-            }
-            .padding(.leading, -10)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.text)
-                    .foregroundColor(checked || struck ? Theme.Colors.quiet : Theme.Colors.text)
-                    .strikethrough(struck, color: Theme.Colors.quiet)
-                ForEach(details(item, in: store), id: \.self) { line in
-                    Text(line).font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet).lineLimit(2)
-                }
-            }
-            .frame(minHeight: 44)
-            Spacer(minLength: 0)
+        return TickRow(text: item.text, details: details(item, in: store), checked: checked, struck: item.done,
+                       ticking: Binding(get: { ticking.contains(item.id) },
+                                        set: { if $0 { ticking.insert(item.id) } else { ticking.remove(item.id) } }),
+                       tick: { store.toggle(api: state.api, item) }, open: { editing = item }, end: {
             if let qty = item.quantity {
                 RowValue(text: [AppLocale.number(qty), item.unit].compactMap { $0 }.joined(separator: " "))
-                    .frame(minHeight: 44)
             }
-            if item.priority == "high" {
-                Image(systemName: "flag").symbol(Theme.Icon.sm).foregroundColor(Theme.Colors.ice)
-                    .frame(minHeight: 44)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { editing = item }
+            RowMarks(important: item.priority == "high")
+        })
         .rowAccessibility(label: A11yText.item(item),
                           value: lang.s(store.isHabits ? (checked ? "a11y.keptToday" : "a11y.notKeptToday")
                                                        : (checked ? "a11y.done" : "a11y.notDone")),
@@ -248,14 +222,11 @@ struct ItemsView: View {
                 .submitLabel(.done)
                 .onSubmit(submit)
                 .frame(minHeight: 44)
+                .accessibilityIdentifier("add")
             if draft.trimmingCharacters(in: .whitespaces).isEmpty {
                 // The full card: a time and a flag along with the text.
                 Button { addingFull = true } label: {
-                    Image(systemName: "calendar.badge.plus")
-                        .symbol(Theme.Icon.md)
-                        .foregroundColor(Theme.Colors.ice)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    Image(systemName: "calendar.badge.plus").bareButton()
                 }
                 .accessibilityLabel(lang.s("blocks.addWithTime"))
             } else {

@@ -13,7 +13,7 @@ struct DeveloperView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 server
                 if state.stage == .chat {
-                    VStack(spacing: Theme.Spacing.sm) {
+                    SandyCard {
                         row("list.bullet.rectangle", "developer.traces") { TracesView() }
                         row("dollarsign.circle", "developer.costs") { CostsView() }
                         if state.showsRadio {
@@ -29,8 +29,8 @@ struct DeveloperView: View {
     }
 
     private var server: some View {
-        SandyGroup(title: lang.s("developer.server"),
-                   note: lang.s(switching ? "developer.switching" : "developer.serverNote")) {
+        PageGroup(title: lang.s("developer.server"),
+                  note: lang.s(switching ? "developer.switching" : "developer.serverNote")) {
             SandySegments(options: Backend.Server.allCases.map { ($0, lang.s("developer.\($0.rawValue)")) },
                           picked: Binding(get: { state.server }, set: { switchTo($0) }))
                 .disabled(switching)
@@ -52,7 +52,7 @@ struct DeveloperView: View {
     private func row<Destination: View>(_ icon: String, _ titleKey: String,
                                         @ViewBuilder destination: @escaping () -> Destination) -> some View {
         NavigationLink(destination: destination) { SandyRow(icon: icon, title: lang.s(titleKey)) }
-            .buttonStyle(.plain)
+            .buttonStyle(.row)
     }
 }
 

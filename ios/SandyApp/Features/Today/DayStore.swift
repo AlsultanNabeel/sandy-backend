@@ -2,7 +2,7 @@ import Combine
 import SwiftUI
 
 /// His day as Today reads it: what has a time, what can happen whenever, his habits, Sandy's word
-/// and what waits for his answer. Today's first view and its rest-of-day page draw the same one.
+/// and what waits for his answer. Today and «كل اليوم» draw the same one.
 @MainActor
 final class DayStore: ObservableObject {
     let tasks = ItemsStore(list: "tasks")
@@ -33,6 +33,15 @@ final class DayStore: ObservableObject {
     /// Nothing of the day is known yet.
     var isFirstLoad: Bool { tasks.loading && !tasks.hasSnapshot && moments.isEmpty }
 
+    /// The first whole read came back.
+    @Published private(set) var hasLoaded = false
+
+    /// Nothing of his is in the app: no task, habit, reminder, expense or device, and nothing waits.
+    var isBlank: Bool {
+        tasks.items.isEmpty && habits.items.isEmpty && reminders.items.isEmpty && expenses.entries.isEmpty
+            && devices.devices.isEmpty && hub.isEmpty && !offline
+    }
+
     func reload(_ state: AppState) async {
         let api = state.api
         let day = shows("sandy_line", "up_next", "rest_of_day", "anytime")
@@ -48,6 +57,7 @@ final class DayStore: ObservableObject {
         async let g: Void = shows("sandy_line") ? nudge.loadIfNeeded(api: api) : ()
         async let h: Void = waiting ? hub.refresh(api: api) : ()
         _ = await (a, b, c, d, e, f, g, h)
+        if !Task.isCancelled { hasLoaded = true }
         // Only a real answer moves the buttons: a failed read keeps what was known.
         if only == nil, devices.notice.isEmpty {
             let robot = devices.nodes.contains { $0.capabilities.contains("audio") }
@@ -62,11 +72,11 @@ final class DayStore: ObservableObject {
     private var timed: [DayMoment] {
         let taskMoments = tasks.items.compactMap { t -> DayMoment? in
             guard let d = NotificationManager.parseISO(t.due ?? "") else { return nil }
-            return DayMoment(id: "t" + t.id, date: d, text: t.text, source: .task(t))
+            return DayMoment(date: d, source: .task(t))
         }
         let reminderMoments = reminders.items.compactMap { r -> DayMoment? in
             guard let d = NotificationManager.parseISO(r.fireAt) else { return nil }
-            return DayMoment(id: "r" + r.id, date: d, text: r.text, source: .reminder(r))
+            return DayMoment(date: d, source: .reminder(r))
         }
         return (taskMoments + reminderMoments).sorted { $0.date < $1.date }
     }
@@ -85,20 +95,30 @@ final class DayStore: ObservableObject {
         return timed.first { $0.date >= endOfToday }.map { NextUp(moment: $0, later: true, lang: lang) }
     }
 
-    /// The rest of today under «الجاي»: what is late and what comes after it.
-    var restOfDay: [DayMoment] {
-        guard let next = moments.first(where: { $0.date >= Date() }) else { return moments }
-        return moments.filter { $0.id != next.id }
-    }
-
     /// Open tasks with no time today: they can happen whenever.
     var anytime: [ListItem] { tasks.items.filter { ($0.due ?? "").isEmpty } }
 
     var habitsLeft: Int { habits.today.filter { habits.checkedToday[$0.id] == nil }.count }
 
-    /// How much there is behind «كمان ٣ لليوم»: `next` stands on the first view already.
-    func more(besides next: Bool, hub showsHub: Bool) -> Int {
-        (next ? restOfDay : moments).count + anytime.count + habitsLeft + (showsHub ? hub.all.count : 0)
+    /// Nothing is left for today, and it was read.
+    var isClear: Bool { hasLoaded && moments.isEmpty && anytime.isEmpty && habitsLeft == 0 }
+
+    /// The top of Today: how much is left, and under it the next thing, or what is late.
+    func said(_ lang: LanguageManager) -> (String, String) {
+        let left = moments.count + anytime.count
+        guard left > 0 else {
+            if habitsLeft > 0 { return (lang.n("today.habitsLeft", habitsLeft), lang.s("today.restHabits")) }
+            guard hasLoaded else { return (lang.s("today.reading"), "") }
+            return (lang.s(habits.today.isEmpty ? "today.clear" : "today.allDone"), lang.s("today.rest"))
+        }
+        let now = Date()
+        if let next = moments.first(where: { $0.date >= now }) {
+            return (lang.n("today.left", left),
+                    String(format: lang.s("today.nextIs"), next.text, DayRow.time(next.date)))
+        }
+        let late = moments.count
+        return (lang.n("today.left", left),
+                late > 0 ? String(format: lang.s("today.brief.late"), AppLocale.number(late)) : lang.s("today.noTimes"))
     }
 
     var spentToday: Double {
@@ -143,6 +163,10 @@ final class DayStore: ObservableObject {
         }
     }
 
+    func snooze(_ reminder: ScheduleItem, minutes: Int, api: APIClient) {
+        withAnimation { reminders.snooze(api: api, reminder, minutes: minutes) }
+    }
+
     func delete(_ source: DayMoment.Source, api: APIClient) {
         switch source {
         case .task(let t): withAnimation { tasks.delete(api: api, t) }
@@ -181,7 +205,8 @@ extension View {
                 let notes = ListItem.listsWithNotes.contains(t.list)
                 BlockDetailCard(subject: .item(t, isHabit: false, hasNotes: notes), title: lang.s("today.task"),
                                 save: { day.tasks.update(api: api, t, $0.itemDraft(isHabit: false, hasNotes: notes)) },
-                                delete: { day.tasks.delete(api: api, t) }, dismiss: close)
+                                delete: { day.tasks.delete(api: api, t) },
+                                finish: { day.done(.task(t), api: api) }, dismiss: close)
             case .habit(let h):
                 BlockDetailCard(subject: .item(h, isHabit: true, hasNotes: false), title: lang.s("today.habit"),
                                 save: { day.habits.update(api: api, h, $0.itemDraft(isHabit: true, hasNotes: false)) },
@@ -189,7 +214,9 @@ extension View {
             case .reminder(let r):
                 BlockDetailCard(subject: .reminder(r, allowRepeat: true), title: lang.s("blocks.reminders"),
                                 save: { new in Task { _ = await day.reminders.update(api: api, r, new.reminderEdit) } },
-                                delete: { day.reminders.delete(api: api, r) }, dismiss: close)
+                                delete: { day.reminders.delete(api: api, r) },
+                                finish: (r.recurrence ?? "").isEmpty ? { day.done(.reminder(r), api: api) } : nil,
+                                dismiss: close)
             }
         }
     }

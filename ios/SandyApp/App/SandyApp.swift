@@ -97,6 +97,9 @@ struct SandyApp: App {
     @StateObject private var lang = LanguageManager.shared
 
     init() {
+        #if DEBUG
+        StagedAnswers.begin()
+        #endif
         Guidance.configure()
         NavigationLook.set()
     }

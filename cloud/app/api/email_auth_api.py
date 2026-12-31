@@ -32,7 +32,6 @@ from app.api.auth_handlers import (
     signed_in,
     take_try,
 )
-from app.brain import lang
 from app.features import email_codes, sign_ins, users_store
 from app.utils.thread_pool import submit_background, submit_soon
 

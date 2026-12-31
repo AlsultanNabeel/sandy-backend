@@ -22,10 +22,9 @@ final class DeviceOptimisticTests: XCTestCase {
         StubNetwork.install(status: StubNetwork.offline, json: "{}")
         store.control(api: api, device: lamp, action: "on")
         XCTAssertEqual(store.devices.first?.state, "on")
-        for _ in 0..<100 where store.devices.first?.state == "on" { try await Task.sleep(nanoseconds: 50_000_000) }
+        await store.settled()
         XCTAssertEqual(store.devices.first?.state, "off", "the screen says a light is on and nothing was sent")
         XCTAssertFalse(store.notice.isEmpty)
-        await store.settled()
     }
 
     func testARefreshDuringACommandKeepsWhatWasAsked() async throws {

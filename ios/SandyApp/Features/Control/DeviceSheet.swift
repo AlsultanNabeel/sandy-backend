@@ -159,13 +159,17 @@ struct DeviceSheet: View {
         SandyGroup(title: lang.s("control.ir.buttons"), note: lang.s("control.ir.learnFromCard")) {
             // الأزرار المحفوظة (لكل واحد زر حذف).
             if irButtons.isEmpty { QuietNote(lang.s("control.ir.noButtons")) }
-            ForEach(irButtons.keys.sorted(), id: \.self) { name in
-                SandyRow(icon: "dot.radiowaves.left.and.right", title: name) {
-                    Button { irButtons.removeValue(forKey: name) } label: {
-                        Image(systemName: "trash").cornerButton()
+            if !irButtons.isEmpty {
+                SandyCard {
+                    ForEach(irButtons.keys.sorted(), id: \.self) { name in
+                        SandyRow(icon: "dot.radiowaves.left.and.right", title: name) {
+                            Button { irButtons.removeValue(forKey: name) } label: {
+                                Image(systemName: "trash").bareButton()
+                            }
+                            .buttonStyle(PressScale())
+                            .accessibilityLabel(lang.s("a11y.removeButton"))
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(lang.s("a11y.removeButton"))
                 }
             }
         }

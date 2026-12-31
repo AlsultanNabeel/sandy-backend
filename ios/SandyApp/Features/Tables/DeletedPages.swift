@@ -75,10 +75,12 @@ struct DeletedPagesRow: View {
     @EnvironmentObject var lang: LanguageManager
 
     var body: some View {
-        NavigationLink { DeletedPagesView() } label: {
-            SandyRow(icon: "trash", title: lang.s("tables.deleted"), value: nil)
+        SandyCard {
+            NavigationLink { DeletedPagesView() } label: {
+                SandyRow(icon: "trash", title: lang.s("tables.deleted"), value: nil)
+            }
+            .buttonStyle(.row)
         }
-        .buttonStyle(.plain)
     }
 }
 
@@ -89,13 +91,13 @@ struct DeletedPagesView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.gap) {
                 if !store.notice.isEmpty {
                     SandyNotice(store.notice, kind: .gentleWarning)
                 }
                 if !store.pages.isEmpty {
                     QuietNote(lang.s("tables.deleted.note"))
-                    ForEach(store.pages) { row($0) }
+                    SandyCard { ForEach(store.pages) { row($0) } }
                 } else if store.loading {
                     LoadingDots().frame(maxWidth: .infinity).padding(.top, Theme.Spacing.xl)
                 } else if store.notice.isEmpty {

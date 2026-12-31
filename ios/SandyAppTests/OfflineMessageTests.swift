@@ -160,40 +160,9 @@ final class OfflineMessageTests: XCTestCase {
         XCTAssertEqual(reached, [line.clientMsgId])
     }
 
-    func testAnAskBarLineWaitsInTheSameOutboxAndGoesInsideTheWindow() async throws {
-        let api = signedIn()
-        let since = Date()
-        ChatStore.keepWaiting(api, cid: ChatStore.askBarCid, clientMsgId: "ask1", text: "ذكّرني", since: since)
-        // Tried again and still offline: the window runs from the first time.
-        ChatStore.keepWaiting(api, cid: ChatStore.askBarCid, clientMsgId: "ask1", text: "ذكّرني",
-                              since: since.addingTimeInterval(60))
-        let due = ChatStore.askBarDue(api, now: since.addingTimeInterval(ChatStore.sendsItselfWithin - 30))
-        XCTAssertEqual(due.due?.clientMsgId, "ask1")
-        XCTAssertEqual(due.due?.since, since)
-        XCTAssertTrue(due.expired.isEmpty)
-
-        // A chat conversation never shows it.
-        let chat = ChatStore()
-        chat.showUnsent(api, cid: "c1")
-        XCTAssertTrue(chat.messages.isEmpty)
-
-        ChatStore.forgetUnsent(api, ["ask1"])
-        XCTAssertNil(ChatStore.askBarDue(api).due, "answered, it is no longer waiting")
-    }
-
-    func testAnAskBarLinePastTheWindowComesBackToTheField() {
-        let api = signedIn()
-        let since = Date()
-        ChatStore.keepWaiting(api, cid: ChatStore.askBarCid, clientMsgId: "ask2", text: "صرفت", since: since)
-        let late = ChatStore.askBarDue(api, now: since.addingTimeInterval(ChatStore.sendsItselfWithin + 30))
-        XCTAssertNil(late.due, "past the window it does not go by itself")
-        XCTAssertEqual(late.expired.map(\.text), ["صرفت"])
-        XCTAssertTrue(ChatStore.unsent(api).isEmpty)
-    }
-
     func testWhatHeSeesIsShortInEveryLanguage() {
         for lang in [AppLang.ar, AppLang.en] {
-            for key in ["chat.offline.waiting", "chat.offline.ask", "chat.pickWaits", "today.askWaiting"] {
+            for key in ["chat.offline.waiting", "chat.offline.ask", "chat.pickWaits"] {
                 let text = translate(lang, key)
                 XCTAssertFalse(text.isEmpty || text == key, "\(key) has no \(lang) words")
                 XCTAssertLessThanOrEqual(text.count, 40, "\(key) in \(lang) is long: \(text)")

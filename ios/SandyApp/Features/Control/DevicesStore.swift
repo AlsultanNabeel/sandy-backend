@@ -14,6 +14,8 @@ enum RobotUpdateAccess {
 final class DevicesStore: LoadableStore {
     @Published var devices: [DeviceItem] = []
     @Published var nodes: [NodeItem] = []
+    /// His timed device commands («طفّي المكيف بعد ساعة»), soonest first.
+    @Published private(set) var timers: [DeviceTimer] = []
 
     private var loadTask: Task<Void, Never>?
     /// ذيل طابور أوامر التحكّم التسلسلي — كل أمر ينتظره قبل ما ينفّذ، فالأوامر
@@ -65,6 +67,22 @@ final class DevicesStore: LoadableStore {
                 if a.room.isEmpty != b.room.isEmpty { return !a.room.isEmpty }
                 return a.room < b.room
             }
+    }
+
+    func loadTimers(api: APIClient) async {
+        guard let rows = try? await api.schedules(kind: "scene") else { return }
+        timers = DeviceTimer.make(rows)
+    }
+
+    /// Gone from the list once the server (or the phone's outbox) has it, as a reminder's cancel.
+    func cancelTimer(api: APIClient, _ timer: DeviceTimer) async {
+        do {
+            try await api.deleteSchedule(id: timer.id)
+            Haptics.play(.selection)
+            timers.removeAll { $0.id == timer.id }
+        } catch {
+            notify("control.timers.cancelFailed")
+        }
     }
 
     func load(api: APIClient) async {

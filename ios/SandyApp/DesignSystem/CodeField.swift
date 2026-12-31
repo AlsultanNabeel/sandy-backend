@@ -16,7 +16,7 @@ struct CodeField: View {
             ForEach(0..<Self.length, id: \.self) { i in
                 let shape = RoundedRectangle(cornerRadius: Theme.Corner.tile, style: .continuous)
                 Text(verbatim: i < digits.count ? String(digits[i]) : "")
-                    .font(Theme.Typography.answer)
+                    .font(Theme.Typography.heading)
                     .foregroundColor(Theme.Colors.eye)
                     .frame(maxWidth: .infinity, minHeight: 60)
                     .background(shape.fill(Theme.Colors.surface1))

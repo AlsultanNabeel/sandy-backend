@@ -30,7 +30,7 @@ struct NextUp {
     var canFinish: Bool { moment.canFinish }
 }
 
-/// «الجاي» as a part on another of his pages: the same words in a card, its box to tick.
+/// «الجاي» as a part on another of his pages: the next thing in a card, its box to tick.
 struct NextUpCard: View {
     @EnvironmentObject var lang: LanguageManager
     let next: NextUp
@@ -47,7 +47,7 @@ struct NextUpCard: View {
                         .foregroundColor(Theme.Colors.quiet)
                 }
                 Text(verbatim: next.moment.text)
-                    .font(Theme.Typography.answer)
+                    .font(Theme.Typography.heading)
                     .foregroundColor(ticking ? Theme.Colors.quiet : Theme.Colors.eye)
                     .strikethrough(ticking, color: Theme.Colors.quiet)
                     .lineLimit(2)

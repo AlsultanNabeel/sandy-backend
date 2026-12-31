@@ -70,7 +70,7 @@ struct NodeWiFiView: View {
     // ── الوضع الحالي ─────────────────────────────────────────────────────────
 
     private var currentCard: some View {
-        SandyGroup(title: lang.s("wifi.current")) {
+        CardGroup(title: lang.s("wifi.current")) {
             SandyRow(icon: node.online ? "wifi" : "wifi.slash",
                      title: currentSSID.isEmpty ? lang.s("wifi.unknown") : currentSSID,
                      detail: currentIP, dimmed: !node.online)
@@ -80,7 +80,7 @@ struct NodeWiFiView: View {
     // ── الحقول ───────────────────────────────────────────────────────────────
 
     private var form: some View {
-        SandyGroup(title: lang.s("wifi.new")) {
+        PageGroup(title: lang.s("wifi.new")) {
             TextField(lang.s("wifi.ssid"), text: $ssid)
                 .sandyField()
                 .textInputAutocapitalization(.never)

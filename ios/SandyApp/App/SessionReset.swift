@@ -24,13 +24,15 @@ enum SessionReset {
         UndoCenter.shared.drop()
         DeepLinkRouter.shared.drop()
         ChatPrefill.shared.text = nil
+        ChatPrefill.shared.line = nil
+        CallScreen.shared.isOpen = false
         NoticeCenter.shared.drop()
         NotificationPrefs.clear()
         ItemsStore.cancelLoads()
         LifeStatsStore.shared.reset()
         LayoutStore.shared.reset()
         LogStore.forgetMade()
-        for key in [WeatherStore.cityKey, TodayView.hasHomeKey, TodayView.hasRobotKey] {
+        for key in [WeatherStore.cityKey, TodayView.hasHomeKey, TodayView.hasRobotKey, TodayView.usedKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }

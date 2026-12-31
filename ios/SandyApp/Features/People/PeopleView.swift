@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// «ناسي»: the people Sandy knows from what he said of them. Each is read and changed on its sheet,
+/// «الناس»: the people Sandy knows from what he said of them. Each is read and changed on its sheet,
 /// added with «+», or removed with a swipe, with «تراجع» on the bar.
 struct PeopleView: View {
     @EnvironmentObject var state: AppState
@@ -13,22 +13,19 @@ struct PeopleView: View {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
-            Section {
-                if store.people.isEmpty && !store.loading {
-                    EmptyStage(line: lang.s("people.empty"))
-                }
-                ForEach(store.people) { person in
-                    row(person)
-                        .contentShape(Rectangle())
-                        .onTapGesture { editing = .edit(person) }
-                        .accessibilityAddTraits(.isButton)
-                        .swipeActions(edge: .trailing) {
-                            Button(lang.s("people.remove"), role: .destructive) { store.remove(person, api: state.api) }
-                        }
-                }
-                if !store.people.isEmpty {
-                    QuietNote(String(format: lang.s("people.count"), number(store.people.count), number(store.max)))
-                }
+            if store.people.isEmpty && !store.loading {
+                EmptyStage(line: lang.s("people.empty"))
+            }
+            CardRows(store.people) { person in
+                Button { editing = .edit(person) } label: { row(person) }
+                    .buttonStyle(.row)
+                    .swipeActions(edge: .trailing) {
+                        Button(lang.s("people.remove"), role: .destructive) { store.remove(person, api: state.api) }
+                            .tint(Theme.Colors.deep)
+                    }
+            }
+            if !store.people.isEmpty {
+                QuietNote(String(format: lang.s("people.count"), number(store.people.count), number(store.max)))
             }
         }
         .overlay { if store.loading && store.people.isEmpty { LoadingDots() } }
@@ -103,13 +100,18 @@ private struct PersonEditSheet: View {
             }
             if !isAdd {
                 SandyGroup(title: lang.s("people.notes")) {
-                    ForEach(Array(notes.enumerated()), id: \.offset) { i, note in
-                        SandyRow(title: note) {
-                            Button { removeNote(at: i) } label: { Image(systemName: "minus.circle").cornerButton() }
-                                .buttonStyle(PressScale())
-                                .accessibilityLabel(lang.s("a11y.delete"))
+                    if !notes.isEmpty {
+                        SandyCard(icons: false) {
+                            ForEach(Array(notes.enumerated()), id: \.offset) { i, note in
+                                SandyRow(title: note) {
+                                    Button { removeNote(at: i) } label: {
+                                        Image(systemName: "minus.circle").bareButton()
+                                    }
+                                    .buttonStyle(PressScale())
+                                    .accessibilityLabel(lang.s("a11y.delete"))
+                                }
+                            }
                         }
-                        .transition(.move(edge: .leading).combined(with: .opacity))
                     }
                     TextField(lang.s("people.addNote"), text: $newNote)
                         .submitLabel(.done)

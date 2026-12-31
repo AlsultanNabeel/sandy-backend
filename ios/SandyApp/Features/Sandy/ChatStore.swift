@@ -51,6 +51,10 @@ final class ChatStore: ObservableObject {
 
     /// A conversation asked for from elsewhere while the chat was still opening.
     var requested: String?
+    /// The chat is opening on its last conversation: whoever else waits for it waits for this one.
+    var starting: Task<Void, Never>?
+    /// It has opened: with no conversation in it, there is none yet today.
+    @Published var isReady = false
     var loadingOlder = false
     /// A fill asked from this conversation was open at the last look: the chat looks again every
     /// few seconds while it is, and once it closes what it said last is fetched once more.

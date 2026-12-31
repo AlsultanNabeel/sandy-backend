@@ -149,11 +149,21 @@ extension ScreenSnapshots {
                     state.serverFeatures = ServerFeatures(on: ["hub"])
                     state.onboarding.name = lang == .ar ? "نبيل" : "Nabeel"
                 }, NavigationStack { TodayView() })
-                let day = DayStore()
-                try await snap(empty ? "rest-of-day-empty" : "rest-of-day", lang, wait: 4, height: empty ? 852 : 1500,
-                               state: { $0.serverFeatures = ServerFeatures(on: ["hub"]) },
-                               NavigationStack { RestOfDayPage(day: day) })
             }
+            StubNetwork.install(Self.todayAnswers(lang))
+            let day = DayStore()
+            await day.tasks.load(api: TestClient.make())
+            await day.reminders.load(api: TestClient.make())
+            try await snap("whole-day", lang, NavigationStack { WholeDayPage(day: day) })
+            // The first time: nothing of his anywhere yet.
+            StubNetwork.install { _ in (200, Data(#"{"items": []}"#.utf8)) }
+            for key in [TodayView.hasHomeKey, TodayView.hasRobotKey, TodayView.usedKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            try await snap("today-first", lang, wait: 4, NavigationStack { TodayView() })
+            try await snap("everything", lang, height: 2000, state: {
+                $0.serverFeatures = ServerFeatures(on: ["people", "tables", "boards", "hub", "browser", "connections"])
+            }, NavigationStack { EverythingView() })
         }
     }
 
@@ -285,7 +295,9 @@ extension ScreenSnapshots {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             StubNetwork.install(Self.chatAnswers(lang))
-            try await snap("chat", lang, wait: 4, NavigationStack { ChatView {} })
+            try await snap("chat", lang, wait: 4, NavigationStack { ChatView(store: ChatStore()) })
+            StubNetwork.install { _ in (200, Data(#"{"items": []}"#.utf8)) }
+            try await snap("chat-first", lang, wait: 4, NavigationStack { ChatView(store: ChatStore()) })
         }
     }
 

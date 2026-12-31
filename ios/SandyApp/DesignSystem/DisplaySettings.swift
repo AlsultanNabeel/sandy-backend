@@ -63,9 +63,11 @@ extension Theme {
         private static var k: CGFloat { DisplaySettings.shared.elementScale }
         static var xs: CGFloat { 4 * k }
         static var sm: CGFloat { 8 * k }
+        /// Between tiles, and between a group's name and its card.
+        static var gap: CGFloat { 12 * k }
         static var md: CGFloat { 16 * k }
         /// A screen's side margin.
-        static var lg: CGFloat { 24 * k }
+        static var lg: CGFloat { 20 * k }
         /// Between the groups of a screen.
         static var xl: CGFloat { 32 * k }
         static var xxl: CGFloat { 48 * k }

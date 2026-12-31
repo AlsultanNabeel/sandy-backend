@@ -13,24 +13,24 @@ struct SkillsView: View {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
-            Section {
-                if store.skills.isEmpty && !store.loading {
-                    EmptyStage(line: lang.s("skills.empty"))
-                }
-                ForEach(store.skills) { skill in
-                    SandyListLink {
-                        SkillDetailView(skillId: skill.id, store: store)
-                    } label: {
-                        row(skill)
-                    }
+            if store.skills.isEmpty && !store.loading {
+                EmptyStage(line: lang.s("skills.empty"))
+            }
+            CardRows(store.skills) { skill in
+                SandyListLink {
+                    SkillDetailView(skillId: skill.id, store: store)
+                } label: {
+                    row(skill)
                 }
             }
-            Section {
-                Toggle(lang.s("skills.auto"), isOn: Binding(
+            CardGroup(title: "", note: lang.s("skills.autoNote"), icons: false) {
+                Toggle(isOn: Binding(
                     get: { store.auto },
-                    set: { on in Task { await store.setAuto(on, api: state.api) } }))
-                QuietNote(lang.s("skills.autoNote"))
+                    set: { on in Task { await store.setAuto(on, api: state.api) } })) {
+                    SandyRow(title: lang.s("skills.auto"))
+                }
             }
+            .padding(.top, Theme.Spacing.md)
         }
         .overlay { if store.loading && store.skills.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("skills.title"))
