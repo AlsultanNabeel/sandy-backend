@@ -20,8 +20,9 @@ struct WaitingSection: View {
     var body: some View {
         Group {
             if !store.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    GroupLabel(title: lang.s("hub.title"), value: AppLocale.number(store.all.count))
+                VStack(alignment: .leading, spacing: Theme.Spacing.gap) {
+                    GroupHead(title: lang.s("hub.title"),
+                              value: store.all.count > 1 ? AppLocale.number(store.all.count) : nil)
                     ForEach(shown, id: \.key) { item in
                         row(item)
                             .transition(.asymmetric(insertion: .opacity,
@@ -56,14 +57,9 @@ struct WaitingSection: View {
     private func row(_ item: HubItem) -> some View {
         let opens = HubItemStyle.opens(item)
         let buttons = item.actions.filter { $0 != "open" && $0 != "seen" }
-        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             SandyRow(icon: HubItemStyle.icon(item), title: item.title, detail: item.parts.shownText(item.line)) {
-                if opens {
-                    Image(systemName: "chevron.forward")
-                        .symbol(Theme.Icon.sm)
-                        .foregroundColor(Theme.Colors.quiet)
-                        .accessibilityHidden(true)
-                }
+                if opens { RowArrow() }
             }
             if item.expires != nil {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -82,7 +78,9 @@ struct WaitingSection: View {
                 .disabled(busy.contains(item.key))
             }
         }
-        .padding(Theme.Spacing.md)
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.top, Theme.Spacing.xs)
+        .padding(.bottom, buttons.isEmpty ? Theme.Spacing.xs : Theme.Spacing.md)
         .cardSurface()
         .contentShape(Rectangle())
         .onTapGesture { if opens { open(item) } }

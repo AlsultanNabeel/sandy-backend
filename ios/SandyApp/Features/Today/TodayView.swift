@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// اليوم: the one thing that comes next, said by her («الجاي · بعد ساعتين»), and the way to the rest
-/// of the day under it. His profile and the weather are in the corners.
+/// اليوم, the screen the app opens to: her with his day in a line, the one field that takes
+/// anything, four ways in, and under them his built-in page `today` (`UI_CUSTOMIZATION.md`) in his
+/// order: what waits for his answer, his day, and whatever else he put there. Someone who has
+/// nothing in it yet finds three things to start with instead.
 ///
-/// The day itself is the built-in page `today` (`UI_CUSTOMIZATION.md`), drawn by `RestOfDayPage`.
 /// `TodayView(only:)` draws one of its parts by itself on another page (`ForeignPart`), with the
 /// day's own data and editing, so a part works the same wherever he places it.
 struct TodayView: View {
@@ -11,6 +12,8 @@ struct TodayView: View {
     /// read, so their shortcuts show at once.
     static let hasRobotKey = "today.hasRobot"
     static let hasHomeKey = "today.hasHome"
+    /// Something of his was on Today once: from then on it is his day, not a first visit.
+    static let usedKey = "today.used"
 
     @StateObject private var day: DayStore
 
@@ -19,7 +22,16 @@ struct TodayView: View {
     }
 
     var body: some View {
-        if let part = day.only { LonePart(key: part, day: day) } else { NextStage(day: day) }
+        if let part = day.only { LonePart(key: part, day: day) } else { TodayPage(day: day) }
+    }
+
+    /// The page's title: a greeting by the hour.
+    static func greetingKey(hour: Int = Calendar.current.component(.hour, from: Date())) -> String {
+        switch hour {
+        case 4..<12: return "today.morning"
+        case 12..<17: return "today.afternoon"
+        default: return "today.evening"
+        }
     }
 }
 
@@ -30,132 +42,210 @@ private struct LonePart: View {
     let key: String
     @ObservedObject var day: DayStore
     @State private var opened: OpenedDay?
+    @State private var showsAll = false
 
     var body: some View {
         // The stack is there before the part has anything to show: the load hangs on it.
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) { DayPart(key: key, day: day, opened: $opened) }
-            .followsDay(day, state)
-            .dayCard($opened, day, api: state.api, lang: lang)
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            DayPart(key: key, day: day, opened: $opened) { showsAll = true }
+        }
+        .navigationDestination(isPresented: $showsAll) { WholeDayPage(day: day) }
+        .followsDay(day, state)
+        .dayCard($opened, day, api: state.api, lang: lang)
     }
 }
 
-/// Today's first view: her, and the next thing.
-private struct NextStage: View {
+private struct TodayPage: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var day: DayStore
-    @ObservedObject private var rest = RestOfDay.shared
     @ObservedObject private var page = LayoutStore.shared.model("today")
+    @StateObject private var editor = PageEditor(pageID: "today")
     @StateObject private var weather = WeatherStore()
+    @AppStorage(TodayView.usedKey) private var used = false
     @State private var opened: OpenedDay?
-    @State private var showProfile = false
-    @State private var height: CGFloat = 0
+    @State private var showsAll = false
 
-    /// The next thing, unless he took it off his day.
-    private var next: NextUp? {
-        page.page.visible.contains { $0.kind == .section && $0.ref == "up_next" } ? day.upNext(lang) : nil
-    }
+    /// Read, and nothing of his is in it, now or ever before.
+    private var isNew: Bool { !used && day.hasLoaded && day.isBlank }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
-                SandyScene()
-                words.padding(.horizontal, Theme.Spacing.lg)
-                Spacer(minLength: 0)
-                more
+        DevicePage(devices: day.devices) { open, edit in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                    if !editor.isEditing { top }
+                    if isNew { StartHere() } else { arranged(open, edit) }
+                }
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.bottom, Theme.Spacing.xl)
             }
-            .frame(minHeight: height)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .overlay(alignment: .top) { corners }
+        .scrollDismissesKeyboard(.interactively)
         .background(SandyBackground())
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle(lang.s(isNew ? "today.hello" : TodayView.greetingKey()))
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { weatherButton }
+            AccountButton()
+        }
+        .navigationDestination(isPresented: $showsAll) { WholeDayPage(day: day) }
         .followsDay(day, state)
         .task { await weather.load(api: state.api) }
         .pullToRefresh { await day.reload(state) }
-        .navigationDestination(isPresented: $rest.isOpen) { RestOfDayPage(day: day) }
-        .sheet(isPresented: $showProfile) { NavigationStack { ProfileView() } }
         .dayCard($opened, day, api: state.api, lang: lang)
+        .onChange(of: day.hasLoaded && !day.isBlank, initial: true) { _, his in if his { used = true } }
+        .animation(Animation.sandy.reduced, value: isNew)
     }
 
-    private var corners: some View {
-        HStack {
-            Button { showProfile = true } label: { Image(systemName: "person").cornerButton() }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(lang.s("today.profile"))
-            Spacer()
-            NavigationLink { WeatherView() } label: {
-                if let now = weather.snapshot?.tempC, !now.isEmpty {
-                    Text(verbatim: now + "°")
-                        .font(Theme.Typography.strong)
+    /// Her and his day in a line, the field, and the four ways in.
+    private var top: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            VStack(spacing: 0) {
+                DayHead(day: day, isNew: isNew)
+                AskBar()
+            }
+            if day.offline { OfflineBanner() }
+            if !isNew { WaysIn() }
+        }
+    }
+
+    /// His page in his order. His home stands after the parts of the day, before what else he put
+    /// there.
+    private func arranged(_ open: @escaping (DeviceItem) -> Void,
+                          _ edit: @escaping (DeviceItem) -> Void) -> some View {
+        PageCanvas(model: page, editor: editor, devices: day.devices, family: "today",
+                   part: { key in
+                       DayPart(key: key, day: day, opened: $opened, inToday: !editor.isEditing) { showsAll = true }
+                   },
+                   afterParts: { HomeGlance(store: day.devices, open: open, edit: edit) },
+                   openDevice: open, editDevice: edit)
+    }
+
+    private var weatherButton: some View {
+        NavigationLink { WeatherView() } label: {
+            if let now = weather.snapshot?.tempC, !now.isEmpty {
+                Text(verbatim: now + "°")
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.eye)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Theme.Colors.surface1))
+                    .frame(minWidth: 44, minHeight: 44)
+            } else {
+                Image(systemName: "cloud.sun").cornerButton()
+            }
+        }
+        .accessibilityLabel(lang.s("layout.feature.weather"))
+        .accessibilityValue(weather.snapshot?.tempC ?? "")
+    }
+}
+
+/// Her beside his day in a line: what is left, and the next thing. She stands behind the field.
+private struct DayHead: View {
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject var day: DayStore
+    let isNew: Bool
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            // A minute passes and the next thing is another one.
+            TimelineView(.periodic(from: .now, by: 60)) { _ in
+                let said = isNew ? (lang.s("today.new"), lang.s("today.newHow")) : day.said(lang)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text(verbatim: said.0)
+                        .font(Theme.Typography.heading)
                         .foregroundColor(Theme.Colors.eye)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                } else {
-                    Image(systemName: "cloud.sun").cornerButton()
+                        .contentTransition(.numericText())
+                    if !said.1.isEmpty {
+                        Text(verbatim: said.1)
+                            .font(Theme.Typography.quiet)
+                            .foregroundColor(Theme.Colors.quiet)
+                            .lineLimit(3)
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(Animation.sandy.reduced, value: said.0)
             }
-            .buttonStyle(PressScale())
-            .accessibilityLabel(lang.s("layout.feature.weather"))
-            .accessibilityValue(weather.snapshot?.tempC ?? "")
+            .frame(maxHeight: .infinity)
+            .accessibilityElement(children: .combine)
+            SandyFigure(size: 150, mood: isNew || day.isClear ? "happy" : "idle")
+                .padding(.bottom, -Theme.Spacing.gap)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, Theme.Spacing.md)
+        .frame(minHeight: 148)
     }
+}
 
-    @ViewBuilder private var words: some View {
-        if day.isFirstLoad {
-            LoadingDots()
-        } else if let next {
-            VStack(spacing: Theme.Spacing.lg) {
-                Button { opened = OpenedDay(next.moment.source) } label: {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        StageWords(caption: next.caption(context.date), title: next.moment.text, line: next.clock)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScale())
-                if next.canFinish {
-                    SandyButton(title: lang.s("today.finish"), wide: false) {
-                        day.done(next.moment.source, api: state.api)
-                    }
-                }
-                offline
-            }
-            .animation(Animation.sandy.reduced, value: next.moment.id)
-        } else {
-            VStack(spacing: Theme.Spacing.lg) {
-                if day.moments.isEmpty && day.anytime.isEmpty {
-                    StageWords(title: lang.s("today.nothingLeft"), line: lang.s("today.rest"))
-                } else {
-                    StageWords(title: day.line(lang))
-                }
-                offline
-            }
+/// The four things he opens most, and the way to everything else she can do.
+private struct WaysIn: View {
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var kinds = KindsStore.shared
+
+    var body: some View {
+        let shopping = kinds.kindOrBare("shopping", .list)
+        HStack(alignment: .top, spacing: Theme.Spacing.gap) {
+            way("cart", shopping.label(lang.lang)) { ItemsView(kind: shopping) }
+            way("creditcard", lang.s("layout.feature.expenses")) { SpendingPage() }
+            way("bell", lang.s("blocks.reminders")) { SchedulesView() }
+            way("square.grid.2x2", lang.s("everything.short")) { EverythingView() }
         }
     }
 
-    @ViewBuilder private var offline: some View {
-        if day.offline { OfflineBanner() }
-    }
-
-    /// «كمان ٣ لليوم»: the rest of the day.
-    private var more: some View {
-        let count = day.more(besides: next != nil, hub: state.showsHub)
-        return Button { rest.isOpen = true } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                Text(count > 0 ? String(format: lang.s("today.more"), AppLocale.number(count))
-                               : lang.s("today.restOfDay"))
-                    .contentTransition(.numericText())
-                Image(systemName: "chevron.forward").symbol(Theme.Icon.sm)
+    private func way<Page: View>(_ icon: String, _ title: String, @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink(destination: page) {
+            VStack(spacing: Theme.Spacing.sm) {
+                Image(systemName: icon)
+                    .symbol(24)
+                    .foregroundColor(Theme.Colors.ice)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .cardSurface()
+                Text(verbatim: title)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .font(Theme.Typography.label)
-            .foregroundColor(Theme.Colors.ice)
-            .padding(.horizontal, Theme.Spacing.lg)
-            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
-        .padding(.bottom, Theme.Spacing.md)
+    }
+}
+
+/// «ابدأ من هون»: three things to do first, for someone with nothing in the app yet.
+private struct StartHere: View {
+    @EnvironmentObject var lang: LanguageManager
+
+    var body: some View {
+        CardGroup(title: lang.s("today.start")) {
+            Button { ChatPrefill.shared.open(lang.s("today.start.reminderWords") + " ") } label: {
+                SandyRow(icon: "bell", title: lang.s("today.start.reminder"))
+            }
+            Button { DeepLinkRouter.shared.ask(.home) } label: {
+                SandyRow(icon: "house", title: lang.s("today.start.device"))
+            }
+            NavigationLink { EverythingView() } label: {
+                SandyRow(icon: "sparkles", title: lang.s("today.start.everything"))
+            }
+        }
+        .buttonStyle(.row)
+    }
+}
+
+/// «بيتك»: the first two of his devices as they stand, and the way to all of them.
+private struct HomeGlance: View {
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject var store: DevicesStore
+    let open: (DeviceItem) -> Void
+    let edit: (DeviceItem) -> Void
+
+    var body: some View {
+        if !store.homeDevices.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Spacing.gap) {
+                GroupHead(title: lang.s("today.home")) {
+                    GroupMore(title: lang.s("today.all")) { DeepLinkRouter.shared.ask(.home) }
+                }
+                DeviceTileRows(devices: Array(store.homeDevices.prefix(2)), store: store, open: open, edit: edit)
+            }
+        }
     }
 }
