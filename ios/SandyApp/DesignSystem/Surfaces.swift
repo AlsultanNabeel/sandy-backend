@@ -7,14 +7,28 @@ struct SandyBackground: View {
     }
 }
 
-extension View {
-    /// The one card level: a flat fill and a hairline, no shine and no shadow. Rows stand on the
-    /// screen itself; a card is for something that stands apart (a question, a device).
-    func cardSurface(corner: CGFloat = Theme.Corner.card, fill: Color = Theme.Colors.surface1) -> some View {
+extension EnvironmentValues {
+    /// Inside a sheet, whose own ground is a card's: its cards stand one step lighter.
+    @Entry var onSheet = false
+}
+
+private struct CardSurface: ViewModifier {
+    @Environment(\.onSheet) private var onSheet
+    let corner: CGFloat
+    let fill: Color?
+
+    func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        return background(shape.fill(fill))
+        content
+            .background(shape.fill(fill ?? (onSheet ? Theme.Colors.surface2 : Theme.Colors.surface1)))
             .clipShape(shape)
-            .overlay(shape.strokeBorder(Theme.Colors.line, lineWidth: 1))
+    }
+}
+
+extension View {
+    /// The one card level: a flat fill, no line, no shine and no shadow.
+    func cardSurface(corner: CGFloat = Theme.Corner.card, fill: Color? = nil) -> some View {
+        modifier(CardSurface(corner: corner, fill: fill))
     }
 
     /// A field: round ends, at least as tall as the main button.
@@ -33,8 +47,9 @@ extension View {
         return padding(.leading, leading)
             .padding([.trailing, .vertical], Theme.Spacing.xs)
             .frame(minHeight: 52)
-            .background(shape.fill(Theme.Colors.surface1))
-            .overlay(shape.strokeBorder(focused ? Theme.Colors.rim.opacity(0.6) : Theme.Colors.line, lineWidth: 1))
+            .background(shape.fill(Theme.Colors.surface2))
+            .overlay(shape.strokeBorder(Theme.Colors.rim, lineWidth: focused ? 2 : 0))
+            .animation(Animation.easeOut(duration: 0.2).reduced, value: focused)
     }
 }
 

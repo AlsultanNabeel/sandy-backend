@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The three weights of a button: `main` is her body's blue and there is one on a screen, `second`
+/// The three weights of a button: `main` is her body's blue, two in view at most, `second`
 /// stands quietly beside it, `link` is words alone (cancel, delete, a way out).
 struct SandyButtonStyle: ButtonStyle {
     enum Weight { case main, second, link }
@@ -98,10 +98,20 @@ extension View {
             .contentShape(Circle())
     }
 
-    /// A symbol alone with nothing round it, in a corner of a screen or at the end of a row.
-    func cornerButton() -> some View {
+    /// The button in a corner of a screen: a symbol in a quiet round.
+    func cornerButton(_ ground: Color = Theme.Colors.surface1) -> some View {
+        symbol(18)
+            .foregroundColor(Theme.Colors.ice)
+            .frame(width: 40, height: 40)
+            .background(Circle().fill(ground))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    /// A symbol alone at the end of a row or a field.
+    func bareButton() -> some View {
         symbol(Theme.Icon.md)
-            .foregroundColor(Theme.Colors.eye)
+            .foregroundColor(Theme.Colors.ice)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
     }
@@ -135,6 +145,6 @@ struct SandySegments<Value: Hashable>: View {
             }
         }
         .padding(4)
-        .background(Capsule().fill(Theme.Colors.surface1))
+        .cardSurface(corner: Theme.Corner.round)
     }
 }
