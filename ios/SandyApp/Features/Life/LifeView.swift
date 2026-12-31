@@ -53,10 +53,10 @@ struct LifeView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.gap), count: 2),
                       spacing: Theme.Spacing.gap) {
                 ForEach(lists) { ListTile(kind: $0) }
-                LifeTile(icon: "bell", title: lang.s("blocks.reminders"), count: reminders.items.count) {
+                LifeTile(icon: "bell", title: lang.s("blocks.reminders"), held: reminders.items.count) {
                     SchedulesView()
                 }
-                LifeTile(icon: "envelope", title: lang.s("blocks.future"), count: future.items.count) {
+                LifeTile(icon: "envelope", title: lang.s("blocks.future"), held: future.items.count) {
                     SchedulesView(kind: "message_to_future_self")
                 }
             }
@@ -106,7 +106,7 @@ struct LifeView: View {
 private struct LifeTile<Page: View>: View {
     let icon: String
     let title: String
-    let count: Int
+    let held: Int
     @ViewBuilder let page: () -> Page
 
     var body: some View {
@@ -115,8 +115,8 @@ private struct LifeTile<Page: View>: View {
                 HStack {
                     TileBadge(icon: icon)
                     Spacer(minLength: Theme.Spacing.sm)
-                    if count > 0 {
-                        Text(AppLocale.number(count))
+                    if held > 0 {
+                        Text(AppLocale.number(held))
                             .font(Theme.Typography.heading)
                             .foregroundColor(Theme.Colors.eye)
                             .contentTransition(.numericText())
@@ -156,7 +156,7 @@ private struct ListTile: View {
     }
 
     var body: some View {
-        LifeTile(icon: kind.icon, title: kind.label(lang.lang), count: open) { ItemsView(kind: kind) }
+        LifeTile(icon: kind.icon, title: kind.label(lang.lang), held: open) { ItemsView(kind: kind) }
             .accessibilityIdentifier("list." + kind.name)
             .task { await store.load(api: state.api) }
             .onReceive(NotificationCenter.default.publisher(for: .sandyBlocksChanged)) { _ in

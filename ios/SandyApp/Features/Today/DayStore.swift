@@ -113,11 +113,12 @@ final class DayStore: ObservableObject {
         }
         let now = Date()
         if let next = moments.first(where: { $0.date >= now }) {
-            return (lang.n("today.left", left), String(format: lang.s("today.nextIs"), next.text, DayRow.time(next.date)))
+            return (lang.n("today.left", left),
+                    String(format: lang.s("today.nextIs"), next.text, DayRow.time(next.date)))
         }
         let late = moments.count
-        return (lang.n("today.left", left), late > 0 ? String(format: lang.s("today.brief.late"), AppLocale.number(late))
-                                                      : lang.s("today.noTimes"))
+        return (lang.n("today.left", left),
+                late > 0 ? String(format: lang.s("today.brief.late"), AppLocale.number(late)) : lang.s("today.noTimes"))
     }
 
     var spentToday: Double {

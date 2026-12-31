@@ -160,8 +160,7 @@ extension ScreenSnapshots {
             for key in [TodayView.hasHomeKey, TodayView.hasRobotKey, TodayView.usedKey] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
-            try await snap("today-first", lang, wait: 4, state: { $0.onboarding.name = lang == .ar ? "نبيل" : "Nabeel" },
-                           NavigationStack { TodayView() })
+            try await snap("today-first", lang, wait: 4, NavigationStack { TodayView() })
             try await snap("everything", lang, height: 2000, state: {
                 $0.serverFeatures = ServerFeatures(on: ["people", "tables", "boards", "hub", "browser", "connections"])
             }, NavigationStack { EverythingView() })

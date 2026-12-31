@@ -210,7 +210,7 @@ struct EditableCell<Content: View>: View {
                 .overlay { chrome }
                 .contentShape(Rectangle())
                 .draggable(component.id) {
-                    Label(title, systemImage: icon)
+                    Label { Text(title) } icon: { RowIcon(name: icon, size: Theme.Icon.md) }
                         .padding(Theme.Spacing.sm)
                         .background(Capsule().fill(Theme.Colors.surface1))
                 }

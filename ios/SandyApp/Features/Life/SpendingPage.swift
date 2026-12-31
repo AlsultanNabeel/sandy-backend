@@ -116,8 +116,8 @@ struct SpendingCard: View {
                 let share = stats.spent / limit
                 FillLine(share: share, warns: share >= 1)
                 if share >= 0.8 {
-                    Text(share >= 1 ? lang.s("life.overLimit")
-                         : String(format: lang.s("life.nearLimit"), AppLocale.number(Int((limit - stats.spent).rounded()))))
+                    let left = AppLocale.number(Int((limit - stats.spent).rounded()))
+                    Text(share >= 1 ? lang.s("life.overLimit") : String(format: lang.s("life.nearLimit"), left))
                         .font(Theme.Typography.quiet)
                         .foregroundColor(Theme.Colors.warning)
                 }

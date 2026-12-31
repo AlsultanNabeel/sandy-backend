@@ -35,9 +35,9 @@ struct IdleView: View {
     private func controls(_ s: IdleSettings) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SandyCard(icons: false) {
-                Toggle(isOn: Binding(
-                    get: { s.on },
-                    set: { on in Task { await store.change(api: state.api) { try await state.api.setIdle(on: on) } } })) {
+                Toggle(isOn: Binding(get: { s.on }, set: { on in
+                    Task { await store.change(api: state.api) { try await state.api.setIdle(on: on) } }
+                })) {
                     SandyRow(title: lang.s("idle.on"))
                 }
                 Toggle(isOn: Binding(

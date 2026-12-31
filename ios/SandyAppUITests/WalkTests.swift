@@ -10,6 +10,17 @@ final class WalkTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// A walk that stopped leaves what was on the screen, seen and read out, beside the pictures of
+    /// `ScreenSnapshots` (`SANDY_SNAPS`).
+    override func tearDown() {
+        if let folder = ProcessInfo.processInfo.environment["SANDY_SNAPS"], testRun?.hasSucceeded == false {
+            let file = URL(fileURLWithPath: folder).appendingPathComponent("walk-\(Int(Date().timeIntervalSince1970))")
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: file.appendingPathExtension("png"))
+            try? app.debugDescription.write(to: file.appendingPathExtension("txt"), atomically: true, encoding: .utf8)
+        }
+        super.tearDown()
+    }
+
     // MARK: - The walks
 
     @MainActor

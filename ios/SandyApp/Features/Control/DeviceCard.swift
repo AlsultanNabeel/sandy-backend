@@ -55,8 +55,7 @@ struct DeviceCard: View {
 
     private var header: some View {
         HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: DeviceTile.icon(device))
-                .symbol(Theme.Icon.md)
+            RowIcon(name: DeviceTile.icon(device), size: Theme.Icon.md)
                 .foregroundColor(Theme.Colors.ice)
                 .frame(width: 28)
 
