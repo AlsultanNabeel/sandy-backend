@@ -26,6 +26,14 @@ final class WayInTests: XCTestCase {
         XCTAssertEqual(DeepLinkRouter.shared.take(), .chat)
     }
 
+    /// The keyboard's «send» was a new line in the field that grows; pasted lines are not a send.
+    func testTheKeyboardsSendSendsTheLine() {
+        XCTAssertTrue(AskBar.isReturn("صرفت ٢٠", "صرفت ٢٠\n"))
+        XCTAssertFalse(AskBar.isReturn("صرفت", "صرفت "))
+        XCTAssertFalse(AskBar.isReturn("", "حليب\nخبز"))
+        XCTAssertFalse(AskBar.isReturn("حليب\nخبز", "حليب\nخب"))
+    }
+
     /// The chat opens and his line arrives together: both wait for the same start, asked once.
     func testTheChatStartsOnceForTwoWhoWait() async {
         StubNetwork.install { _ in (200, Data(#"{"items": []}"#.utf8)) }

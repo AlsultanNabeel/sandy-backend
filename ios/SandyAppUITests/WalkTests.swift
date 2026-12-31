@@ -13,7 +13,7 @@ final class WalkTests: XCTestCase {
     /// A walk that stopped leaves what was on the screen, seen and read out, beside the pictures of
     /// `ScreenSnapshots` (`SANDY_SNAPS`).
     override func tearDown() {
-        if let folder = ProcessInfo.processInfo.environment["SANDY_SNAPS"], testRun?.hasSucceeded == false {
+        if let folder = ProcessInfo.processInfo.environment["SANDY_SNAPS"], (testRun?.failureCount ?? 0) > 0 {
             let file = URL(fileURLWithPath: folder).appendingPathComponent("walk-\(Int(Date().timeIntervalSince1970))")
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: file.appendingPathExtension("png"))
             try? app.debugDescription.write(to: file.appendingPathExtension("txt"), atomically: true, encoding: .utf8)
@@ -30,9 +30,21 @@ final class WalkTests: XCTestCase {
         XCTAssertTrue(ask.waitForExistence(timeout: 20), "no field on Today")
         ask.tap()
         ask.typeText("What is on today")
-        app.buttons["send"].firstMatch.tap()
+        // The field's own button; the keyboard's key goes by the same name.
+        app.buttons.matching(NSPredicate(format: "identifier == 'send' AND label == 'Send'")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Only the bank at four."].waitForExistence(timeout: 20),
                       "her answer is not in the chat")
+    }
+
+    @MainActor
+    func testTheKeyboardsSendAsksToo() {
+        open(Self.home)
+        let ask = app.textFields["ask"].exists ? app.textFields["ask"] : app.textViews["ask"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 20))
+        ask.tap()
+        ask.typeText("What is on today\n")
+        XCTAssertTrue(app.staticTexts["Only the bank at four."].waitForExistence(timeout: 20),
+                      "the keyboard's send did not send")
     }
 
     @MainActor

@@ -26,7 +26,11 @@ struct AskBar: View {
                     .lineLimit(1...4)
                     .focused($focused)
                     .submitLabel(.send)
-                    .onSubmit(send)
+                    .onChange(of: text) { was, now in
+                        guard Self.isReturn(was, now) else { return }
+                        text = was
+                        send()
+                    }
                     .accessibilityIdentifier("ask")
                 if trimmed.isEmpty {
                     TalkButton(place: "today")
@@ -49,6 +53,12 @@ struct AskBar: View {
             focused = true
             asked.wanted = false
         }
+    }
+
+    /// The keyboard's own «send»: a field that grows takes it as a new line, and says no submit.
+    static func isReturn(_ was: String, _ now: String) -> Bool {
+        let lines = { (text: String) in text.filter(\.isNewline).count }
+        return now.count == was.count + 1 && lines(now) == lines(was) + 1
     }
 
     /// The hour's part of the day: the starts he is likely to want then.
