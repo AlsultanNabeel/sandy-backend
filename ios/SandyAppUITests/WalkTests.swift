@@ -141,8 +141,6 @@ final class WalkTests: XCTestCase {
     }
 
     private static let everyone = [
-        // {"user_id": "walk"}
-        "token": "x.eyJ1c2VyX2lkIjoid2FsayJ9.x",
         "GET /api/onboarding": #"{"done": true, "consent_needed": false, "name": "Nabeel"}"#,
         "GET /api/kinds": #"""
         {"kinds": [

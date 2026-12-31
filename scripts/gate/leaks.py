@@ -50,6 +50,9 @@ REVIEWED = {
     ("tests/test_uptime_check.py", "227ca844bf565ccd"):
         "685f63bbd669 line 26: a made-up mail password for the uptime test, checked against .env "
         "and the local settings on 25 Dec 2026; the test now builds it from words",
+    ("ios/SandyAppUITests/WalkTests.swift", "7f2c23514382315a"):
+        "a30ee409ba75 line 134: a made-up sign-in that says only user_id walk, signed by nobody; "
+        "the app's stand-in server now builds it itself",
 }
 
 
