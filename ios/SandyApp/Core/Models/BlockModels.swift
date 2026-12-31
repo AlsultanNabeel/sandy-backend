@@ -75,6 +75,9 @@ struct LifeStats: Codable, Hashable {
         case habitProgress = "habit_progress"
     }
 
+    /// His limit for a month, when he set one.
+    var limit: Double? { budget.flatMap { $0 > 0 ? $0 : nil } }
+
     /// With expenses made on the phone since the numbers were counted. Months are Gregorian
     /// in the phone's zone, as the server counts them, whatever calendar the phone shows
     /// (`calendar` gives only the zone).

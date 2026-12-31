@@ -1,13 +1,17 @@
 import SwiftUI
 
-/// What a search on My Life found outside the log (the log is searched on the server).
+/// What a search on My Life found.
 struct LifeFound: Equatable {
     var items: [ListItem] = []
     var reminders: [ScheduleItem] = []
     var people: [Person] = []
     var tables: [SandyTable] = []
+    /// What the server found in the whole log; without it, what the phone holds of it.
+    var log: [LogEntry] = []
 
-    var isEmpty: Bool { items.isEmpty && reminders.isEmpty && people.isEmpty && tables.isEmpty }
+    var isEmpty: Bool {
+        items.isEmpty && reminders.isEmpty && people.isEmpty && tables.isEmpty && log.isEmpty
+    }
 
     static func matching(_ query: String, items: [ListItem], reminders: [ScheduleItem],
                          people: [Person], tables: [SandyTable]) -> LifeFound {
@@ -35,10 +39,13 @@ struct LifeFound: Equatable {
 }
 
 /// Loads what My Life's search looks in once per search, then matches each typed letter
-/// on the phone.
+/// on the phone; the log is asked of the server for each.
 @MainActor
 final class LifeSearchStore: ObservableObject {
     @Published private(set) var found = LifeFound()
+    /// The words `found` answers: with nothing found for them, the page says so.
+    @Published private(set) var answered = ""
+    private let log = LogStore()
     private var items: [ListItem] = []
     private var reminders: [ScheduleItem] = []
     private var people: [Person] = []
@@ -58,7 +65,7 @@ final class LifeSearchStore: ObservableObject {
     /// `lists`: his list kinds' names; the projects Sandy keeps are added here.
     func search(api: APIClient, _ query: String, lists: [String]) async {
         let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { found = LifeFound(); return }
+        guard !q.isEmpty else { (found, answered) = (LifeFound(), ""); return }
         if !loaded {
             // Its own task: the next letter cancels this search, and what is on its way still
             // serves that letter's.
@@ -68,13 +75,20 @@ final class LifeSearchStore: ObservableObject {
             if loading == task { loading = nil }
         }
         guard !Task.isCancelled else { return }
-        found = LifeFound.matching(q, items: items, reminders: reminders, people: people, tables: tables)
+        var new = LifeFound.matching(q, items: items, reminders: reminders, people: people, tables: tables)
+        new.log = found.log.filter { LifeFound.matches($0.text, q) }
+        found = new
+        let hits = try? await api.entries(kind: nil, limit: 50, q: q)
+        guard !Task.isCancelled else { return }
+        found.log = hits ?? log.entries.filter { LifeFound.matches($0.text, q) }
+        answered = q
     }
 
     /// Only a whole answer is kept for the letters after: a part that did not come (no network)
     /// keeps what was there, and the next letter asks again.
     private func load(api: APIClient, lists: [String]) async {
         let turn = asked
+        async let l: Void = log.load(api: api)
         async let r = Self.answer { try await api.schedules() }
         async let p = Self.answer { try await api.people().people }
         async let t = Self.answer { try await api.tables() }
@@ -90,7 +104,7 @@ final class LifeSearchStore: ObservableObject {
                 if part == nil { whole = false }
             }
         }
-        let (gotReminders, gotPeople, gotTables) = await (r, p, t)
+        let (gotReminders, gotPeople, gotTables, _) = await (r, p, t, l)
         guard turn == asked else { return }
         if whole || items.isEmpty { items = rows }
         reminders = gotReminders ?? reminders
@@ -107,52 +121,47 @@ final class LifeSearchStore: ObservableObject {
     }
 }
 
-/// The search's finds above the log's: lists, reminders, people, tables, each opening its place.
+/// The search's finds, each opening its place.
 struct LifeSearchResults: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var kinds = KindsStore.shared
-    let found: LifeFound
+    let query: String
+    @ObservedObject var finder: LifeSearchStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            if !found.people.isEmpty {
-                SandyGroup(title: lang.s("life.people")) {
-                    ForEach(found.people) { p in
-                        link(p.name, detail: p.line, symbol: "person") {
-                            PeopleView()
-                        }
-                    }
-                }
-            }
-            if !found.items.isEmpty {
-                SandyGroup(title: lang.s("life.lists")) {
-                    ForEach(found.items) { item in
-                        let kind = kinds.kindOrBare(item.list, .list)
-                        link(item.text, detail: kind.label(lang.lang), symbol: kind.icon) { ItemsView(kind: kind) }
-                    }
-                }
-            }
-            if !found.reminders.isEmpty {
-                SandyGroup(title: lang.s("blocks.reminders")) {
-                    ForEach(found.reminders) { r in
-                        link(r.text, detail: BlockDate.text(r.fireAt), symbol: "bell") { SchedulesView(kind: r.kind) }
-                    }
-                }
-            }
-            if !found.tables.isEmpty {
-                SandyGroup(title: lang.s("life.tablesPages")) {
-                    ForEach(found.tables) { t in
-                        link(t.name, detail: lang.n("tables.rows", t.rows),
-                             symbol: "tablecells") { TablesIndexView() }
-                    }
-                }
+        let found = finder.found
+        if found.isEmpty && finder.answered == query {
+            EmptyStage(line: lang.s("chat.searchEmpty"), mood: "curious")
+        }
+        group("life.people", found.people) { p in
+            link(p.name, detail: p.line, symbol: "person") { PeopleView() }
+        }
+        group("life.lists", found.items) { item in
+            let kind = kinds.kindOrBare(item.list, .list)
+            link(item.text, detail: kind.label(lang.lang), symbol: kind.icon) { ItemsView(kind: kind) }
+        }
+        group("blocks.reminders", found.reminders) { r in
+            link(r.text, detail: BlockDate.text(r.fireAt), symbol: "bell") { SchedulesView(kind: r.kind) }
+        }
+        group("life.tablesPages", found.tables) { t in
+            link(t.name, detail: lang.n("tables.rows", t.rows), symbol: "tablecells") { TablesIndexView() }
+        }
+        group("life.log", found.log) { entry in
+            link(entry.text, detail: BlockDate.text(entry.at), symbol: LogEntryRow.icon(entry)) {
+                LogView(kind: entry.kind, search: query)
             }
         }
+    }
+
+    @ViewBuilder
+    private func group<Item: Identifiable, Row: View>(_ title: String, _ items: [Item],
+                                                      @ViewBuilder row: @escaping (Item) -> Row) -> some View {
+        if !items.isEmpty { CardGroup(title: lang.s(title)) { ForEach(items, content: row) } }
     }
 
     private func link<Destination: View>(_ title: String, detail: String?, symbol: String,
                                          @ViewBuilder to destination: @escaping () -> Destination) -> some View {
         NavigationLink { destination() } label: { SandyRow(icon: symbol, title: title, detail: detail) }
-            .buttonStyle(.plain)
+            .buttonStyle(.row)
     }
 }
