@@ -71,12 +71,12 @@ enum DeviceCommand: String, AppEnum {
 
     func doneDialog(_ label: String) -> IntentDialog {
         switch self {
-        case .on:    return IntentAPI.dialog("شغّلت \(label)", "Turned on \(label)")
-        case .off:   return IntentAPI.dialog("طفّيت \(label)", "Turned off \(label)")
-        case .open:  return IntentAPI.dialog("فتحت \(label)", "Opened \(label)")
-        case .close: return IntentAPI.dialog("سكّرت \(label)", "Closed \(label)")
-        case .stop:  return IntentAPI.dialog("وقّفت \(label)", "Stopped \(label)")
-        case .pause: return IntentAPI.dialog("علّقت \(label)", "Paused \(label)")
+        case .on:    return IntentAPI.dialog("شغّلت %@", "Turned on %@", label)
+        case .off:   return IntentAPI.dialog("طفّيت %@", "Turned off %@", label)
+        case .open:  return IntentAPI.dialog("فتحت %@", "Opened %@", label)
+        case .close: return IntentAPI.dialog("سكّرت %@", "Closed %@", label)
+        case .stop:  return IntentAPI.dialog("وقّفت %@", "Stopped %@", label)
+        case .pause: return IntentAPI.dialog("علّقت %@", "Paused %@", label)
         }
     }
 }
@@ -138,8 +138,8 @@ struct SetDeviceLevelIntent: AppIntent {
         } catch let e as APIError where e.kind == .server {
             throw SandyIntentError.commandNotSupported(device.label)
         }
-        return .result(dialog: IntentAPI.dialog("خلّيت \(device.label) على \(level)",
-                                                "Set \(device.label) to \(level)"))
+        return .result(dialog: IntentAPI.dialog("خلّيت %@ على %@",
+                                                "Set %@ to %@", device.label, "\(level)"))
     }
 }
 
@@ -165,7 +165,7 @@ struct PressDeviceButtonIntent: AppIntent {
         } catch let e as APIError where e.kind == .server {
             throw SandyIntentError.buttonNotLearned(button, device.label)
         }
-        return .result(dialog: IntentAPI.dialog("بعثت \(button) لـ\(device.label)",
-                                                "Sent \(button) to \(device.label)"))
+        return .result(dialog: IntentAPI.dialog("بعثت %@ لـ%@",
+                                                "Sent %@ to %@", button, device.label))
     }
 }

@@ -46,14 +46,14 @@ def test_a_failure_is_told_once_to_the_owner_and_once_when_solved(world):
     monitor.tick(db, NOW)
     monitor.tick(db, NOW + timedelta(minutes=2))
     assert [(t, d["what"]) for t, _, _, d in sent] == [("tok-owner1", "voice")]
-    assert sent[0][1] == monitor.SAY["voice"]["ar"][0]
+    assert sent[0][1] == lang.PHRASES["alert_voice_title"]["ar"]
     monitor.note("voice", True)
     monitor.tick(db, NOW + timedelta(minutes=30))
     monitor.tick(db, NOW + timedelta(minutes=32))
     assert len(sent) == 2
     token, title, body, data = sent[1]
     assert token == "tok-owner1" and data == {"kind": "alert", "what": "voice"}
-    assert monitor.SAY["voice"]["ar"][0] in title and "٣٠" in body
+    assert lang.PHRASES["alert_voice_title"]["ar"] in title and "٣٠" in body
 
 
 @pytest.mark.parametrize("what", ["voice", "browser", "model"])
@@ -112,7 +112,7 @@ def test_a_robot_goes_to_its_own_account_only_and_says_when_it_is_back(world):
     monitor.tick(db, NOW)
     monitor.tick(db, NOW + timedelta(minutes=2))
     assert [(t, d["what"]) for t, _, _, d in sent] == [("tok-u2", "robot")]
-    assert sent[0][1] == monitor.SAY["robot"]["en"][0]
+    assert sent[0][1] == lang.PHRASES["alert_robot_title"]["en"]
     db["sandy_nodes"].update_one({"node_id": "n1"},
                                  {"$set": {"last_seen": NOW + timedelta(minutes=20)}})
     monitor.tick(db, NOW + timedelta(minutes=20, seconds=10))
@@ -145,7 +145,7 @@ def test_an_alert_no_phone_took_is_told_when_one_can_and_solved_only_once_told(w
     monkeypatch.setenv("SANDY_FLAGS", '{"monitor_alerts": "all"}')
     monitor.tick(db, NOW + timedelta(minutes=2))
     monitor.tick(db, NOW + timedelta(minutes=4))
-    assert [d["what"] for *_, d in sent] == ["voice"] and sent[0][1] == monitor.SAY["voice"]["ar"][0]
+    assert [d["what"] for *_, d in sent] == ["voice"] and sent[0][1] == lang.PHRASES["alert_voice_title"]["ar"]
     # Never told (the switch off all along): solved says nothing either.
     for _ in range(monitor.FAILS_IN_ROW):
         monitor.note("browser", False)
@@ -172,15 +172,6 @@ def test_a_robot_unpaired_while_gone_is_closed_with_nothing_said(world):
 def test_his_robots_alert_goes_with_his_account():
     from app.features import account_delete
     assert monitor.COLL in account_delete._BY_USER
-
-
-def test_every_alert_has_both_languages_with_the_same_slots():
-    import string
-    for key, versions in monitor.SAY.items():
-        assert set(versions) == {"ar", "en"}, key
-        slots = [{f for _, f, _, _ in string.Formatter().parse(" ".join(v)) if f}
-                 for v in versions.values()]
-        assert slots[0] == slots[1], key
 
 
 def test_a_row_and_a_push_carry_no_words_of_anyone(world):
@@ -213,7 +204,7 @@ def test_the_database_down_is_kept_in_memory_and_its_end_told_with_how_long(worl
     monitor.tick(db, NOW + timedelta(minutes=30))
     monitor.tick(db, NOW + timedelta(minutes=32))
     assert [(t, d["what"]) for t, _, _, d in sent] == [("tok-owner1", "database")]
-    assert monitor.SAY["database"]["ar"][0] in sent[0][1] and "٣٠" in sent[0][2]
+    assert lang.PHRASES["alert_database_title"]["ar"] in sent[0][1] and "٣٠" in sent[0][2]
 
 
 def test_health_says_the_database_is_down_so_the_outside_check_mails(monkeypatch):

@@ -254,8 +254,8 @@ struct SandyTasksWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var signIn: String { ar ? "افتح ساندي وسجّل دخول" : "Open Sandy and sign in" }
-    private var allDone: String { ar ? "كل شي خالص" : "All done" }
+    private var signIn: String { said(ar, "افتح ساندي وسجّل دخول", "Open Sandy and sign in") }
+    private var allDone: String { said(ar, "كل شي خالص", "All done") }
 
     // MARK: شاشة القفل
 
@@ -275,8 +275,7 @@ struct SandyTasksWidgetView: View {
             .widgetAccentable()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(!entry.signedIn ? signIn : ar ? "مهامي: \(number(entry.total))"
-                                                          : "Tasks: \(number(entry.total))")
+        .accessibilityLabel(!entry.signedIn ? signIn : said(ar, "مهامي: %@", "Tasks: %@", number(entry.total)))
     }
 
     /// The first two by name, under the count.
@@ -284,7 +283,7 @@ struct SandyTasksWidgetView: View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
                 Image(systemName: "checklist")
-                Text(ar ? "مهامي" : "Tasks")
+                Text(said(ar, "مهامي", "Tasks"))
                 Spacer(minLength: 0)
                 if entry.signedIn, entry.total > 0 { Text(number(entry.total)) }
             }
@@ -318,7 +317,7 @@ struct SandyTasksWidgetView: View {
     private var header: some View {
         HStack(spacing: 6) {
             SandyMark(width: 22)
-            Text(ar ? "مهامي" : "Tasks").font(Theme.Typography.label).foregroundStyle(Theme.Colors.eye)
+            Text(said(ar, "مهامي", "Tasks")).font(Theme.Typography.label).foregroundStyle(Theme.Colors.eye)
             Spacer(minLength: 0)
             if entry.total > 0 {
                 Text(number(entry.total))
@@ -333,7 +332,7 @@ struct SandyTasksWidgetView: View {
                         .frame(width: 30, height: 30)
                         .background(Circle().fill(Theme.Colors.body))
                 }
-                .accessibilityLabel(ar ? "مهمة جديدة" : "New task")
+                .accessibilityLabel(said(ar, "مهمة جديدة", "New task"))
             }
         }
     }
@@ -352,7 +351,7 @@ struct WidgetTaskRow: View {
                     .foregroundStyle(Theme.Colors.ice)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isArabic ? "خلّصت: \(task.text)" : "Complete: \(task.text)")
+            .accessibilityLabel(said(isArabic, "خلّصت: %@", "Complete: %@", task.text))
 
             Text(task.text)
                 .font(Theme.Typography.quiet)
@@ -374,9 +373,9 @@ struct SandyTasksWidget: Widget {
         StaticConfiguration(kind: Self.kind, provider: SandyTasksProvider()) { entry in
             SandyTasksWidgetView(entry: entry)
         }
-        .configurationDisplayName(WidgetLanguage.isArabic ? "مهام ساندي" : "Sandy's tasks")
-        .description(WidgetLanguage.isArabic ? "أوّل مهامك. كمّلها من الشاشة الرئيسية، وشوفها على شاشة القفل."
-                                              : "Your first tasks. Finish them from the Home Screen, see them on the Lock Screen.")
+        .configurationDisplayName(said(WidgetLanguage.isArabic, "مهام ساندي", "Sandy's tasks"))
+        .description(said(WidgetLanguage.isArabic, "أوّل مهامك. كمّلها من الشاشة الرئيسية، وشوفها على شاشة القفل.",
+                          "Your first tasks. Finish them from the Home Screen, see them on the Lock Screen."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
                             .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }

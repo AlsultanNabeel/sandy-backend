@@ -217,7 +217,7 @@ def save_session(row: Dict[str, Any], summary: bool = True) -> Dict[str, Any]:
     if not said:
         LS.discard(row["_id"])
         return refused("nothing was heard", reply=lang.say("listen_nothing_heard"))
-    lost = set(lang.PHRASES["listen_segment_lost"].values())
+    lost = lang.versions("listen_segment_lost")
     if all(line in lost for line in said):  # no batch was written: no note of nothing, said plainly
         LS.discard(row["_id"])
         return refused("nothing was written", reply=lang.say("listen_none_written"))

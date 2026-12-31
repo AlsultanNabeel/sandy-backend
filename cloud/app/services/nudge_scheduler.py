@@ -61,7 +61,7 @@ def _send_one(mongo_db, uid: str, now: datetime) -> int:
     if nudge.get("qid"):
         data["qid"] = nudge["qid"]
     delivered = 0
-    with lang.using(lang.for_user(uid)):
+    with lang.speaking_to(uid):
         title = lang.say("push_title")
     for token in push_tokens_store.tokens_for_user(uid):
         ok, status = apns.send(token, title, text, data=data, silent=silent)

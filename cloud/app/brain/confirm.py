@@ -155,17 +155,19 @@ def asked_again(held: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 _AFFIRM = {
     "اه", "نعم", "ايوه", "ايوا", "اكيد", "تمام", "تمم", "ماشي", "اوك", "اوكي", "حسنا",
     "صح", "طبعا", "yes", "ok", "okay", "sure", "yep", "yup", "confirmed", "yeah", "yea",
-    "alright", "absolutely", "definitely", "correct", "right", "fine", "proceed",
+    "alright", "absolutely", "definitely", "correct", "right", "fine", "proceed", "واخا", "وخا", "زين",
 }
-# Only as the whole reply: «اي واحدة؟» is a question, not a yes.
+# Only as the whole reply: «اي واحدة؟» is a question, not a yes. Where «إيه» asks nothing (`_YES_FIRST`)
+# it opens a longer one too.
 _AFFIRM_ALONE = {"اي", "ايه", "y", "يلا", "يلا يلا", "طيب يلا"}
+_YES_FIRST = {"gulf", "levantine"}
 _CANCEL = {"لا", "لاء", "الغاء", "مش", "بطل", "بلاش", "انسي", "انسيها", "انساها",
            "وقف", "وقفي", "no", "cancel", "nope", "dont", "don", "stop", "nah", "n", "wait",
            "nevermind"}
 # «خلص» alone is «drop it»; next to a yes or the action's verb («خلص احذفيها») it is «go on».
 _SOFT_CANCEL = {"خلص", "خلاص"}
 _NEGATORS = {"لا", "ما", "مش", "dont", "t", "not", "never"}
-_FILLER = {"متاكد", "متاكده", "ساندي", "يا", "يلا", "طيب", "طب", "بس", "لو", "سمحت",
+_FILLER = {"متاكد", "متاكده", "ساندي", "يا", "يلا", "طيب", "طب", "بس", "لو", "سمحت", "دلوقتي", "الحين", "دابا", "عافاك",
            "please", "هلا", "هلق", "الان", "حبيبتي", "والله", "sandy", "hey", "just", "it",
            "them", "that", "this", "those", "these", "thanks", "thank", "you", "then",
            # What people hang on a yes and mean nothing more by.
@@ -180,12 +182,13 @@ _YES_PHRASES = ("مش مشكله", "ما في مشكله", "مافي مشكله"
 _NO_PHRASES = ("never mind", "no thanks", "no thank you", "leave it", "forget it", "keep it",
                "hold on")
 # What else his yes may say for the verb the question opens with, beside that verb itself (`_own`).
-_VERBS = {"تحذف": ("احذف", "امسح", "شيل"), "تلغي": ("الغ", "احذف", "امسح", "شيل", "وقف"),
+_VERBS = {"تحذف": ("احذف", "امسح", "شيل", "حيد", "مسحها", "مسحو", "مسحهم"), "تلغي": ("الغ", "احذف", "امسح", "شيل", "وقف"),
           "delete": ("delete", "remove", "erase", "clear"), "cancel": ("cancel", "delete", "remove", "stop"),
           "remove": ("delete", "remove", "erase", "clear"), "ضيف": ("ضيف", "حط"), "add": ("add",),
           # A form's own (`lang` «fill_summary»).
           "احذف": ("احذف", "امسح", "شيل"), "اضيف": ("ضيف", "حط"), "افصل": ("افصل",), "disconnect": ("disconnect",),
-          "ابعت": ("ابعت", "ارسل", "احجز", "اطلب"), "send": ("send", "submit", "book", "order")}
+          "ابعت": ("ابعت", "ارسل", "احجز", "اطلب"), "ارسل": ("ابعت", "ارسل", "احجز", "اطلب"),
+          "نصيفط": ("صيفط", "ابعت", "ارسل", "حجز", "طلب"), "send": ("send", "submit", "book", "order")}
 # After a yes, only these carry it on to something new («اه وضيفي خبز», "yes and add bread"): a word
 # joined with «و» does too, unless it only begins with one.
 _JOINERS = {"و", "كمان", "بعدين", "بعدها", "ثم", "and", "then", "also", "plus"}
@@ -280,7 +283,7 @@ def read(text: str, held: Optional[Dict[str, Any]] = None) -> Tuple[str, bool]:
         if _is_verb(w, roots, own):
             negated = i > 0 and words[i - 1] in _NEGATORS
             no, yes, verb = no or negated, yes or not negated, True
-        elif w in _AFFIRM:
+        elif w in _AFFIRM or (i == 0 and w in ("ايه", "اي") and lang.dialect() in _YES_FIRST):
             yes = affirmed = True
         elif w in _CANCEL or w.startswith("الغ"):
             no = True

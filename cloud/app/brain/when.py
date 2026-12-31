@@ -100,7 +100,7 @@ def said_day(day: date, today: Optional[date] = None) -> str:
     near = {-1: "day_yesterday", 0: "day_today", 1: "day_tomorrow"}.get(away)
     if near:
         return lang.say(near)
-    shown = f"{lang.number(day.day)} {lang.MONTHS[lang.current()][day.month - 1]}"
+    shown = f"{lang.number(day.day)} {lang.month(day.month)}"
     if day.year != today.year and abs(away) > 60:
         shown += f" {lang.number(day.year)}"
     return shown if away < 0 or away > 60 else f"{day_name(day.weekday())} {shown}"

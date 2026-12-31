@@ -15,25 +15,25 @@ enum IntentAPI {
         Locale.current.language.languageCode?.identifier == "ar"
     }
 
-    static func say(_ ar: String, _ en: String) -> LocalizedStringResource {
-        LocalizedStringResource(stringLiteral: isArabic ? ar : en)
+    static func say(_ ar: String, _ en: String, _ parts: String...) -> LocalizedStringResource {
+        LocalizedStringResource(stringLiteral: said(isArabic, ar, en, parts))
     }
 
-    static func dialog(_ ar: String, _ en: String) -> IntentDialog {
-        IntentDialog(stringLiteral: isArabic ? ar : en)
+    static func dialog(_ ar: String, _ en: String, _ parts: String...) -> IntentDialog {
+        IntentDialog(stringLiteral: said(isArabic, ar, en, parts))
     }
 
     /// What was added, said as it is: with no internet it waits on the phone.
     @MainActor
-    static func added(_ ar: String, _ en: String) -> IntentDialog {
-        IntentDialog(stringLiteral: addedText(ar, en))
+    static func added(_ ar: String, _ en: String, _ parts: String...) -> IntentDialog {
+        IntentDialog(stringLiteral: addedText(ar, en, parts))
     }
 
     @MainActor
-    static func addedText(_ ar: String, _ en: String) -> String {
-        guard !Outbox.shared.isEmpty else { return isArabic ? ar : en }
-        return isArabic ? "ما في نت هلأ. حفظتها عالجوال وبتوصل لساندي لما يرجع."
-                        : "There's no internet now. It's kept on the phone and reaches Sandy when it's back."
+    static func addedText(_ ar: String, _ en: String, _ parts: [String] = []) -> String {
+        guard !Outbox.shared.isEmpty else { return said(isArabic, ar, en, parts) }
+        return said(isArabic, "ما في نت هلأ. حفظتها عالجوال وبتوصل لساندي لما يرجع.",
+                    "There's no internet now. It's kept on the phone and reaches Sandy when it's back.")
     }
 }
 
@@ -50,17 +50,17 @@ enum SandyIntentError: Error, CustomLocalizedStringResourceConvertible {
             return IntentAPI.say("افتح ساندي وسجّل دخول أول.",
                                  "Open Sandy and sign in first.")
         case .commandNotSupported(let device):
-            return IntentAPI.say("\(device) ما بيقبل هالأمر.",
-                                 "\(device) doesn't support that command.")
+            return IntentAPI.say("%@ ما بيقبل هالأمر.",
+                                 "%@ doesn't support that command.", device)
         case .buttonNotLearned(let button, let device):
-            return IntentAPI.say("زر \(button) مش متعلّم على \(device) بعد.",
-                                 "The \(button) button isn't learned on \(device) yet.")
+            return IntentAPI.say("زر %@ مش متعلّم على %@ بعد.",
+                                 "The %@ button isn't learned on %@ yet.", button, device)
         case .notReached(let device):
-            return IntentAPI.say("الأمر ما وصل لـ\(device). جرّب كمان شوي.",
-                                 "That didn't reach \(device). Try again in a moment.")
+            return IntentAPI.say("الأمر ما وصل لـ%@. جرّب كمان شوي.",
+                                 "That didn't reach %@. Try again in a moment.", device)
         case .notConnected(let device):
-            return IntentAPI.say("\(device) مش متّصل هلّق، فما بعتّله الأمر.",
-                                 "\(device) isn't connected right now, so nothing was sent.")
+            return IntentAPI.say("%@ مش متّصل هلّق، فما بعتّله الأمر.",
+                                 "%@ isn't connected right now, so nothing was sent.", device)
         }
     }
 }
@@ -84,7 +84,7 @@ struct AddTaskIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let api = try IntentAPI.make()
         try await api.addItem(list: "tasks", text: text)
-        return .result(dialog: await IntentAPI.added("ضفت المهمة: \(text)", "Added task: \(text)"))
+        return .result(dialog: await IntentAPI.added("ضفت المهمة: %@", "Added task: %@", text))
     }
 }
 
@@ -101,7 +101,7 @@ struct AddReminderIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         try await Self.add(api: try IntentAPI.make(), text: text, at: date)
-        return .result(dialog: await IntentAPI.added("ضفت التذكير: \(text)", "Added reminder: \(text)"))
+        return .result(dialog: await IntentAPI.added("ضفت التذكير: %@", "Added reminder: %@", text))
     }
 
     /// Sent under the phone's own id, and rung on the phone under that id like any reminder
@@ -128,7 +128,7 @@ struct AddHabitIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let api = try IntentAPI.make()
         try await api.addItem(list: "habits", text: name)
-        return .result(dialog: await IntentAPI.added("ضفت العادة: \(name)", "Added habit: \(name)"))
+        return .result(dialog: await IntentAPI.added("ضفت العادة: %@", "Added habit: %@", name))
     }
 }
 
@@ -146,9 +146,9 @@ struct AddExpenseIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let api = try IntentAPI.make()
         // The server needs some text; an expense said with no note is just «مصروف».
-        let label = note.flatMap { $0.isEmpty ? nil : $0 } ?? (IntentAPI.isArabic ? "مصروف" : "Expense")
+        let label = note.flatMap { $0.isEmpty ? nil : $0 } ?? (said(IntentAPI.isArabic, "مصروف", "Expense"))
         try await api.addEntry(kind: "expense", text: label, data: ["amount": .number(amount)])
-        return .result(dialog: await IntentAPI.added("سجّلت مصروف بمبلغ \(amount)", "Logged expense: \(amount)"))
+        return .result(dialog: await IntentAPI.added("سجّلت مصروف بمبلغ %@", "Logged expense: %@", "\(amount)"))
     }
 }
 

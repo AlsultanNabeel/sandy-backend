@@ -530,7 +530,7 @@ async def _progressing(job_id: str) -> None:
         if now.get("status") != RUNNING:
             return
         if now.get("detached") and now.get("thread_id"):
-            with lang.using(now.get("lang") or lang.AR):
+            with lang.using(now.get("lang") or lang.AR, now.get("user_id") or ""):
                 line = (lang.say("browse_progress", site=now.get("site", "")) if now.get("mode") == BROWSE
                         else lang.say("fill_progress", site=now.get("site", ""), where=_where(now)))
             if line != said and say_in(get_db(), str(now.get("user_id") or ""), now["thread_id"], line,

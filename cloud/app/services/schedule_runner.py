@@ -464,7 +464,7 @@ def run_due(uid: str, now: Optional[datetime] = None,
             kinds: Tuple[str, ...] = RUNNABLE) -> Dict[str, int]:
     """Fire the current tenant's due rows of ``kinds``; {"fired", "failed"}. What it says (a
     push's title) is in the user's own language."""
-    with lang.using(lang.for_user(uid)):
+    with lang.speaking_to(uid):
         return _run_due(uid, now, kinds)
 
 

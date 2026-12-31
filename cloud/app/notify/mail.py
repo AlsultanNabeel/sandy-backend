@@ -232,7 +232,7 @@ def ask_to_confirm(user_id: str, address: str) -> str:
     token = secrets.token_urlsafe(32)
     link = f"{_setting('SANDY_PUBLIC_URL').rstrip('/')}/api/notify/email/confirm?t={token}"
     try:
-        with lang.using(lang.for_user(user_id)):
+        with lang.speaking_to(user_id):
             _post(address, lang.say("mail_confirm_subject"), lang.say("mail_confirm_body", link=link))
     except OSError:
         users_store.give_back_notify_link(user_id, at)
@@ -560,7 +560,7 @@ def _email(coll, address: str, uid: str, rows: List[Dict[str, Any]]) -> None:
     in two languages is in his own."""
     langs = {r.get("lang") for r in rows}
     language = langs.pop() if len(langs) == 1 and None not in langs else lang.for_user(uid)
-    with lang.using(language):
+    with lang.using(language, uid):
         subject, body, page = _compose(rows)
     _post(address, subject, body, page)
     coll.update_many({"_id": {"$in": [r["_id"] for r in rows]}},
@@ -589,7 +589,7 @@ def _put_off(coll, rows: List[Dict[str, Any]], now: datetime) -> None:
     logger.error("[mail] gave up on %d result(s) after a day of failed sends", len(over))
     coll.update_many({"_id": {"$in": [r["_id"] for r in over]}}, {"$set": {"email": FAILED}})
     last = over[-1]
-    with lang.using(last.get("lang") or lang.AR):
+    with lang.using(last.get("lang") or lang.AR, last.get("user_id") or ""):
         body = f"{last.get('body') or ''}\n\n{lang.say('mail_gave_up')}".strip()
     coll.update_one({"_id": last["_id"]}, {"$set": {"body": encrypt_field(body)}})
 

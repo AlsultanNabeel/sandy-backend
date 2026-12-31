@@ -142,7 +142,7 @@ def _page(text: str, status: int, form: str = "") -> Response:
 
 
 def _dead_link() -> Response:
-    # Whose link it was is not known: both languages.
+    # Whose link it was is not known: both languages, its Arabic the default one.
     dead = [lang.PHRASES["mail_link_dead_page"][x] for x in (lang.AR, lang.EN)]
     return _page("\n\n".join(dead), 400)
 
@@ -260,7 +260,7 @@ def register_tasks_api(app):
         if not row:
             return _dead_link()
         target = f"sandy://tasks/{row['id']}"
-        with lang.using(lang.for_user(uid)):
+        with lang.speaking_to(uid):
             link = (f'<p><a href="{html.escape(target, quote=True)}">'
                     f'{html.escape(lang.say("mail_open_task"))}</a></p>'
                     f'<meta http-equiv="refresh" content="0;url={html.escape(target, quote=True)}">')
@@ -283,7 +283,7 @@ def register_tasks_api(app):
         uid, row = _linked_task(token)
         if not row:
             return _dead_link()
-        with lang.using(lang.for_user(uid)):
+        with lang.speaking_to(uid):
             form = ('<form method="post" action="/api/notify/task/stop" style="margin-top:24px">'
                     f'<input type="hidden" name="t" value="{html.escape(token, quote=True)}">'
                     '<button type="submit" style="font-size:18px;padding:12px 32px;border-radius:12px;'
@@ -299,7 +299,7 @@ def register_tasks_api(app):
             return _dead_link()
         with active_user_profile_context(as_user(uid)):
             tasks.pause(row["id"])
-        with lang.using(lang.for_user(uid)):
+        with lang.speaking_to(uid):
             return _page(lang.say("mail_stopped_page", title=row.get("text", "")), 200)
 
     @app.route("/api/notify/email/confirm", methods=["GET"])
@@ -309,7 +309,7 @@ def register_tasks_api(app):
         uid = mail.link_owner(token)
         if not uid:
             return _dead_link()
-        with lang.using(lang.for_user(uid)):
+        with lang.speaking_to(uid):
             form = ('<form method="post" action="/api/notify/email/confirm" style="margin-top:24px">'
                     f'<input type="hidden" name="t" value="{html.escape(token, quote=True)}">'
                     '<button type="submit" style="font-size:18px;padding:12px 32px;border-radius:12px;'
@@ -322,5 +322,5 @@ def register_tasks_api(app):
         uid = mail.confirm(request.form.get("t", ""))
         if not uid:
             return _dead_link()
-        with lang.using(lang.for_user(uid)):
+        with lang.speaking_to(uid):
             return _page(lang.say("mail_confirmed_page"), 200)

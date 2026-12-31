@@ -13,8 +13,8 @@ private extension SandyFocusAttributes.ContentState {
     }
 
     func phaseTitle(arabic: Bool) -> String {
-        if isBreak { return arabic ? "استراحة" : "Break" }
-        return arabic ? "تركيز" : "Focus"
+        if isBreak { return said(arabic, "استراحة", "Break") }
+        return said(arabic, "تركيز", "Focus")
     }
 
     /// «الدورة ٢ من ٤» بأرقام لغة التطبيق.
@@ -23,7 +23,7 @@ private extension SandyFocusAttributes.ContentState {
         f.locale = Locale(identifier: arabic ? "ar" : "en")
         let c = f.string(from: NSNumber(value: cycle)) ?? String(cycle)
         let n = f.string(from: NSNumber(value: cycles)) ?? String(cycles)
-        return arabic ? "الدورة \(c) من \(n)" : "Cycle \(c) of \(n)"
+        return said(arabic, "الدورة %@ من %@", "Cycle %@ of %@", c, n)
     }
 }
 
@@ -52,7 +52,7 @@ private struct StopFocusLink: View {
             HStack(spacing: 6) {
                 Image(systemName: "stop")
                 if !compact {
-                    Text(arabic ? "إنهاء" : "Stop").font(Theme.Typography.label)
+                    Text(said(arabic, "إنهاء", "Stop")).font(Theme.Typography.label)
                 }
             }
             .foregroundStyle(Theme.Colors.eye)
@@ -60,7 +60,7 @@ private struct StopFocusLink: View {
             .frame(height: 36)
             .background(Capsule().fill(Theme.Colors.surface2))
         }
-        .accessibilityLabel(arabic ? "إنهاء جلسة التركيز" : "Stop focus session")
+        .accessibilityLabel(said(arabic, "إنهاء جلسة التركيز", "Stop focus session"))
     }
 }
 

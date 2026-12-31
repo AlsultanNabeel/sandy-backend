@@ -209,6 +209,7 @@ final class APIClient {
     /// sentence, else in ours (the code goes to the log, never to the screen).
     @discardableResult
     func accepted(_ resp: URLResponse, body data: Data, sent sentToken: String?, auth: Bool = true) throws -> Int {
+        followDialect(resp, sent: sentToken)
         keepRenewed(resp, sent: sentToken)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -290,6 +291,18 @@ final class APIClient {
             kept = renewed
             tokenStore.save(renewed)
         }
+    }
+
+    /// The server names his dialect in this header of any signed-in response.
+    static let dialectHeader = "X-Sandy-Dialect"
+
+    /// The app speaks the dialect the server keeps, so one chosen in the chat, on a call or on
+    /// another phone reaches it with the next answer. Not from an answer to another session.
+    func followDialect(_ resp: URLResponse, sent: String?) {
+        guard let name = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: Self.dialectHeader),
+              let dialect = Dialect(rawValue: name), dialect != Dialect.current,
+              let sent, tokenLock.withLock({ sent == kept }) else { return }
+        Task { @MainActor in LanguageManager.shared.setDialect(dialect) }
     }
 
     /// nil لو فاضي، حتى `{"message": ""}` ما ينتصر على رمز فيه معلومة.

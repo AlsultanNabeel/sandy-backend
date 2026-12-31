@@ -119,7 +119,7 @@ def told_robot_to_update(link, version: str) -> bool:
         return False
     if not _first_in_a_while(link.node_id, offered):
         return False
-    with lang.using(lang.for_user(owner)):
+    with lang.speaking_to(owner):
         line = lang.say("update_robot")
     ota_check.let_through(link.node_id)
     link.command("screen", "text:" + line)

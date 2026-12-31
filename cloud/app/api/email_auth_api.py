@@ -32,7 +32,6 @@ from app.api.auth_handlers import (
     signed_in,
     take_try,
 )
-from app.brain import lang
 from app.features import email_codes, sign_ins, users_store
 from app.utils.thread_pool import submit_background, submit_soon
 
@@ -157,7 +156,7 @@ def register_email_auth_api(app):
                 return auth_refused("signup_closed", 403, "signup_closed")
             return auth_refused("auth_unavailable", 503, "code_unavailable")
         if user.get(users_store.TOKEN_GEN_FIELD):
-            submit_background(email_codes.tell_password_changed, email, lang.for_user(user["_id"]),
+            submit_background(email_codes.tell_password_changed, email, user["_id"],
                               _label="password_notice")
         return _result_for(user)
 
@@ -222,6 +221,6 @@ def register_email_auth_api(app):
         # The token he came with is one of the dead now: never renewed after this answer.
         claims.update(gen=int(user[users_store.TOKEN_GEN_FIELD]), iat=time.time())
         submit_background(email_codes.tell_password_changed, str(user.get(users_store.VERIFIED_FIELD) or ""),
-                          lang.for_user(uid), _label="password_notice")
+                          uid, _label="password_notice")
         return jsonify({"ok": True, "token": make_token(str(claims.get("role")), user_id=uid,
                                                         gen=claims["gen"])}), 200

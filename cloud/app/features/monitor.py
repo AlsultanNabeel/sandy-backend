@@ -55,26 +55,6 @@ MODEL_BREAKER = "openai"
 SWITCH = "monitor_alerts"
 TICK_MIN = 2
 
-# What each alert says, in both languages: (title, body). `back` is said when it is solved.
-SAY = {
-    "model": {"ar": ("نموذج المحادثة واقف", "ساندي ما عم توصل لنموذج المحادثة. رح أحكيلك لما يرجع."),
-              "en": ("The chat model is down", "Sandy can't reach her chat model. You'll hear when it's back.")},
-    "voice": {"ar": ("المكالمات واقفة", "آخر مكالمات ما قدرت تفتح صوت ساندي. رح أحكيلك لما ترجع."),
-              "en": ("Calls are failing", "The last calls couldn't open Sandy's voice. You'll hear when they work.")},
-    "browser": {"ar": ("المتصفح واقف", "المتصفح ما عم يفتح جلسات. رح أحكيلك لما يرجع."),
-                "en": ("The browser is down", "The browser won't open sessions. You'll hear when it's back.")},
-    "jobs": {"ar": ("الشغل بالخلفية واقف", "التذكيرات والمهام ما عم تمشي على وقتها. رح أحكيلك لما ترجع."),
-             "en": ("Background jobs stopped", "Reminders and tasks aren't running on time. You'll hear when they do.")},
-    "backup": {"ar": ("النسخة الاحتياطية ما انعملت", "آخر نسخة احتياطية سليمة صار عمرها أكتر من يوم."),
-               "en": ("The backup didn't run", "The last good backup is more than a day old.")},
-    "robot": {"ar": ("روبوتك مش متصل", "روبوتك مش متصل من عشر دقايق. شوف الكهربا والواي فاي."),
-              "en": ("Your robot is offline", "Your robot has been offline for ten minutes. Check its power and Wi-Fi.")},
-    "database": {"ar": ("قاعدة البيانات وقفت", "قاعدة البيانات وقفت."),
-                 "en": ("The database was down", "The database was down.")},
-    "back": {"ar": ("انحلّت: {title}", "رجع كل شي تمام بعد {span}."),
-             "en": ("Solved: {title}", "All good again after {span}.")},
-}
-
 _lock = threading.Lock()
 # When the tick first found the database not answering; None while it answers (this process).
 _db_down_since: Optional[datetime] = None
@@ -206,13 +186,13 @@ def _owners() -> List[str]:
 
 
 def _words(what: str, minutes: Optional[int]) -> tuple:
+    """The alert's title and body (`brain/lang_alerts.py`); solved after ``minutes`` when given."""
     from app.brain import lang
-    language = lang.current()
-    title, body = SAY[what][language]
+    title = lang.say(f"alert_{what}_title")
     if minutes is None:
-        return title, body
-    back_title, back_body = SAY["back"][language]
-    return back_title.format(title=title), back_body.format(span=lang.counted(minutes, "minute"))
+        return title, lang.say(f"alert_{what}_body")
+    return (lang.say("alert_back_title", title=title),
+            lang.say("alert_back_body", span=lang.counted(minutes, "minute")))
 
 
 def _tell(users: List[str], what: str, minutes: Optional[int] = None,
@@ -231,7 +211,7 @@ def _tell(users: List[str], what: str, minutes: Optional[int] = None,
         wanted, silent = notify_prefs.push_rule(uid, "alert", at)
         if not wanted or (silent and minutes is None):
             continue
-        with lang.using(lang.for_user(uid)):
+        with lang.speaking_to(uid):
             title, body = _words(what, minutes)
         for token in push_tokens_store.tokens_for_user(uid):
             ok, status = apns.send(token, title, body, data={"kind": "alert", "what": what},

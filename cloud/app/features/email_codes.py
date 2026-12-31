@@ -101,12 +101,12 @@ def take(email: str, code: str) -> bool:
     return coll.delete_one({"_id": f"code:{email}", "hash": row["hash"]}).deleted_count == 1
 
 
-def tell_password_changed(email: str, language: str) -> None:
+def tell_password_changed(email: str, user_id: str) -> None:
     """A line to the address that the password changed, in case it was not him."""
     if not email or not mail.ready():
         return
     try:
-        with lang.using(language):
+        with lang.speaking_to(user_id):
             mail.post(email, lang.say("password_mail_subject"), lang.say("password_mail_body"))
     except (OSError, ValueError):
         logger.warning("[email_codes] the password notice did not leave")

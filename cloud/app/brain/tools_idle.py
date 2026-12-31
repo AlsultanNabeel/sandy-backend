@@ -109,7 +109,7 @@ def birthday_set(args: Dict[str, Any], ctx: TurnCtx) -> Dict[str, Any]:
     idle_life.set_birthday(month, day)
     return {"ok": True, "month": month, "day": day,
             "reply": lang.say("idle_birthday_kept", day=lang.number(day),
-                              month=lang.MONTHS[lang.current()][month - 1])}
+                              month=lang.month(month))}
 
 
 def _label(move: str) -> str:

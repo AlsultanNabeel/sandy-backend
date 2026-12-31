@@ -14,7 +14,7 @@ extension ScreenSnapshots {
             try await snap("launch", lang, LaunchView())
             try await snap("auth", lang, AuthView())
             try await snap("consent", lang, ConsentView())
-            for page in 0..<5 {
+            for page in 0..<(lang == .ar ? 6 : 5) {
                 OnboardingDraft(page: page, name: lang == .ar ? "نبيل" : "Nabeel").save(userId: "snaps")
                 await DiskCache.written()
                 try await snap("first-run-\(page)", lang, state: { $0.api.token = user }, OnboardingView())

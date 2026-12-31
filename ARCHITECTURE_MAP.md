@@ -252,6 +252,16 @@ One model call with native tools, in a loop, on the blocks. Chat enters at
    (a field's value, a module constant, and since 29 Oct what a function gives back or sets:
    «body or "ما قدرت ألخص"» had slipped past), and the prompts and functions the model alone
    reads are named there (`_PROMPTS`, `_PROMPT_FUNCTIONS`).
+   Their Arabic is in his dialect (`sandy_users.persona.dialect`, `persona.DIALECT_PRESETS`):
+   `lang.PHRASES` is Palestinian, and `brain/dialects/<key>.json` holds what each of the others
+   says otherwise, the months, the parts of the day and the counted words with it
+   (`lang_dialects.py`); a key it does not hold is said as it stands. `lang.using` reads whose
+   turn it is once, `lang.speaking_to(user_id)` is for what he is told with no message of his (a
+   push, a mail, the robot's screen), and code that must know a line it wrote before asks
+   `lang.versions`. A line of safety (`refusals.py`) and what the model alone reads stay as they are.
+   Every signed-in answer names his dialect in `X-Sandy-Dialect` (`auth_handlers.DIALECT_HEADER`,
+   absent when it could not be read), and the app follows it (`APIClient.followDialect`), so one
+   changed in the chat, on a call or on another phone reaches its screens too.
 4. Due `message_to_future_self` schedules (`future.py`) are pasted word for word at the end
    of the reply by the code, never shown to the model, and marked `sent` only when the reply
    went out whole (not an error, not stopped).
@@ -2381,7 +2391,7 @@ the very call asked about once (claimed atomically), a yes past `HOLD_S` 300 let
 | `fast_path.py` | the model-free device command (C8b) |
 | `honesty.py`, `language_guard.py` | what a reply may claim (C10), and that it is in its message's language |
 | `lang_connections.py` | what is said of his outside services, merged into `lang.PHRASES` |
-| `lang.py`, `lang_*.py`, `reply_length.py` | every sentence the server says itself, in both languages (the hub's own in `lang_hub.py`, what is outside her in `lang_world.py`); how long her replies are |
+| `lang.py`, `lang_*.py`, `dialects/`, `reply_length.py` | every sentence the server says itself, in both languages and his dialect (`lang_dialects.py`; the hub's own in `lang_hub.py`, what is outside her in `lang_world.py`); how long her replies are |
 | `quick_answer.py` | when a tool's own sentence is the whole answer, with no second model call (§2.3) |
 | `tool_order.py` | which calls of one step may run together, and which wait for one before them |
 | `tool_groups.py` | which of the offered tools a chat step is sent (§2.3) |
@@ -2475,8 +2485,7 @@ was told. A robot unpaired or paired to another account while it was gone is clo
 nothing said. The server's checks go to `SANDY_OWNER_ACCOUNTS` only; a robot's to the
 account it is paired with only, and it is solved when the robot is heard within
 `node_store.PRESENT_WITHIN` or is nobody's. The push is `apns.send` with `{"kind": "alert",
-"what"}` and a fixed sentence from `monitor.SAY` in the account's language (both languages, the
-same slots, `tests/test_monitor_alerts.py`); «solved» carries how many minutes it lasted. Behind
+"what"}` and a fixed sentence (`lang_alerts.py`) in the account's language (his dialect, or English); «solved» carries how many minutes it lasted. Behind
 the `monitor_alerts` switch, off by default. A new alert waits for the end of the account's
 quiet hours (`notify_prefs.push_rule`; `told` stays false, so the next tick after them tells it
 if it is still open: a robot off all night is told in the morning, one back by then never);
@@ -4343,7 +4352,11 @@ so folders are organisation only. How it looks and why is `BRAND.md`.
   `logIn` on sign-in and before a purchase or restore, `logOut` on sign-out; the paid features open
   when the server has the purchase, asked a few times while the webhook lands; a failed refresh keeps
   the known status; the store's error shows on the paywall).
-- `Localization/`: one `L10n+<Area>.swift` per feature. Arabic/English, RTL/LTR.
+- `Localization/`: one `L10n+<Area>.swift` per feature. Arabic/English, RTL/LTR. The tables' Arabic
+  is Palestinian; `Dialect.swift` puts the chosen dialect's own words over it
+  (`Resources/dialects/dialect-<key>.json`: `texts` and `lists` by key, `said` by the sentence for the
+  widgets, the share sheet and Siri, `said(_:_:_:)`). An app in English shows no choice of dialect and
+  keeps the saved one. Consent and the developer screens are one Arabic for all.
   `App/WindowDirection.swift` puts the app language's direction on the window: sheets, bars and menus
   take theirs from it, not from the environment, so they are right with the phone in another language.
   `Localization/Digits.swift` is the one reading of a typed number (Arabic-Indic and Persian

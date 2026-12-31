@@ -153,7 +153,7 @@ def _generate_agenda(uid: str, summary: Dict[str, Any]) -> str:
 def get_daily_nudge(mongo_db, uid: str) -> Dict[str, Any]:
     """Today's nudge, generated once per day in the user's own language; needs the user's
     profile context. Shared with the push scheduler."""
-    with lang.using(lang.for_user(uid)):
+    with lang.speaking_to(uid):
         return _daily_nudge(mongo_db, uid)
 
 

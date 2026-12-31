@@ -84,19 +84,12 @@ struct OnboardingData {
     var consentNeeded: Bool = true
 }
 
-struct DialectOption: Identifiable {
-    var id: String { key }
-    let key: String
-    let label: String
-}
-
 /// شخصية ساندي: لهجة + تعليمات مخصّصة (فاضية = الافتراضي).
 struct PersonaData {
     var dialect: String = "palestinian"
     var customInstructions: String = ""
     var replyModel: String = "auto"   // "auto" | "big": which model writes chat replies
     var replyLength: String = "auto"  // "auto" | "short" | "normal" | "long"
-    var availableDialects: [DialectOption] = []
 }
 
 /// Open task as the home-screen widget stores it.

@@ -275,7 +275,7 @@ def provision_for_owner(node_id: str, owner_id: str,
     if not owner_id:
         return {"ok": False, "error": "no_owner"}
     # Its parts are named in the owner's language (only when first made; a rename stays).
-    with active_user_profile_context(as_user(owner_id)), lang.using(lang.for_user(owner_id)):
+    with active_user_profile_context(as_user(owner_id)), lang.speaking_to(owner_id):
         done = provision_from_outputs(node_id, outputs, label)
         from app.features.device_store import delete_devices_for_node
         from app.features.node_store import get_node

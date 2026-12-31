@@ -30,7 +30,7 @@
   "cloud/app/utils/tenant_db.py things.update_many(user_id)"
  ],
  "size": {
-  "cloud/app/brain/lang.py": 1763,
+  "cloud/app/brain/lang.py": 1643,
   "tests/test_browser_fill.py": 1912,
   "tests/test_browser_gate.py": 936
  },
