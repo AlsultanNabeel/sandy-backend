@@ -79,27 +79,28 @@ final class UndoCenter: ObservableObject {
     }
 }
 
-/// The offer as a glass bar with its «تراجع» button.
+/// The offer as a bar with its «تراجع» button.
 private struct UndoToast: View {
     @EnvironmentObject var lang: LanguageManager
     let offer: UndoCenter.Offer
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: offer.icon).foregroundColor(Theme.Colors.success)
+            Image(systemName: offer.icon).foregroundColor(Theme.Colors.ice)
             Text(offer.message)
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.primaryText)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(Theme.Colors.text)
                 .lineLimit(1)
             Spacer(minLength: 0)
             Button(lang.s("blocks.undo")) { withAnimation { UndoCenter.shared.undo() } }
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.accent)
+                .font(Theme.Typography.strong)
+                .foregroundColor(Theme.Colors.ice)
         }
         .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 12)
-        .cardSurface(cornerRadius: Theme.Radius.card)
-        .padding(.horizontal, Theme.Spacing.md)
+        .frame(minHeight: 52)
+        .cardSurface(corner: Theme.Corner.round, fill: Theme.Colors.surface2)
+        .shadow(color: Theme.Colors.home.opacity(0.5), radius: 12, y: 4)
+        .padding(.horizontal, Theme.Spacing.lg)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .task(id: offer.id) {
             try? await Task.sleep(for: .seconds(4))
@@ -119,7 +120,7 @@ private struct UndoOverlay: ViewModifier {
                     UndoToast(offer: offer).padding(.bottom, bottom)
                 }
             }
-            .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: center.offer?.id)
+            .animation(Animation.sandy.reduced, value: center.offer?.id)
     }
 }
 

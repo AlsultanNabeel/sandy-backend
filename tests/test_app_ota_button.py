@@ -14,7 +14,7 @@ def test_the_button_shows_only_with_the_servers_switch():
     assert f'static let flag = "{ota_check.FLAG}"' in STORE
     gate = VIEW.index("if RobotUpdateAccess.shows(on: state.serverFeatures.on) {")
     button = VIEW.index('lang.s("control.node.update.check")')
-    assert gate < button < VIEW.index("\n                    }\n", gate)
+    assert gate < button < VIEW.index("\n                }\n", gate)
 
 
 def test_checking_is_said_only_after_the_server_said_it_went_out():
@@ -31,7 +31,7 @@ def test_the_robot_row_shows_its_firmware_version_when_it_has_one():
     then nothing is shown rather than «Version »."""
     start = VIEW.index("private func nodeRow(")
     row = VIEW[start:VIEW.index("Menu {", start)]
-    guard = row.index("if !node.firmwareVersion.isEmpty {")
+    guard = row.index("node.firmwareVersion.isEmpty ? nil")
     assert guard < row.index('lang.s("control.node.firmware"), node.firmwareVersion')
 
 

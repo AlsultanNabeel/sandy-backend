@@ -211,7 +211,6 @@ enum L10nRobot {
             "live.led": .text("الإضاءة"),
             "live.sendError": .text("ما وصل الأمر. جرّب كمان مرّة."),
             "live.sentOffline": .text("بعتت الأمر، بس ساندي مش متّصلة هلّق."),
-            "live.currentMood": .text("مزاجها: %@"),
             "mood.idle": .text("هادية"),
             "mood.happy": .text("مبسوطة"),
             "mood.curious": .text("فضولية"),
@@ -279,6 +278,10 @@ enum L10nRobot {
             "led.ocean": .text("بحر"),
             "led.candle": .text("شمعة"),
             "led.solid": .text("ثابت"),
+            "care": .text("العناية فيها"),
+            "mood": .text("مزاجها"),
+            "voiceAndNeck": .text("صوتها ورقبتها"),
+            "voice.title": .text("خلّيها تتعرّف ع صوتك"),
         ],
         en: [
             "apply":          .text("Run"),
@@ -482,7 +485,6 @@ enum L10nRobot {
             "live.led": .text("Light"),
             "live.sendError": .text("The command didn't go through. Try again."),
             "live.sentOffline": .text("Sent, but Sandy is offline right now."),
-            "live.currentMood": .text("Mood: %@"),
             "mood.idle": .text("Idle"),
             "mood.happy": .text("Happy"),
             "mood.curious": .text("Curious"),
@@ -550,6 +552,10 @@ enum L10nRobot {
             "led.ocean": .text("Ocean"),
             "led.candle": .text("Candle"),
             "led.solid": .text("Solid"),
+            "care": .text("Looking after her"),
+            "mood": .text("Her mood"),
+            "voiceAndNeck": .text("Her voice and neck"),
+            "voice.title": .text("Let her learn your voice"),
         ]
     )
 }

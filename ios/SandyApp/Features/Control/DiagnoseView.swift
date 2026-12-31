@@ -12,7 +12,7 @@ struct DiagnoseView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 if let report {
                     boards(report)
                     checks(report)
@@ -22,7 +22,7 @@ struct DiagnoseView: View {
                     SkeletonList(rows: 3)
                 }
             }
-            .padding(Theme.Spacing.md)
+            .padding(Theme.Spacing.lg)
         }
         .background(SandyBackground())
         .navigationTitle(lang.s("robot.hub.diagnose"))
@@ -40,57 +40,50 @@ struct DiagnoseView: View {
     }
 
     private func boards(_ r: DiagnoseReport) -> some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("robot.diag.boards"))
-                if r.nodes.isEmpty {
-                    line("exclamationmark.triangle.fill", lang.s("robot.diag.noBoards"), Theme.Colors.warn)
-                }
-                ForEach(r.nodes, id: \.nodeId) { n in
-                    line(n.online == true ? "checkmark.circle.fill" : "xmark.circle.fill",
-                         String(format: lang.s(n.online == true ? "robot.diag.online" : "robot.diag.offline"),
-                                n.nodeId, n.firmware ?? "?", BlockDate.text(n.lastSeen) ?? "—"),
-                         n.online == true ? Theme.Colors.success : Theme.Colors.warn)
-                }
+        CardGroup(title: lang.s("robot.diag.boards")) {
+            if r.nodes.isEmpty { line("exclamationmark.circle", lang.s("robot.diag.noBoards"), Theme.Colors.warning) }
+            ForEach(r.nodes, id: \.nodeId) { n in
+                line(n.online == true ? "checkmark" : "exclamationmark.circle",
+                     String(format: lang.s(n.online == true ? "robot.diag.online" : "robot.diag.offline"),
+                            n.nodeId, n.firmware ?? "?", BlockDate.text(n.lastSeen) ?? "—"),
+                     n.online == true ? Theme.Colors.ice : Theme.Colors.warning)
             }
         }
     }
 
     private func checks(_ r: DiagnoseReport) -> some View {
-        SandyCard {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SectionHeader(title: lang.s("robot.diag.parts"))
-                let c = r.checks
-                if c.declaredButNoCatalogueEntry.isEmpty && c.catalogueHasButBoardNeverDeclared.isEmpty {
-                    line("checkmark.circle.fill", lang.s("robot.diag.allKnown"), Theme.Colors.success)
-                }
-                if !c.declaredButNoCatalogueEntry.isEmpty {
-                    line("questionmark.circle.fill",
-                         String(format: lang.s("robot.diag.unknownParts"),
-                                c.declaredButNoCatalogueEntry.joined(separator: lang.s("common.listSeparator"))),
-                         Theme.Colors.warn)
-                }
-                if !c.catalogueHasButBoardNeverDeclared.isEmpty {
-                    line("minus.circle.fill",
-                         String(format: lang.s("robot.diag.missingParts"),
-                                c.catalogueHasButBoardNeverDeclared.joined(separator: lang.s("common.listSeparator"))),
-                         Theme.Colors.secondaryText)
-                }
-                line(c.screenDeviceExists ? "checkmark.circle.fill" : "xmark.circle.fill",
-                     lang.s(c.screenDeviceExists ? "robot.diag.screenOk" : "robot.diag.screenMissing"),
-                     c.screenDeviceExists ? Theme.Colors.success : Theme.Colors.warn)
+        let c = r.checks
+        return CardGroup(title: lang.s("robot.diag.parts")) {
+            if c.declaredButNoCatalogueEntry.isEmpty && c.catalogueHasButBoardNeverDeclared.isEmpty {
+                line("checkmark", lang.s("robot.diag.allKnown"), Theme.Colors.ice)
             }
+            if !c.declaredButNoCatalogueEntry.isEmpty {
+                line("questionmark.circle",
+                     String(format: lang.s("robot.diag.unknownParts"),
+                            c.declaredButNoCatalogueEntry.joined(separator: lang.s("common.listSeparator"))),
+                     Theme.Colors.warning)
+            }
+            if !c.catalogueHasButBoardNeverDeclared.isEmpty {
+                line("minus.circle",
+                     String(format: lang.s("robot.diag.missingParts"),
+                            c.catalogueHasButBoardNeverDeclared.joined(separator: lang.s("common.listSeparator"))),
+                     Theme.Colors.quiet)
+            }
+            line(c.screenDeviceExists ? "checkmark" : "exclamationmark.circle",
+                 lang.s(c.screenDeviceExists ? "robot.diag.screenOk" : "robot.diag.screenMissing"),
+                 c.screenDeviceExists ? Theme.Colors.ice : Theme.Colors.warning)
         }
     }
 
     private func line(_ icon: String, _ text: String, _ color: Color) -> some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            Image(systemName: icon).foregroundColor(color).accessibilityHidden(true)
+        HStack(alignment: .top, spacing: Theme.Spacing.gap) {
+            Image(systemName: icon).symbol(Theme.Icon.md).foregroundColor(color).frame(width: SandyCardLine.icon)
+                .accessibilityHidden(true)
             Text(text)
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.primaryText)
+                .foregroundColor(Theme.Colors.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.vertical, Theme.Spacing.gap)
         .accessibilityElement(children: .combine)
     }
 }

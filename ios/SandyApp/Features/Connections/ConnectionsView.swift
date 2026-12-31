@@ -11,41 +11,38 @@ struct ConnectionsView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var store = ConnectionsStore()
     @State private var adding = false
-    @State private var removing: BubbleAsk?
+    @State private var removing: Ask?
     @State private var search = ""
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
             if search.isEmpty { his }
             let list = store.list(matching: search)
             ForEach(list) { group in
-                Section(group.name) { ForEach(group.services) { listed($0) } }
+                SandySection(group.name) { CardRows(group.services, icons: false) { listed($0) } }
             }
             if list.isEmpty, !search.isEmpty {
-                Text(lang.s("connections.none"))
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .listRowBackground(Color.clear)
+                EmptyStage(line: lang.s("connections.none"))
             }
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: lang.s("connections.search"))
-        .overlay { if store.loading && store.groups.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.groups.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("connections.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { adding = true } label: { Label(lang.s("connections.add"), systemImage: "plus") }
+                Button { adding = true } label: { Image(systemName: "plus").cornerButton() }
+                    .accessibilityLabel(lang.s("connections.add"))
             }
         }
         .sheet(isPresented: $adding) {
             AddServiceSheet(store: store, connect: connect)
                 .environmentObject(lang)
         }
-        .bubble(item: $removing) { ask, close in
+        .smallSheet(item: $removing) { ask, close in
             ConfirmCard(title: lang.s("connections.removeAsk"), note: lang.s("connections.removeNote"),
                         action: lang.s("connections.remove"), dismiss: close) {
                 guard let service = store.services.first(where: { $0.key == ask.id }) else { return }
@@ -60,21 +57,18 @@ struct ConnectionsView: View {
     @ViewBuilder
     private var his: some View {
         if !store.offers.isEmpty {
-            Section(lang.s("connections.offered")) {
-                ForEach(store.offers) { service in
+            SandySection(lang.s("connections.offered")) {
+                CardRows(store.offers, icons: false) { service in
                     listed(service)
                         .swipeActions(edge: .trailing) { dismissButton(service) }
                         .contextMenu { dismissButton(service) }
                 }
             }
         }
-        Section {
-            ForEach(store.services) { row($0) }
-        } header: {
-            if !store.services.isEmpty { Text(lang.s("connections.mine")) }
-        } footer: {
-            Text(lang.s("connections.footer"))
+        if !store.services.isEmpty {
+            SandySection(lang.s("connections.mine")) { CardRows(store.services) { row($0) } }
         }
+        QuietNote(lang.s("connections.footer"))
     }
 
     private func dismissButton(_ service: ListedService) -> some View {
@@ -83,62 +77,36 @@ struct ConnectionsView: View {
 
     /// One of the list: its name, what she does with it, and the tap that connects it.
     private func listed(_ service: ListedService) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(service.name)
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Text(service.line)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: Theme.Spacing.sm)
+        SandyRow(title: service.name, detail: service.line, dimmed: !service.isReady) {
             if store.busy == service.key {
-                ProgressView()
+                LoadingDots()
             } else if service.isReady {
                 connectButton(service.key, "connections.connect", of: service.name)
             } else {
-                Text(lang.s("connections.notReady"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
+                RowValue(text: lang.s("connections.notReady"))
             }
         }
     }
 
     private func connectButton(_ key: String, _ title: String, of name: String) -> some View {
         Button(lang.s(title)) { Task { await connect(key) } }
-            .foregroundColor(Theme.Colors.accent)
-            .buttonStyle(.borderless)
+            .buttonStyle(.sandy(.link, wide: false))
             .disabled(store.busy != nil)
             .accessibilityLabel(lang.s(title) + lang.s("common.listSeparator") + name)
     }
 
     private func row(_ service: ConnectedService) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(service.name)
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Text(lang.s("connections.status." + service.status))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: Theme.Spacing.sm)
-                action(for: service)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            SandyRow(icon: "link", title: service.name, detail: lang.s("connections.status." + service.status),
+                     warns: service.status != ConnectedService.on) { action(for: service) }
             if let page = service.manageURL {
                 Button(lang.s("connections.manage")) { openURL(page) }
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.accent)
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.sandy(.link, wide: false))
             }
         }
         .swipeActions(edge: .trailing) {
-            Button(lang.s("connections.remove"), role: .destructive) { removing = BubbleAsk(id: service.key) }
+            Button(lang.s("connections.remove"), role: .destructive) { removing = Ask(id: service.key) }
+                .tint(Theme.Colors.deep)
         }
     }
 
@@ -146,11 +114,10 @@ struct ConnectionsView: View {
     @ViewBuilder
     private func action(for service: ConnectedService) -> some View {
         if store.busy == service.key {
-            ProgressView()
+            LoadingDots()
         } else if service.status == ConnectedService.on {
-            Button(lang.s("connections.remove")) { removing = BubbleAsk(id: service.key) }
-                .foregroundColor(Theme.Colors.danger)
-                .buttonStyle(.borderless)
+            Button(lang.s("connections.remove")) { removing = Ask(id: service.key) }
+                .buttonStyle(.sandy(.link, wide: false))
         } else {
             connectButton(service.key, "connections.again", of: service.name)
         }
@@ -189,16 +156,13 @@ private struct AddServiceSheet: View {
                     .autocorrectionDisabled()
                     .submitLabel(.done)
                     .onSubmit(add)
-                    .sheetField()
+                    .sandyField()
                     .environment(\.layoutDirection, .leftToRight)
                     .accessibilityLabel(lang.s("connections.address"))
                 if !store.notice.isEmpty {
                     SandyNotice(store.notice, kind: .gentleWarning)
                 }
-                Text(lang.s("connections.addNote"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                QuietNote(lang.s("connections.addNote"))
             }
         }
     }

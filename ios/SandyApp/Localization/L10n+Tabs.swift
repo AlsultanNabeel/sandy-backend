@@ -1,32 +1,30 @@
 import Foundation
 
-// Namespace: tabs — the four Core-4 navigation titles (الرئيسية/ساندي/يومي/حياتي)
-// plus the titles of the feature screens that are now reached from inside a hub
-// or the profile archive (search/images/memory/timeline/projects/robot/focus) —
-// each of those screens still uses its `tabs.*` key as its own navigationTitle.
-//
-// Usage:  Label(lang.s("tabs.home"), systemImage: "house.fill")
+// Namespace: tabs — the bottom bar's names, the call's button, and the titles of a few screens
+// (focus, robot).
 enum L10nTabs {
     static let ns = "tabs"
 
     static let table = L10nTable(
         ar: [
-            // الشريط السفلي — أربعة تبويبات.
+            "home": .text("البيت"),
+            // الشريط السفلي.
             "today":    .text("اليوم"),
             "sandy":    .text("ساندي"),
-            "life":     .text("حياتي"),
+            "life": .text("حياتي"),
+            "talk": .text("احكي"),
             // عناوين شاشات الميزات (تُفتح من جوّا هَب أو من أرشيف البروفايل).
             "focus":    .text("تركيز"),
             "robot":    .text("الروبوت"),
-            "memory":   .text("الذاكرة"),
         ],
         en: [
+            "home": .text("Home"),
             "today":    .text("Today"),
             "sandy":    .text("Sandy"),
-            "life":     .text("Life"),
+            "life": .text("My life"),
+            "talk": .text("Talk"),
             "focus":    .text("Focus"),
             "robot":    .text("Robot"),
-            "memory":   .text("Memory"),
         ]
     )
 }

@@ -21,52 +21,46 @@ struct SchedulesView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        SandyList {
             BlockNotices(store: store)
             if store.kind == "reminder" {
                 // Reminders ring as notifications: say so when they are off.
                 PermissionCard(kind: .notifications)
-                    .padding(.horizontal, Theme.Spacing.md).padding(.top, Theme.Spacing.sm)
                     .task { await Permissions.shared.refresh() }
             }
             if store.items.isEmpty && store.loading && !store.hasSnapshot {
-                SkeletonList().padding(Theme.Spacing.md)
-                Spacer()
+                SkeletonList()
             } else if store.items.isEmpty && !store.loading {
-                Spacer()
-                LivelyEmptyState(line: lang.s("blocks.emptyReminders"))
-                Spacer()
-            } else {
-                List {
-                    ForEach(store.items) { item in
-                        row(item)
-                            .blockRow()
+                EmptyStage(line: lang.s("blocks.emptyReminders"))
+            }
+            ForEach(days, id: \.name) { day in
+                SandySection(day.name) {
+                    CardRows(day.items) { item in
+                        ReminderRow(item: item, store: store) { editing = item }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) { store.delete(api: state.api, item) } label: {
                                     Label(lang.s("blocks.delete"), systemImage: "trash")
                                 }
+                                .tint(Theme.Colors.deep)
                             }
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                 if store.kind == "reminder" && (item.recurrence ?? "").isEmpty {
                                     Button { store.complete(api: state.api, item) } label: {
                                         Label(lang.s("blocks.markDone"), systemImage: "checkmark")
                                     }
-                                    .tint(Theme.Colors.success)
+                                    .tint(Theme.Colors.body)
                                 }
                             }
                             .contextMenu { ReminderActions(store: store, item: item) { editing = item } }
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
             }
         }
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button { adding = true } label: { Image(systemName: "plus.circle.fill") }
-                    .accessibilityLabel(LanguageManager.shared.s("a11y.add"))
-                    .accessibilityLabel(LanguageManager.shared.s("a11y.add"))
+                Button { adding = true } label: { Image(systemName: "plus").cornerButton() }
+                    .accessibilityLabel(lang.s("a11y.add"))
             }
         }
         .task {
@@ -92,34 +86,48 @@ struct SchedulesView: View {
             }
             .environmentObject(lang)
         }
-        .bubble(item: $editing) { item, close in
+        .smallSheet(item: $editing) { item, close in
             BlockDetailCard(subject: .reminder(item, allowRepeat: store.kind == "reminder"), title: title,
                             save: { new in
                                 Task { _ = await store.update(api: state.api, item, new.reminderEdit) }
                             },
-                            delete: { store.delete(api: state.api, item) }, dismiss: close)
+                            delete: { store.delete(api: state.api, item) },
+                            finish: store.kind == "reminder" && (item.recurrence ?? "").isEmpty
+                                ? { store.complete(api: state.api, item) } : nil,
+                            dismiss: close)
         }
     }
 
-    private func row(_ item: ScheduleItem) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            KindIcon(symbol: item.isAlarm ? "alarm.fill" : (item.recurrence ?? "").isEmpty ? "bell.fill" : "repeat",
-                     color: Theme.Kinds.reminders)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.text).font(Theme.Typography.body).foregroundColor(Theme.Colors.primaryText)
-                if let when = BlockDate.text(item.fireAt) {
-                    Text(when).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
-                }
-            }
-            Spacer(minLength: 0)
+    /// The reminders by the day they come: «اليوم», «بكرا», then the date.
+    private var days: [(name: String, items: [ScheduleItem])] {
+        var out: [(name: String, items: [ScheduleItem])] = []
+        for item in store.items {
+            let name = NotificationManager.parseISO(item.fireAt).map { TimeWords.day($0) } ?? ""
+            if out.last?.name == name { out[out.count - 1].items.append(item) } else { out.append((name, [item])) }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { editing = item }
-        .blockCard()
-        .rowAccessibility(label: [item.text, BlockDate.text(item.fireAt) ?? "",
-                                  (item.recurrence ?? "").isEmpty ? "" : lang.s("a11y.repeats")]
-                                    .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
-                          hint: lang.s("a11y.rowHint"), open: { editing = item },
+        return out
+    }
+}
+
+/// One reminder on its day: ticked when it is done, with its time; one that repeats has nothing to
+/// tick, nor has a message on its way to him.
+private struct ReminderRow: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    let item: ScheduleItem
+    @ObservedObject var store: SchedulesStore
+    let open: () -> Void
+    @State private var ticking = false
+
+    var body: some View {
+        let repeats = !(item.recurrence ?? "").isEmpty
+        TickRow(text: item.text, icon: store.kind != "reminder" ? "envelope" : repeats ? "repeat" : nil,
+                ticking: $ticking, tick: { store.complete(api: state.api, item) }, open: open, end: {
+            RowMarks(time: NotificationManager.parseISO(item.fireAt).map(DayRow.time), alarm: item.isAlarm)
+        })
+        .rowAccessibility(label: [item.text, BlockDate.text(item.fireAt) ?? "", repeats ? lang.s("a11y.repeats") : ""]
+                            .filter { !$0.isEmpty }.joined(separator: lang.s("common.listSeparator")),
+                          hint: lang.s("a11y.rowHint"), open: open,
                           actions: A11yText.reminderActions(item, store: store, api: state.api))
     }
 }

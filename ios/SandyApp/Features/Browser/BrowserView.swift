@@ -28,7 +28,8 @@ struct BrowserView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { adding = "" } label: { Label(lang.s("browser.addSite"), systemImage: "plus") }
+                Button { adding = "" } label: { Image(systemName: "plus").cornerButton() }
+                    .accessibilityLabel(lang.s("browser.addSite"))
             }
         }
         .sheet(item: Binding(get: { adding.map(AddingSite.init) }, set: { adding = $0?.id })) { item in
@@ -39,48 +40,41 @@ struct BrowserView: View {
     }
 
     private var list: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
-            Section {
-                StopAllButton(stopped: store.stopped) { value in
-                    Task { await store.setStopped(value, api: state.api) }
-                }
-            } footer: {
-                Text(lang.s("browser.stopFooter"))
+            StopAllButton(stopped: store.stopped) { value in
+                Task { await store.setStopped(value, api: state.api) }
             }
+            QuietNote(lang.s("browser.stopFooter"))
             if !store.jobs.isEmpty {
-                Section(lang.s("browser.live")) {
-                    ForEach(store.jobs) { job in
-                        NavigationLink {
+                SandySection(lang.s("browser.live")) {
+                    CardRows(store.jobs) { job in
+                        SandyListLink {
                             LiveBrowserView(jobId: job.id)
                         } label: {
-                            LabeledContent(job.site, value: lang.s("browser.status." + job.status))
+                            SandyRow(icon: "eye", title: job.site, value: lang.s("browser.status." + job.status))
                         }
                     }
                 }
             }
-            Section {
+            SandySection(lang.s("browser.sites")) {
                 if store.sites.isEmpty && !store.loading {
-                    Text(lang.s("browser.empty"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    EmptyStage(line: lang.s("browser.empty"))
                 }
                 ForEach(store.sites) { site in
                     SiteRow(site: site, store: store)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.vertical, Theme.Spacing.sm)
+                        .cardSurface(fill: site.site == focus ? Theme.Colors.surface2 : Theme.Colors.surface1)
                         .id(site.site)
-                        .listRowBackground(site.site == focus ? Theme.Colors.accent.opacity(0.12) : nil)
                 }
-            } header: {
-                Text(lang.s("browser.sites"))
-            } footer: {
-                Text(lang.s("browser.levelsFooter"))
+                QuietNote(lang.s("browser.levelsFooter"))
             }
         }
-        .overlay { if store.loading && store.sites.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.sites.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("browser.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .pullToRefresh { await store.load(api: state.api) }
     }
 }
@@ -110,23 +104,16 @@ struct AddSiteSheet: View {
                     .autocorrectionDisabled()
                     .submitLabel(.done)
                     .onSubmit(add)
-                    .sheetField()
+                    .sandyField()
                     .environment(\.layoutDirection, .leftToRight)
                 if !problem.isEmpty {
                     SandyNotice(problem, kind: .gentleWarning)
                 }
-                SheetSection(title: lang.s("browser.level"), note: lang.s("browser.levelsFooter")) {
-                    Picker(lang.s("browser.level"), selection: $level) {
-                        ForEach(BrowserSite.levels, id: \.self) { level in
-                            Text(lang.s("browser.level." + level)).tag(level)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                SandyGroup(title: lang.s("browser.level"), note: lang.s("browser.levelsFooter")) {
+                    SandySegments(options: BrowserSite.levels.map { ($0, lang.s("browser.level." + $0)) },
+                                  picked: $level)
                 }
-                Text(lang.s("browser.addFooter"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                QuietNote(lang.s("browser.addFooter"))
             }
         }
     }
@@ -150,12 +137,8 @@ struct StopAllButton: View {
     let change: (Bool) -> Void
 
     var body: some View {
-        Button(role: stopped ? nil : .destructive) {
+        SandyButton(title: lang.s(stopped ? "browser.resume" : "browser.stop"), weight: stopped ? .main : .second) {
             change(!stopped)
-        } label: {
-            Label(lang.s(stopped ? "browser.resume" : "browser.stop"),
-                  systemImage: stopped ? "play.circle.fill" : "stop.circle.fill")
-                .font(Theme.Typography.headline)
         }
         .accessibilityHint(lang.s(stopped ? "browser.resumeHint" : "browser.stopHint"))
     }
@@ -169,51 +152,38 @@ private struct SiteRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack {
-                Text(site.site).font(Theme.Typography.headline).lineLimit(1)
-                Spacer(minLength: 0)
-                if site.signedIn {
-                    Text(lang.s("browser.signedIn"))
-                        .font(Theme.Typography.caption.weight(.semibold))
-                        .foregroundColor(Theme.Colors.accent)
-                }
-            }
-            Picker(lang.s("browser.level"), selection: Binding(
-                get: { site.level },
-                set: { new in Task { await store.setLevel(new, site: site.site, api: state.api) } })) {
-                ForEach(BrowserSite.levels, id: \.self) { level in
-                    Text(lang.s("browser.level." + level)).tag(level)
-                }
-            }
-            .pickerStyle(.segmented)
+            SandyRow(icon: "globe", title: site.site, value: site.signedIn ? lang.s("browser.signedIn") : nil)
+            SandySegments(options: BrowserSite.levels.map { ($0, lang.s("browser.level." + $0)) }, picked: Binding(
+                get: { site.level }, set: { setLevel($0) }))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(lang.s("browser.level"))
             if site.signedIn {
-                Button(lang.s("browser.signOut"), role: .destructive) {
-                    Task { await store.signOut(site: site.site, api: state.api) }
-                }
-                .font(Theme.Typography.caption)
+                Button(lang.s("browser.signOut")) { Task { await store.signOut(site: site.site, api: state.api) } }
+                    .buttonStyle(.sandyLink)
             }
             hosts(site.trusted, title: "browser.trusted", site: site.site)
             hosts(site.refused, title: "browser.refused", site: site.site)
         }
-        .padding(.vertical, Theme.Spacing.xs)
+    }
+
+    private func setLevel(_ new: String) {
+        Task { await store.setLevel(new, site: site.site, api: state.api) }
     }
 
     /// His answers about the other addresses the site talks to (allowed, or told no), each forgotten here.
     @ViewBuilder
     private func hosts(_ list: [String], title: String, site: String) -> some View {
         if !list.isEmpty {
-            Text(lang.s(title))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+            QuietNote(lang.s(title))
             ForEach(list, id: \.self) { host in
                 HStack {
-                    Text(verbatim: host).font(Theme.Typography.caption).lineLimit(1)
+                    Text(verbatim: host).font(Theme.Typography.quiet).lineLimit(1)
                         .environment(\.layoutDirection, .leftToRight)
                     Spacer(minLength: 0)
-                    Button(role: .destructive) {
+                    Button {
                         Task { await store.forget(host: host, site: site, api: state.api) }
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(systemName: "xmark").bareButton()
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(String(format: lang.s("browser.forgetHost"), host))

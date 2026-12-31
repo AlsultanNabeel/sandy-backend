@@ -1,10 +1,13 @@
 import SwiftUI
 
 /// One row of a page: each component gets its span's share of the width, with no
-/// `GeometryReader` (`UI_CUSTOMIZATION.md` 2.1). A row that is not full leaves the rest empty.
+/// `GeometryReader` (`UI_CUSTOMIZATION.md` 2.1). A row that is not full leaves the rest empty, and
+/// one with nothing to show now takes no room, the space over it included.
 struct SpanRow: Layout {
     let spans: [Int]
     let spacing: CGFloat
+    /// The space over the row.
+    let above: CGFloat
 
     private func widths(_ total: CGFloat) -> [CGFloat] {
         let columns = CGFloat(ComponentCatalog.columns)
@@ -22,14 +25,14 @@ struct SpanRow: Layout {
         for (i, view) in subviews.enumerated() where i < w.count {
             height = max(height, view.sizeThatFits(ProposedViewSize(width: w[i], height: nil)).height)
         }
-        return CGSize(width: total, height: height)
+        return CGSize(width: total, height: height > 0 ? height + above : 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let w = widths(bounds.width)
         var x = bounds.minX
         for (i, view) in subviews.enumerated() where i < w.count {
-            view.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
+            view.place(at: CGPoint(x: x, y: bounds.minY + (bounds.height > 0 ? above : 0)), anchor: .topLeading,
                        proposal: ProposedViewSize(width: w[i], height: nil))
             x += w[i] + spacing
         }
@@ -40,7 +43,7 @@ struct SpanRow: Layout {
 /// draft with every component editable. The host draws its own built-in parts (`part`); a part
 /// of another page is drawn by that page's code (`ForeignPart`), a feature as its shortcut, a
 /// device as its square, his page as a link to it.
-struct PageCanvas<Part: View>: View {
+struct PageCanvas<Part: View, After: View>: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var model: PageModel
@@ -49,6 +52,8 @@ struct PageCanvas<Part: View>: View {
     /// The built-in page whose parts this host draws itself ("" for none).
     let family: String
     @ViewBuilder let part: (String) -> Part
+    /// The host's own, after the page's parts and before the first thing he put there that is none.
+    @ViewBuilder let afterParts: () -> After
     let openDevice: (DeviceItem) -> Void
     let editDevice: (DeviceItem) -> Void
 
@@ -56,11 +61,16 @@ struct PageCanvas<Part: View>: View {
         let draft = editor.page
         let page = draft ?? model.page
         let editing = draft != nil
-        let gap: CGFloat = page.density == .compact ? Theme.Spacing.sm : 12
-        VStack(alignment: .leading, spacing: page.density == .compact ? Theme.Spacing.md : Theme.Spacing.lg) {
+        let gap: CGFloat = page.density == .compact ? Theme.Spacing.sm : Theme.Spacing.gap
+        let packed = GridPacker.rows(shown(page, editing: editing), span: width)
+        let rows = page.density == .compact ? Theme.Spacing.md : Theme.Spacing.xl
+        let cut = packed.first { !$0.items.contains { $0.kind == .section } }?.id
+        VStack(alignment: .leading, spacing: 0) {
             if editing { CustomizeBar(editor: editor) }
-            ForEach(GridPacker.rows(shown(page, editing: editing), span: width)) { row in
-                SpanRow(spans: row.spans, spacing: gap) {
+            ForEach(packed) { row in
+                let leads = row.id == packed.first?.id && !editing
+                if !editing && row.id == cut { own(above: leads ? 0 : rows) }
+                SpanRow(spans: row.spans, spacing: gap, above: leads && cut != row.id ? 0 : rows) {
                     ForEach(row.items) { c in
                         EditableCell(component: c, editing: editing, editor: editor,
                                      title: LayoutText.title(c, lang: lang, devices: devices.devices,
@@ -73,9 +83,10 @@ struct PageCanvas<Part: View>: View {
                 }
             }
             if editing {
-                EndDropZone(editor: editor)
+                EndDropZone(editor: editor).padding(.top, rows)
             } else {
-                arrangeButton
+                if cut == nil { own(above: rows) }
+                arrangeButton.padding(.top, rows)
             }
         }
         .sheet(item: $editor.settingsFor) { c in
@@ -93,6 +104,10 @@ struct PageCanvas<Part: View>: View {
                 .environmentObject(state)
                 .environmentObject(lang)
         }
+    }
+
+    private func own(above: CGFloat) -> some View {
+        SpanRow(spans: [ComponentCatalog.columns], spacing: 0, above: above) { VStack(spacing: 0) { afterParts() } }
     }
 
     /// Outside editing: what he has not hidden and can see. Editing: everything, the rest dimmed.
@@ -157,13 +172,17 @@ struct PageCanvas<Part: View>: View {
 
     /// «رتّب الصفحة»: what is on this page, where and how big is his.
     private var arrangeButton: some View {
-        Button { editor.begin() } label: {
-            Label(lang.s("layout.edit"), systemImage: "slider.horizontal.3")
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .frame(maxWidth: .infinity, minHeight: 44)
-        }
-        .buttonStyle(.plain)
+        Button { editor.begin() } label: { Label(lang.s("layout.edit"), systemImage: "slider.horizontal.3") }
+            .buttonStyle(.sandyLink)
+    }
+}
+
+extension PageCanvas where After == EmptyView {
+    init(model: PageModel, editor: PageEditor, devices: DevicesStore, family: String,
+         @ViewBuilder part: @escaping (String) -> Part, openDevice: @escaping (DeviceItem) -> Void,
+         editDevice: @escaping (DeviceItem) -> Void) {
+        self.init(model: model, editor: editor, devices: devices, family: family, part: part,
+                  afterParts: { EmptyView() }, openDevice: openDevice, editDevice: editDevice)
     }
 }
 
@@ -191,9 +210,9 @@ struct EditableCell<Content: View>: View {
                 .overlay { chrome }
                 .contentShape(Rectangle())
                 .draggable(component.id) {
-                    Label(title, systemImage: icon)
+                    Label { Text(title) } icon: { RowIcon(name: icon, size: Theme.Icon.md) }
                         .padding(Theme.Spacing.sm)
-                        .background(Capsule().fill(Theme.Colors.card))
+                        .background(Capsule().fill(Theme.Colors.surface1))
                 }
                 .dropDestination(for: String.self) { ids, _ in
                     guard let moving = ids.first else { return false }
@@ -215,34 +234,30 @@ struct EditableCell<Content: View>: View {
 
     private var chrome: some View {
         ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .strokeBorder(targeted ? Theme.Colors.accent : Theme.Colors.border,
+            RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous)
+                .strokeBorder(targeted ? Theme.Colors.rim : Theme.Colors.line,
                               style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: targeted ? [] : [5, 4]))
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Theme.Colors.accent.opacity(targeted ? 0.10 : 0.03)))
+                .background(RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous)
+                    .fill(Theme.Colors.body.opacity(targeted ? 0.10 : 0.03)))
             HStack(alignment: .top, spacing: Theme.Spacing.xs) {
                 Button { withAnimation(.snappy) { editor.remove(component.id) } } label: {
-                    Image(systemName: "minus.circle.fill")
-                        .scaledFont(20, weight: .semibold)
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Theme.Colors.onFill, Theme.Colors.danger)
-                        .frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "minus.circle").bareButton()
                 }
                 .accessibilityHidden(true)
                 if component.hidden {
-                    Image(systemName: "eye.slash").scaledFont(13).foregroundColor(Theme.Colors.secondaryText)
+                    Image(systemName: "eye.slash").symbol(13).foregroundColor(Theme.Colors.quiet)
                         .padding(.top, 14)
                 }
                 Text(title)
-                    .scaledFont(11, weight: .semibold, design: .rounded)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .font(Theme.Typography.label)
+                    .foregroundColor(Theme.Colors.quiet)
                     .lineLimit(1)
                     .padding(.top, 14)
                 Spacer(minLength: 0)
                 Button { editor.settingsFor = component } label: {
                     Image(systemName: "slider.horizontal.3")
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundColor(Theme.Colors.accent)
+                        .symbol(Theme.Icon.sm)
+                        .foregroundColor(Theme.Colors.ice)
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityHidden(true)
@@ -250,7 +265,7 @@ struct EditableCell<Content: View>: View {
             // Where a dropped component lands: before this one, so a bar on its leading edge.
             if targeted {
                 HStack {
-                    Capsule().fill(Theme.Colors.accent).frame(width: 4)
+                    Capsule().fill(Theme.Colors.body).frame(width: 4)
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, Theme.Spacing.sm)
@@ -268,11 +283,11 @@ struct EndDropZone: View {
 
     var body: some View {
         Label(lang.s("layout.dropHere"), systemImage: "arrow.down.to.line")
-            .font(Theme.Typography.caption)
-            .foregroundColor(targeted ? Theme.Colors.accent : Theme.Colors.tertiaryText)
+            .font(Theme.Typography.quiet)
+            .foregroundColor(targeted ? Theme.Colors.ice : Theme.Colors.quiet)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .strokeBorder(targeted ? Theme.Colors.accent : Theme.Colors.border,
+            .background(RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous)
+                .strokeBorder(targeted ? Theme.Colors.rim : Theme.Colors.line,
                               style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
             .dropDestination(for: String.self) { ids, _ in
                 guard let moving = ids.first else { return false }
@@ -291,7 +306,7 @@ struct CustomizeBar: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.xs) {
             Button(lang.s("layout.cancel")) { withAnimation(.snappy) { editor.cancel() } }
-                .foregroundColor(Theme.Colors.secondaryText)
+                .foregroundColor(Theme.Colors.quiet)
                 .frame(minHeight: 44)
             Spacer(minLength: 0)
             icon("arrow.uturn.backward", "layout.undo", enabled: editor.canUndo) { editor.undo() }
@@ -300,12 +315,12 @@ struct CustomizeBar: View {
             icon("square.stack", "layout.pages", enabled: true) { editor.managingPages = true }
             Spacer(minLength: 0)
             Button(lang.s("layout.done")) { withAnimation(.snappy) { editor.done(api: state.api) } }
-                .font(Theme.Typography.button)
-                .foregroundColor(Theme.Colors.accent)
+                .font(Theme.Typography.strong)
+                .foregroundColor(Theme.Colors.ice)
                 .frame(minHeight: 44)
         }
         .padding(.horizontal, Theme.Spacing.md)
-        .background(Capsule().fill(Theme.Colors.card))
+        .background(Capsule().fill(Theme.Colors.surface1))
         .confirmationDialog(lang.s("layout.changedMeanwhile"), isPresented: $editor.changedMeanwhile,
                             titleVisibility: .visible) {
             Button(lang.s("layout.keepMine")) { withAnimation(.snappy) { editor.keepMine(api: state.api) } }
@@ -316,11 +331,11 @@ struct CustomizeBar: View {
     private func icon(_ name: String, _ key: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name)
-                .scaledFont(16, weight: .semibold)
+                .symbol(Theme.Icon.sm)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .disabled(!enabled)
-        .foregroundColor(enabled ? Theme.Colors.primaryText : Theme.Colors.tertiaryText)
+        .foregroundColor(enabled ? Theme.Colors.text : Theme.Colors.quiet)
         .accessibilityLabel(lang.s(key))
     }
 }

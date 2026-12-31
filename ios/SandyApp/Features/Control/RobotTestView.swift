@@ -48,19 +48,18 @@ struct RobotTestView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 if !live.online { offlineNotice }
 
                 micSection
                 speakerSection
                 faceSection
                 otherSection
-
-                Color.clear.frame(height: Theme.Spacing.xl)
             }
-            .padding(Theme.Spacing.md)
+            .padding(Theme.Spacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(SandyBackground())
         .navigationTitle(lang.s("robot.test.title"))
         // إعادة تحميل دورية: النبضة بتوصل كل خمس ثواني، فما في فايدة نسأل أسرع
         // من هيك — بنستهلك بطارية وبيانات بلا ولا قراءة جديدة. الحلقة بتتلغي
@@ -77,30 +76,23 @@ struct RobotTestView: View {
     // ── المايكات ─────────────────────────────────────────────────────────────
 
     private var micSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("robot.test.mics"))
+        PageGroup(title: lang.s("robot.test.mics")) {
 
-            Text(lang.s("robot.test.mics.hint"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+            QuietNote(lang.s("robot.test.mics.hint"))
 
             if tele?.hasMicReadings == true {
-                micMeter(title: lang.s("robot.test.mic.left"),
-                         level: tele?.micLeft ?? 0,
-                         muted: tele?.micLeftMuted ?? false)
-                micMeter(title: lang.s("robot.test.mic.right"),
-                         level: tele?.micRight ?? 0,
-                         muted: tele?.micRightMuted ?? false)
+                SandyCard(icons: false) {
+                    micMeter(title: lang.s("robot.test.mic.left"),
+                             level: tele?.micLeft ?? 0,
+                             muted: tele?.micLeftMuted ?? false)
+                    micMeter(title: lang.s("robot.test.mic.right"),
+                             level: tele?.micRight ?? 0,
+                             muted: tele?.micRightMuted ?? false)
+                }
             } else {
                 // ولا قراءة وصلت. غالبًا فيرموير أقدم من هاي الميزة — نقولها
                 // بدل ما نرسم مقياسين ساكنين ع صفر ونخلي المستخدم يستنتج غلط.
-                Text(lang.s("robot.test.mics.noreadings"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .padding(Theme.Spacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.Colors.surface)
-                    .cornerRadius(Theme.Radius.card)
+                SandyNotice(lang.s("robot.test.mics.noreadings"), kind: .gentleWarning)
             }
 
             deviceRow(Part.micLeft)
@@ -113,30 +105,22 @@ struct RobotTestView: View {
     private func micMeter(title: String, level: Int, muted: Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack {
-                Text(title).font(Theme.Typography.callout)
+                Text(title).foregroundColor(Theme.Colors.text)
                 if muted {
-                    Image(systemName: "mic.slash.fill")
-                        .scaledFont(Theme.Icon.sm)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    Image(systemName: "mic.slash")
+                        .symbol(Theme.Icon.sm)
+                        .foregroundColor(Theme.Colors.quiet)
                 }
                 Spacer(minLength: 0)
                 Text("\(muted ? 0 : level)")
-                    .font(Theme.Typography.caption.monospacedDigit())
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .font(Theme.Typography.quiet.monospacedDigit())
+                    .foregroundColor(Theme.Colors.quiet)
             }
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Theme.Colors.surface)
-                    Capsule()
-                        .fill(muted ? Theme.Colors.secondaryText : Theme.Colors.accent)
-                        .frame(width: geo.size.width * CGFloat(muted ? 0 : min(100, max(0, level))) / 100)
-                }
-            }
-            .frame(height: 10)
-            .animation(Animation.easeOut(duration: 0.25).reduced, value: level)
+            FillLine(share: muted ? 0 : Double(min(100, max(0, level))) / 100)
+                .animation(Animation.easeOut(duration: 0.25).reduced, value: level)
         }
+        .padding(.vertical, Theme.Spacing.gap)
         // شريط بلا وصف = «صورة» بصوت القارئ، والمقياس هو كل معنى هاي الشاشة.
         // بنجمّع السطر كله بعنصر واحد بقيمة منطوقة، فالأعمى بيقدر يعمل نفس
         // الفحص: يكتم واحد، يحكي، ويسمع الرقم التاني بيتغيّر.
@@ -149,11 +133,8 @@ struct RobotTestView: View {
     // ── السماعة ──────────────────────────────────────────────────────────────
 
     private var speakerSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("robot.test.speaker"))
-            Text(lang.s("robot.test.speaker.hint"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+        PageGroup(title: lang.s("robot.test.speaker")) {
+            QuietNote(lang.s("robot.test.speaker.hint"))
             deviceRow(Part.volume)
             deviceRow(Part.speakerTest)
         }
@@ -162,17 +143,14 @@ struct RobotTestView: View {
     // ── الوش والرقبة ─────────────────────────────────────────────────────────
 
     private var faceSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("robot.test.body"))
+        PageGroup(title: lang.s("robot.test.body")) {
             chips(Part.face, title: "robot.control.face", prefix: "mood", fallback: SandyMood.all)
             // الرقبة: الخط بيوصلها لزاوية، والحركات بتخليها تعني إشي. التنين
             // فوق بعض قصدًا — «لف الراس ٦٠ درجة» و«أومي» تنين طلبين ع نفس
             // القطعة، وفصلهم بشاشة بيخلي واحد منهم يضيع.
             deviceRow(Part.head)
             chips(Part.gesture, title: "robot.live.gestures", prefix: "gesture", fallback: SandyMood.gestures)
-            Text(lang.s("robot.test.gesture.hint"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+            QuietNote(lang.s("robot.test.gesture.hint"))
             chips(Part.buzzer, title: "robot.live.melodies", prefix: "melody", fallback: SandyMood.melodies)
             chips(Part.led, title: "robot.live.led", prefix: "led", fallback: SandyMood.leds)
         }
@@ -188,8 +166,7 @@ struct RobotTestView: View {
     private var otherSection: some View {
         let rest = Self.unplaced(store.robotDevices)
         if !rest.isEmpty {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                SectionHeader(title: lang.s("robot.control.other"))
+            PageGroup(title: lang.s("robot.control.other")) {
                 ForEach(rest) { device in DeviceCard(device: device, store: store) }
             }
         }
@@ -212,10 +189,7 @@ struct RobotTestView: View {
     private func chips(_ name: String, title: String, prefix: String, fallback: [String]) -> some View {
         if let device = store.devices.first(where: { $0.name == name }) {
             let values = device.enumValues.isEmpty ? fallback : device.enumValues
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text(lang.s(title))
-                    .font(Theme.Typography.callout)
-                    .foregroundColor(Theme.Colors.secondaryText)
+            SandyGroup(title: lang.s(title)) {
                 ChipWrap(spacing: Theme.Spacing.sm) {
                     ForEach(values, id: \.self) { value in
                         Button {
@@ -223,11 +197,7 @@ struct RobotTestView: View {
                             store.control(api: state.api, device: device, action: "set", value: value)
                         } label: {
                             Text(RobotMoods.label(prefix, value, lang))
-                                .font(Theme.Typography.callout)
-                                .foregroundColor(Theme.Colors.primaryText)
-                                .padding(.horizontal, Theme.Spacing.md)
-                                .frame(minHeight: 44)
-                                .background(Capsule().fill(Theme.Colors.surface))
+                                .chip()
                         }
                         .buttonStyle(PressScale())
                     }

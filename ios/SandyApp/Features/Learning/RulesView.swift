@@ -10,41 +10,34 @@ struct RulesView: View {
     @State private var editing: RuleSheet?
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
-            Section {
-                if store.rules.isEmpty && !store.loading {
-                    Text(lang.s("learning.rulesEmpty"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-                ForEach(store.rules) { rule in
-                    row(rule)
-                        .contentShape(Rectangle())
-                        .onTapGesture { editing = .edit(rule) }
-                        .swipeActions(edge: .trailing) {
-                            Button(lang.s("learning.remove"), role: .destructive) { store.remove(rule, api: state.api) }
-                        }
-                }
-            } footer: {
-                if !store.rules.isEmpty {
-                    Text(String(format: lang.s("learning.rulesCount"), number(store.rules.count),
-                                number(store.max)))
-                }
+            if store.rules.isEmpty && !store.loading {
+                EmptyStage(line: lang.s("learning.rulesEmpty"))
+            }
+            CardRows(store.rules, icons: false) { rule in
+                row(rule)
+                    .onTapGesture { editing = .edit(rule) }
+                    .swipeActions(edge: .trailing) {
+                        Button(lang.s("learning.remove"), role: .destructive) { store.remove(rule, api: state.api) }
+                            .tint(Theme.Colors.deep)
+                    }
+            }
+            if !store.rules.isEmpty {
+                QuietNote(String(format: lang.s("learning.rulesCount"), number(store.rules.count), number(store.max)))
             }
         }
-        .overlay { if store.loading && store.rules.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.rules.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("learning.rulesTitle"))
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { editing = .add } label: { Image(systemName: "plus") }
+                Button { editing = .add } label: { Image(systemName: "plus").cornerButton() }
                     .accessibilityLabel(lang.s("learning.add"))
             }
         }
-        .bubble(item: $editing) { sheet, close in
+        .smallSheet(item: $editing) { sheet, close in
             RuleCard(sheet: sheet, store: store, dismiss: close)
         }
         .task { await store.load(api: state.api) }
@@ -52,18 +45,9 @@ struct RulesView: View {
     }
 
     private func row(_ rule: LearnedRule) -> some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(rule.text)
-                    .font(Theme.Typography.body)
-                    .foregroundColor(rule.paused ? Theme.Colors.tertiaryText : Theme.Colors.primaryText)
-                if let date = rule.date {
-                    Text(date.formatted(.dateTime.day().month().year().locale(AppLocale.current)))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-            }
-            Spacer(minLength: 8)
+        SandyRow(title: rule.text,
+                 detail: rule.date?.formatted(.dateTime.day().month().year().locale(AppLocale.current)),
+                 dimmed: rule.paused) {
             Toggle(lang.s("learning.on"), isOn: Binding(
                 get: { !rule.paused },
                 set: { on in Task { await store.setPaused(!on, id: rule.id, api: state.api) } }))
@@ -88,8 +72,7 @@ enum RuleSheet: Identifiable {
     }
 }
 
-/// The sentence as it will be kept, shown before saving: the card is his own yes. A bubble in
-/// the middle: one line of words is a small thing.
+/// The sentence as it will be kept, shown before saving: the card is his own yes.
 private struct RuleCard: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -104,19 +87,17 @@ private struct RuleCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(lang.s(isAdd ? "learning.addTitle" : "learning.editTitle"))
-                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
-                .foregroundColor(Theme.Colors.primaryText)
+            SheetTitle(lang.s(isAdd ? "learning.addTitle" : "learning.editTitle"))
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
-            SheetSection(title: "", note: lang.s("learning.ruleNote")) {
+            SandyGroup(title: "", note: lang.s("learning.ruleNote")) {
                 TextField(lang.s("learning.placeholder"), text: $text, axis: .vertical)
                     .lineLimit(2...5)
                     .focused($typing)
-                    .sheetField()
+                    .sandyField()
             }
-            BubbleActions(title: lang.s("learning.save"), enabled: !words.isEmpty, busy: saving,
+            SheetActions(title: lang.s("learning.save"), enabled: !words.isEmpty, busy: saving,
                           cancel: dismiss, run: save)
         }
         .onAppear {

@@ -7,7 +7,7 @@ enum L10nTasks {
 
     static let table = L10nTable(
         ar: [
-            "title": .text("المهام"),
+            "title": .text("شغل بمواعيد"),
             "empty": .text("لسا ما في مهام. احكي لساندي «كل ساعة شوفيلي…» أو «تابعي… وقلّيلي إذا…»."),
             "running": .text("شغّالة"),
             "paused": .text("موقّفة"),
@@ -34,7 +34,6 @@ enum L10nTasks {
             "noResults": .text("لسا ما لقت إشي يستاهل تبليغ."),
             "instructions": .text("المطلوب"),
             "name": .text("اسمها"),
-            "lastError": .text("آخر غلطة"),
             "email": .text("الإيميل"),
             "emailNote": .text("نتائج المهام بتوصلك عالإيميل بعد ما تأكّده، كل مهمة متل ما اخترت لتبليغها، ومرة بالساعة بالكتير إذا ما اخترت."),
             "emailPlaceholder": .text("name@example.com"),
@@ -69,7 +68,7 @@ enum L10nTasks {
             "save": .text("احفظ"),
         ],
         en: [
-            "title": .text("Tasks"),
+            "title": .text("Timed work"),
             "empty": .text("No tasks yet. Tell Sandy «every hour, check…» or «track… and tell me if…»."),
             "running": .text("Running"),
             "paused": .text("Paused"),
@@ -96,7 +95,6 @@ enum L10nTasks {
             "noResults": .text("Nothing worth telling you yet."),
             "instructions": .text("What it does"),
             "name": .text("Name"),
-            "lastError": .text("Last error"),
             "email": .text("Email"),
             "emailNote": .text("Your tasks' results come by email once you confirm it, each task the way you chose, or at most once an hour if you didn't."),
             "emailPlaceholder": .text("name@example.com"),

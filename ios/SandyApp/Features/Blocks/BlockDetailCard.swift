@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// A row opened to read and change, or a new one: its words, its time, its switches, and its one button.
 struct BlockDetailCard: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject private var kinds = KindsStore.shared
@@ -13,25 +14,29 @@ struct BlockDetailCard: View {
     var logKinds: [BlockKind] = []
     let save: (BlockDraft) -> Void
     var delete: (() -> Void)?
+    /// It can be done: the card's main button, in place of the one that only closes it.
+    var finish: (() -> Void)?
     let dismiss: () -> Void
 
     @State private var draft: BlockDraft
     /// What was there when the card opened, for the one «تراجع» when it closes.
     private let original: BlockDraft
     @State private var lastSaved: BlockDraft
+    /// Deleted or done from here: closing has nothing to put back.
     @State private var deleted = false
     @State private var exactTime = false
     @FocusState private var titleFocused: Bool
 
     init(subject: BlockSubject, title: String, isNew: Bool = false, draft: BlockDraft? = nil,
          logKinds: [BlockKind] = [], save: @escaping (BlockDraft) -> Void,
-         delete: (() -> Void)? = nil, dismiss: @escaping () -> Void) {
+         delete: (() -> Void)? = nil, finish: (() -> Void)? = nil, dismiss: @escaping () -> Void) {
         self.subject = subject
         self.title = title
         self.isNew = isNew
         self.logKinds = logKinds
         self.save = save
         self.delete = delete
+        self.finish = finish
         self.dismiss = dismiss
         let start = draft ?? BlockDraft(subject)
         original = start
@@ -57,16 +62,11 @@ struct BlockDetailCard: View {
         isReminder ? ["", "daily", "weekly", "monthly", "yearly"] : ["", "daily", "weekly", "monthly"]
     }
 
-    private var icon: (symbol: String, color: Color) {
+    private var icon: String {
         switch subject {
-        case .item(let item, _, _):
-            let k = kinds.kind(item.list, .list)
-            return (k?.icon ?? "list.bullet", Theme.Kinds.color(item.list))
-        case .reminder(let r, _):
-            return (r.isAlarm ? "alarm.fill" : "bell.fill", Theme.Kinds.reminders)
-        case .entry:
-            let k = kinds.kind(draft.kind, .log)
-            return (k?.icon ?? "note.text", Theme.Kinds.color(draft.kind))
+        case .item(let item, _, _): return kinds.kind(item.list, .list)?.icon ?? "list.bullet"
+        case .reminder(let r, _): return r.isAlarm ? "alarm" : "bell"
+        case .entry: return kinds.kind(draft.kind, .log)?.icon ?? "note.text"
         }
     }
 
@@ -133,23 +133,18 @@ struct BlockDetailCard: View {
     }
 
     private var header: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            KindIcon(symbol: icon.symbol, color: icon.color, size: 28)
-            Text(title)
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
+        Label(title, systemImage: icon)
+            .font(Theme.Typography.quiet)
+            .foregroundColor(Theme.Colors.quiet)
+            .lineLimit(1)
     }
 
     private var titleField: some View {
         TextField(lang.s(isReminder ? "blocks.reminderPlaceholder"
                          : isEntry ? "blocks.entryPlaceholder" : "blocks.itemPlaceholder"),
                   text: $draft.text, axis: .vertical)
-            .scaledFont(26, weight: .bold, design: .rounded)
-            .foregroundColor(Theme.Colors.primaryText)
+            .font(Theme.Typography.heading)
+            .foregroundColor(Theme.Colors.eye)
             .lineLimit(1...5)
             .focused($titleFocused)
             .submitLabel(.done)
@@ -159,7 +154,7 @@ struct BlockDetailCard: View {
     private var notesField: some View {
         TextField(lang.s("blocks.notes"), text: $draft.notes, axis: .vertical)
             .font(Theme.Typography.body)
-            .foregroundColor(Theme.Colors.secondaryText)
+            .foregroundColor(Theme.Colors.quiet)
             .lineLimit(1...6)
     }
 
@@ -178,12 +173,12 @@ struct BlockDetailCard: View {
             HStack(spacing: Theme.Spacing.sm) {
                 TextField(lang.s("blocks.amount"), text: $draft.amount)
                     .keyboardType(.decimalPad)
-                    .scaledFont(22, weight: .semibold, design: .rounded)
-                    .monospacedDigit()
+                    .font(Theme.Typography.heading)
+                    .foregroundColor(Theme.Colors.eye)
+                    .frame(minHeight: 44)
                 if isNew { CurrencyMenu(picked: $draft.currency) }
             }
-            .padding(Theme.Spacing.sm)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Colors.surface))
+            .writingField(false)
             if let line = currencyLine { footnote(line, symbol: "banknote") }
             CategoryPicker(selection: $draft.category)
         }
@@ -209,29 +204,22 @@ struct BlockDetailCard: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if let time = draft.time {
                 Button { withAnimation(Animation.snappy.reduced) { exactTime.toggle() } } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "clock").foregroundColor(Theme.Colors.accent)
-                        // Said again every half minute, so «بعد ٢٣ دقيقة» stays true while it is open.
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            // Weekly on chosen days, the day said is the one it rings on.
-                            Text(TimeWords.text((isReminder ? draft.firstRing : nil) ?? time,
-                                                now: context.date, lang: lang))
-                                .font(Theme.Typography.headline)
-                                .foregroundColor(Theme.Colors.primaryText)
-                                .contentTransition(.numericText())
-                                .multilineTextAlignment(.leading)
+                    // Said again every half minute, so «بعد ٢٣ دقيقة» stays true while it is open.
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        // Weekly on chosen days, the day said is the one it rings on.
+                        SandyRow(icon: "clock", title: TimeWords.text((isReminder ? draft.firstRing : nil) ?? time,
+                                                                      now: context.date, lang: lang)) {
+                            Image(systemName: "chevron.down")
+                                .symbol(Theme.Icon.sm)
+                                .foregroundColor(Theme.Colors.quiet)
+                                .rotationEffect(.degrees(exactTime ? 180 : 0))
+                                .accessibilityHidden(true)
                         }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundColor(Theme.Colors.tertiaryText)
-                            .rotationEffect(.degrees(exactTime ? 180 : 0))
-                            .accessibilityHidden(true)
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.rowAction)
+                .padding(.horizontal, Theme.Spacing.md)
+                .cardSurface()
                 .accessibilityHint(lang.s("blocks.detail.pickTime"))
                 if exactTime {
                     DatePicker(lang.s("blocks.when"), selection: Binding(get: { time }, set: { draft.time = $0 }),
@@ -296,9 +284,7 @@ struct BlockDetailCard: View {
 
     private var habitFields: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(lang.s("blocks.habitDays"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+            GroupLabel(title: lang.s("blocks.habitDays"))
             WeekdayPicker(days: $draft.days)
             HStack(spacing: Theme.Spacing.sm) {
                 chip(lang.s("blocks.remindMe"), symbol: "bell", on: draft.habitTime != nil) {
@@ -343,8 +329,8 @@ struct BlockDetailCard: View {
             if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
-        .font(Theme.Typography.caption)
-        .foregroundColor(Theme.Colors.tertiaryText)
+        .font(Theme.Typography.quiet)
+        .foregroundColor(Theme.Colors.quiet)
     }
 
     // MARK: Talk, done, delete
@@ -355,62 +341,41 @@ struct BlockDetailCard: View {
             ChatPrefill.shared.open(String(format: lang.s("blocks.detail.talkPrefill"), draft.trimmed))
             dismiss()
         } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                SandyAvatar(size: 26)
-                Text(lang.s("blocks.detail.talk"))
-                    .font(Theme.Typography.callout)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Spacer(minLength: 0)
-                Image(systemName: "bubble.left.and.text.bubble.right")
-                    .foregroundColor(Theme.Colors.accent)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, Theme.Spacing.md)
-            .frame(minHeight: 48)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Colors.surface))
+            SandyRow(icon: "bubble", title: lang.s("blocks.detail.talk"))
         }
-        .buttonStyle(PressScale())
+        .buttonStyle(.row)
+        .padding(.horizontal, Theme.Spacing.md)
+        .cardSurface()
     }
 
     private var actions: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            if let delete, !isNew {
-                Button {
-                    deleted = true
-                    Haptics.play(.selection)
-                    delete()
-                    dismiss()
-                } label: {
-                    Label(lang.s("blocks.delete"), systemImage: "trash")
-                        .font(Theme.Typography.callout)
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, Theme.Spacing.md)
-                }
-                .buttonStyle(PressScale())
-                .foregroundColor(Theme.Colors.danger)
-            }
-            Spacer(minLength: 0)
-            Button {
+        VStack(spacing: Theme.Spacing.xs) {
+            SandyButton(title: lang.s(isNew ? "blocks.detail.add" : finish == nil ? "common.done" : "today.finish")) {
                 if isNew {
                     guard canAdd else { return }
                     Haptics.play(.success)
                     save(draft)
                     lastSaved = draft
+                } else if let finish {
+                    keep()
+                    deleted = true
+                    finish()
                 }
                 dismiss()
-            } label: {
-                Text(lang.s(isNew ? "blocks.detail.add" : "common.done"))
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.onAccent)
-                    .padding(.horizontal, Theme.Spacing.xl)
-                    .frame(minHeight: 44)
-                    .background(Capsule().fill(Theme.Colors.accent))
             }
-            .buttonStyle(PressScale())
             .disabled(!canAdd)
-            .opacity(canAdd ? 1 : 0.5)
+            .accessibilityIdentifier("cardMain")
+            if let delete, !isNew {
+                Button(lang.s("blocks.delete")) {
+                    deleted = true
+                    Haptics.play(.selection)
+                    delete()
+                    dismiss()
+                }
+                .buttonStyle(.sandyLink)
+            }
         }
-        .padding(.top, Theme.Spacing.xs)
+        .padding(.top, Theme.Spacing.sm)
     }
 
     private var canAdd: Bool { !draft.trimmed.isEmpty && !(isNew && draft.needsCurrency) }
@@ -420,17 +385,11 @@ struct BlockDetailCard: View {
             Haptics.play(.selection)
             withAnimation(Animation.snappy(duration: 0.2).reduced) { tap() }
         } label: {
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: on && symbol == "star" ? "star.fill" : symbol) }
+            HStack(spacing: Theme.Spacing.xs) {
+                if let symbol { Image(systemName: symbol) }
                 Text(text)
             }
-            .font(Theme.Typography.caption)
-            .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-            .padding(.horizontal, Theme.Spacing.md)
-            .frame(minHeight: 36)
-            .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface))
-            .contentShape(Capsule())
-            .padding(.vertical, 4)
+            .chip(on)
         }
         .buttonStyle(PressScale())
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -455,5 +414,3 @@ struct BlockDetailCard: View {
                                 icon: "pencil") { save(before) }
     }
 }
-
-/// A button that gives under the finger.

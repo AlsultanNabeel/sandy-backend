@@ -21,7 +21,7 @@ struct PhotosView: View {
     /// The photo a long press asked to delete: asked first, as in the viewer.
     @State private var deleting: AlbumPhoto?
 
-    private let columns = [GridItem(.adaptive(minimum: 104), spacing: Theme.Spacing.sm)]
+    private let columns = [GridItem(.adaptive(minimum: 140), spacing: Theme.Spacing.md)]
 
     var body: some View {
         ZStack {
@@ -42,15 +42,14 @@ struct PhotosView: View {
         .navigationTitle(lang.s("photos.title"))
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                SandyButton(title: lang.s("photos.add"),
-                            systemImage: "plus.circle.fill",
-                            style: .secondary) {
+                Button {
                     store.notice = ""
                     showAdd = true
-                }
+                } label: { Image(systemName: "plus").cornerButton() }
+                    .accessibilityLabel(lang.s("photos.add"))
             }
         }
-        .animation(Animation.spring(response: 0.45, dampingFraction: 0.8).reduced, value: store.photos.map(\.id))
+        .animation(Animation.sandy.reduced, value: store.photos.map(\.id))
         .animation(Animation.easeInOut(duration: 0.25).reduced, value: store.notice)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
@@ -84,12 +83,7 @@ struct PhotosView: View {
             emptyView
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    Text(lang.s("photos.intro"))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                     searchField
 
                     if !store.albums.isEmpty { albumStrip }
@@ -102,7 +96,7 @@ struct PhotosView: View {
                         }
                     }
 
-                    LazyVGrid(columns: columns, spacing: Theme.Spacing.sm) {
+                    LazyVGrid(columns: columns, spacing: Theme.Spacing.md) {
                         ForEach(store.visiblePhotos(matching: query)) { photo in
                             photoCell(photo)
                         }
@@ -112,8 +106,7 @@ struct PhotosView: View {
                         MorePhotos(store: store)
                     }
                 }
-                .padding(Theme.Spacing.md)
-                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(Theme.Spacing.lg)
             }
         }
     }
@@ -121,13 +114,11 @@ struct PhotosView: View {
     private var searchField: some View {
         HStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "magnifyingglass")
-                .foregroundColor(Theme.Colors.secondaryText)
+                .foregroundColor(Theme.Colors.quiet)
             TextField(lang.s("photos.searchPlaceholder"), text: $query)
-                .font(Theme.Typography.body)
                 .textInputAutocapitalization(.never)
         }
-        .padding(Theme.Spacing.sm)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.Colors.surface))
+        .sandyField()
     }
 
     /// شريط الألبومات (الوسوم) — "الكل" + كل وسم مع عدده. يصفّي الشبكة محليًا.
@@ -147,24 +138,10 @@ struct PhotosView: View {
         return Button {
             store.select(album: name, api: state.api)
         } label: {
-            Text(label)
-                .font(Theme.Typography.callout)
-                .foregroundColor(selected ? Theme.Colors.onAccent : Theme.Colors.accentDeep)
-                .padding(.vertical, Theme.Spacing.xs)
-                .padding(.horizontal, Theme.Spacing.md)
-                .background(
-                    Group {
-                        if selected {
-                            Theme.Colors.accent
-                        } else {
-                            Color.clear
-                        }
-                    }
-                )
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(Theme.Colors.accent.opacity(selected ? 0 : 0.35), lineWidth: 1))
+            Text(label).chip(selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScale())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// Every cell is the same square: a clear square sets the size and the photo fills it,
@@ -210,27 +187,21 @@ struct PhotosView: View {
             .aspectRatio(1, contentMode: .fit)
             .frame(minWidth: 0, maxWidth: .infinity)
             .overlay { PhotoThumb(photo: photo, api: state.api) }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.card))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Corner.card))
     }
 
     private var emptyView: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "photo.on.rectangle.angled")
-                .scaledFont(Theme.Icon.xl, relativeTo: .largeTitle)
-                .foregroundColor(Theme.Colors.accent.opacity(0.5))
-            Text(lang.s("photos.empty"))
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .multilineTextAlignment(.center)
-            SandyButton(title: lang.s("photos.add"),
-                        systemImage: "plus.circle.fill") {
-                store.notice = ""
-                showAdd = true
+        ScrollView {
+            VStack(spacing: 0) {
+                EmptyStage(line: lang.s("photos.empty"), mood: "curious")
+                SandyButton(title: lang.s("photos.add")) {
+                    store.notice = ""
+                    showAdd = true
+                }
+                .padding(.horizontal, Theme.Spacing.lg)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, Theme.Spacing.lg)
     }
 }
 
@@ -245,11 +216,11 @@ struct MorePhotos: View {
         Group {
             if store.moreFailed {
                 Button { Task { await store.loadMore(api: state.api) } } label: {
-                    Image(systemName: "arrow.clockwise").frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "arrow.clockwise").roundButton()
                 }
                 .accessibilityLabel(lang.s("common.retry"))
             } else {
-                ProgressView().task(id: store.photos.count) { await store.loadMore(api: state.api) }
+                LoadingDots().task(id: store.photos.count) { await store.loadMore(api: state.api) }
             }
         }
         .frame(maxWidth: .infinity)
@@ -277,8 +248,8 @@ struct PhotoThumb: View {
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                     .clipped()
             } else {
-                RoundedRectangle(cornerRadius: Theme.Radius.control)
-                    .fill(Theme.Colors.surface)
+                RoundedRectangle(cornerRadius: Theme.Corner.card)
+                    .fill(Theme.Colors.surface2)
                     .overlay(SkeletonBlock())
             }
         }
@@ -370,30 +341,26 @@ struct PhotoAddSheet: View {
                 let pickTitle = lang.s(image == nil ? "photos.pick" : "photos.pickAgain")
                 PhotosPicker(selection: $pickedItem, matching: .images) {
                     Label(pickTitle, systemImage: "photo.on.rectangle")
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.accent)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                            .fill(Theme.Colors.surface))
                 }
+                .buttonStyle(.sandySecond)
 
                 if let image {
                     Image(uiImage: image)
                         .resizable().scaledToFit()
                         .frame(maxHeight: 220)
                         .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.round, style: .continuous))
                 }
 
                 if let problem {
                     SandyNotice(problem, kind: .gentleWarning)
                 }
 
-                SheetSection(title: lang.s("photos.namePrompt")) {
-                    TextField(lang.s("photos.namePlaceholder"), text: $name).sheetField()
+                SandyGroup(title: lang.s("photos.namePrompt")) {
+                    TextField(lang.s("photos.namePlaceholder"), text: $name).sandyField()
                 }
-                SheetSection(title: lang.s("photos.albumPrompt")) {
-                    TextField(lang.s("photos.albumPlaceholder"), text: $album).sheetField()
+                SandyGroup(title: lang.s("photos.albumPrompt")) {
+                    TextField(lang.s("photos.albumPlaceholder"), text: $album).sandyField()
                 }
             }
         }

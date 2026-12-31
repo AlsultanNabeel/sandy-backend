@@ -284,8 +284,8 @@ struct MarkdownText: View {
             line(s)
         case .heading(let level, let s):
             Text(ChatMarkdown.inline(s))
-                .font(level <= 2 ? .system(.title3, design: .rounded, weight: .bold) : Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
+                .font(level <= 2 ? Theme.Typography.heading : Theme.Typography.strong)
+                .foregroundColor(Theme.Colors.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         case .list(let ordered, let items, let start):
@@ -293,16 +293,16 @@ struct MarkdownText: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { n, item in
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
                         Text(ordered ? "\(n + start)." : "•")
-                            .font(Theme.Typography.body.monospacedDigit())
-                            .foregroundColor(Theme.Colors.secondaryText)
+                            .font(Theme.Typography.body)
+                            .foregroundColor(Theme.Colors.quiet)
                         line(item)
                     }
                 }
             }
         case .quote(let s):
             HStack(spacing: Theme.Spacing.sm) {
-                RoundedRectangle(cornerRadius: 2).fill(Theme.Colors.surface).frame(width: 3)
-                line(s).foregroundColor(Theme.Colors.secondaryText)
+                RoundedRectangle(cornerRadius: 2).fill(Theme.Colors.surface2).frame(width: 3)
+                line(s).foregroundColor(Theme.Colors.quiet)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let language, let body):
@@ -310,15 +310,15 @@ struct MarkdownText: View {
         case .table(let header, let rows):
             MarkdownTable(header: header, rows: rows)
         case .rule:
-            Rectangle().fill(Theme.Colors.surface).frame(height: 1)
+            Rectangle().fill(Theme.Colors.surface2).frame(height: 1)
         }
     }
 
     private func line(_ s: String) -> some View {
         Text(ChatMarkdown.inline(s))
             .font(Theme.Typography.body)
-            .foregroundColor(Theme.Colors.primaryText)
-            .lineSpacing(3)
+            .foregroundColor(Theme.Colors.text)
+            .lineSpacing(4)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -334,24 +334,24 @@ private struct MarkdownTable: View {
             Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.lg, verticalSpacing: Theme.Spacing.sm) {
                 GridRow {
                     ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                        Text(ChatMarkdown.inline(cell)).font(Theme.Typography.callout.weight(.semibold))
-                            .foregroundColor(Theme.Colors.secondaryText)
+                        Text(ChatMarkdown.inline(cell)).font(Theme.Typography.strong)
+                            .foregroundColor(Theme.Colors.quiet)
                     }
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    Divider().overlay(Theme.Colors.surface)
+                    Divider().overlay(Theme.Colors.surface2)
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(ChatMarkdown.inline(cell)).font(Theme.Typography.subheadline)
-                                .foregroundColor(Theme.Colors.primaryText)
+                            Text(ChatMarkdown.inline(cell)).font(Theme.Typography.quiet)
+                                .foregroundColor(Theme.Colors.text)
                         }
                     }
                 }
             }
             .padding(Theme.Spacing.md)
         }
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-            .fill(Theme.Colors.card))
+        .background(RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous)
+            .fill(Theme.Colors.surface1))
     }
 }
 
@@ -372,22 +372,22 @@ private struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language.isEmpty ? "code" : language)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.quiet)
                 Spacer()
                 Button {
                     UIPasteboard.general.string = code
                     Haptics.play(.success)
                 } label: {
                     Label(lang.s("chat.copy"), systemImage: "doc.on.doc")
-                        .font(Theme.Typography.caption)
-                        .frame(minHeight: 36)
+                        .font(Theme.Typography.quiet)
+                        .frame(minHeight: 44)
                 }
-                .foregroundColor(Theme.Colors.secondaryText)
+                .foregroundColor(Theme.Colors.quiet)
                 .accessibilityLabel(lang.s("chat.code.copy"))
             }
             .padding(.horizontal, Theme.Spacing.md)
-            .background(Theme.Colors.card)
+            .background(Theme.Colors.surface1)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(CodeColors.paint(shown))
@@ -404,17 +404,17 @@ private struct CodeBlock: View {
                 } label: {
                     Text(open ? lang.s("chat.code.showLess")
                               : String(format: lang.s("chat.code.showAll"), "\(lines.count)"))
-                        .font(Theme.Typography.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .font(Theme.Typography.label)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .foregroundColor(Theme.Colors.accentSoft)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.Colors.surface).frame(height: 1) }
+                .foregroundColor(Theme.Colors.ice)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.Colors.surface2).frame(height: 1) }
             }
         }
-        .background(Color(light: 0xF2F5F9, dark: 0x060B12))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-            .stroke(Theme.Colors.hairline, lineWidth: 1))
+        .background(Theme.Colors.home)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous)
+            .stroke(Theme.Colors.line, lineWidth: 1))
         .environment(\.layoutDirection, .leftToRight)
     }
 }
@@ -429,12 +429,12 @@ enum CodeColors {
     ].joined(separator: "|")
 
     private static let rules: [(NSRegularExpression?, Color)] = [
-        (try? NSRegularExpression(pattern: #"\b(\d+(\.\d+)?)\b"#), Color(light: 0xB4541A, dark: 0xF78C6C)),
+        (try? NSRegularExpression(pattern: #"\b(\d+(\.\d+)?)\b"#), Theme.Colors.light),
         (try? NSRegularExpression(pattern: #"\b("# + keywords + #")\b"#),
-         Color(light: 0x7C3AED, dark: 0xC792EA)),
+         Theme.Colors.rim),
         (try? NSRegularExpression(pattern: #""(\\.|[^"\\])*"|'(\\.|[^'\\])*'"#),
-         Color(light: 0x2F7D32, dark: 0xC3E88D)),
-        (try? NSRegularExpression(pattern: #"(//|#)[^\n]*"#), Color(light: 0x6B7C8C, dark: 0x6B8094)),
+         Theme.Colors.ice),
+        (try? NSRegularExpression(pattern: #"(//|#)[^\n]*"#), Theme.Colors.quiet),
     ]
 
     static func paint(_ code: String) -> AttributedString {

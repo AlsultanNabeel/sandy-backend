@@ -14,7 +14,7 @@ struct WeekdayPicker: View {
     private var symbols: [String] { calendar.veryShortWeekdaySymbols }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.xs) {
             ForEach(1...7, id: \.self) { day in
                 let on = days.contains(day)
                 Button {
@@ -24,10 +24,10 @@ struct WeekdayPicker: View {
                     }
                 } label: {
                     Text(symbols[day - 1])
-                        .scaledFont(14, weight: .semibold, design: .rounded)
-                        .frame(width: 36, height: 36)
-                        .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-                        .background(Circle().fill(on ? Theme.Colors.accent : Theme.Colors.surface.opacity(0.6)))
+                        .font(Theme.Typography.label)
+                        .frame(width: 40, height: 40)
+                        .foregroundColor(on ? Theme.Colors.eye : Theme.Colors.text)
+                        .background(Circle().fill(on ? Theme.Colors.body : Theme.Colors.surface2))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -144,13 +144,13 @@ enum HabitPlan {
 /// The expense categories, with their icons; the server keeps the name.
 enum ExpenseCategory {
     static let all: [(name: String, icon: String)] = [
-        ("food", "fork.knife"), ("transport", "car.fill"), ("shopping", "bag.fill"),
-        ("bills", "doc.text.fill"), ("fun", "gamecontroller.fill"), ("health", "cross.case.fill"),
-        ("other", "square.grid.2x2.fill"),
+        ("food", "fork.knife"), ("transport", "car"), ("shopping", "bag"),
+        ("bills", "doc.text"), ("fun", "gamecontroller"), ("health", "cross.case"),
+        ("other", "square.grid.2x2"),
     ]
 
     static func icon(_ name: String) -> String {
-        all.first { $0.name == name }?.icon ?? "square.grid.2x2.fill"
+        all.first { $0.name == name }?.icon ?? "square.grid.2x2"
     }
 }
 
@@ -165,14 +165,10 @@ struct CategoryPicker: View {
                 ForEach([(name: "", icon: "sparkles")] + ExpenseCategory.all, id: \.name) { cat in
                     let on = selection == cat.name
                     Button { selection = cat.name } label: {
-                        Label(lang.s("blocks.cat." + cat.name), systemImage: cat.icon)
-                            .font(Theme.Typography.caption)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .padding(.vertical, 7)
-                            .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-                            .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface.opacity(0.6)))
+                        Label(lang.s("blocks.cat." + cat.name), systemImage: cat.icon).chip(on)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScale())
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         }

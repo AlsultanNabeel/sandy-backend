@@ -45,10 +45,10 @@ struct ComponentPicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            SandyList {
                 ForEach(groups) { group in
-                    Section(lang.s(group.id)) {
-                        ForEach(group.items) { item in
+                    SandySection(lang.s(group.id)) {
+                        CardRows(group.items) { item in
                             Button {
                                 Haptics.play(.selection)
                                 var placed = item
@@ -56,14 +56,14 @@ struct ComponentPicker: View {
                                 editor.add(placed)
                                 dismiss()
                             } label: {
-                                HStack {
-                                    Label(LayoutText.title(item, lang: lang, devices: devices, doc: editor.draft),
-                                          systemImage: LayoutText.icon(item, devices: devices, doc: editor.draft))
-                                        .foregroundColor(Theme.Colors.primaryText)
-                                    Spacer(minLength: 0)
-                                    Image(systemName: "plus.circle.fill").foregroundColor(Theme.Colors.accent)
+                                SandyRow(icon: LayoutText.icon(item, devices: devices, doc: editor.draft),
+                                         title: LayoutText.title(item, lang: lang, devices: devices,
+                                                                 doc: editor.draft)) {
+                                    Image(systemName: "plus").symbol(Theme.Icon.md).foregroundColor(Theme.Colors.ice)
+                                        .accessibilityHidden(true)
                                 }
                             }
+                            .buttonStyle(.rowAction)
                         }
                     }
                 }
@@ -95,89 +95,31 @@ struct ComponentSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            SandyList {
                 if let c = component {
                     let caps = ComponentCatalog.caps(c.kind)
-                    Section(lang.s("layout.size")) {
-                        Picker(lang.s("layout.width"), selection: binding(c.span) { v, doc in
-                            try doc.resize(componentID, span: v)
-                        }) {
-                            if c.kind == .device { Text(lang.s("layout.width.auto")).tag(0) }
-                            ForEach(ComponentCatalog.spans(c.kind), id: \.self) { span in
-                                Text(lang.s("layout.width.\(span)")).tag(span)
-                            }
-                        }
-                        if caps.heights.count > 1 {
-                            Picker(lang.s("layout.height"), selection: binding(c.height) { v, doc in
-                                try doc.resize(componentID, height: v)
-                            }) {
-                                ForEach(caps.heights, id: \.self) { h in
-                                    Text(lang.s("layout.height." + h.rawValue)).tag(h)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        if caps.styles.count > 1 {
-                            Picker(lang.s("layout.style"), selection: binding(c.style) { v, doc in
-                                try doc.resize(componentID, style: v)
-                            }) {
-                                ForEach(caps.styles, id: \.self) { Text(lang.s("layout.style." + $0.rawValue)).tag($0) }
-                            }
-                        }
-                        if caps.hasIcon {
-                            Picker(lang.s("layout.icon"), selection: binding(c.iconSize) { v, doc in
-                                try doc.resize(componentID, iconSize: v)
-                            }) {
-                                ForEach(IconSize.allCases, id: \.self) { size in
-                                    Text(lang.s("layout.icon." + size.rawValue)).tag(size)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        Toggle(lang.s("layout.newline"), isOn: binding(c.newline) { v, doc in
-                            try doc.resize(componentID, newline: v)
-                        })
-                    }
+                    CardGroup(title: lang.s("layout.size"), icons: false) { sizes(c, caps) }
                     if c.kind != .section {
-                        Section(lang.s("layout.name")) {
+                        SandySection(lang.s("layout.name")) {
                             TextField(LayoutText.title(c, lang: lang, devices: devices, doc: editor.draft)
                                       .replacingOccurrences(of: "\n", with: " "), text: $label)
+                                .sandyField()
                                 .onSubmit { editor.edit { try $0.configure(componentID, "label", label) } }
                         }
                     }
                     if c.kind == .device {
-                        Section {
+                        SandyCard(icons: false) {
                             let controls = c.config["controls"] ?? "all"
-                            Picker(lang.s("layout.controls"), selection: binding(controls) { v, doc in
+                            pick("layout.controls", binding(controls) { v, doc in
                                 try doc.configure(componentID, "controls", v == "all" ? nil : v)
                             }) {
                                 Text(lang.s("layout.controls.all")).tag("all")
                                 Text(lang.s("layout.controls.main")).tag("main")
                             }
                         }
+                        .padding(.top, Theme.Spacing.md)
                     }
-                    Section {
-                        Button(lang.s("layout.duplicate")) {
-                            editor.edit { _ = try $0.duplicate(componentID) }
-                            dismiss()
-                        }
-                        Button(lang.s(c.hidden ? "layout.unhide" : "layout.hide")) {
-                            editor.edit { try $0.setHidden(componentID, !c.hidden) }
-                        }
-                        Menu(lang.s("layout.moveTo")) {
-                            ForEach(otherPages) { page in
-                                Button(pageTitle(page)) {
-                                    editor.edit { try $0.move(componentID, to: page.id) }
-                                    dismiss()
-                                }
-                            }
-                        }
-                        .disabled(otherPages.isEmpty)
-                        Button(lang.s("layout.remove"), role: .destructive) {
-                            editor.remove(componentID)
-                            dismiss()
-                        }
-                    }
+                    SandyCard { actions(c) }.buttonStyle(.rowAction).padding(.top, Theme.Spacing.md)
                 }
             }
             .navigationTitle(title)
@@ -196,6 +138,65 @@ struct ComponentSettingsSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    @ViewBuilder
+    private func sizes(_ c: LayoutComponent, _ caps: ComponentCatalog.Caps) -> some View {
+        pick("layout.width", binding(c.span) { v, doc in try doc.resize(componentID, span: v) }) {
+            if c.kind == .device { Text(lang.s("layout.width.auto")).tag(0) }
+            ForEach(ComponentCatalog.spans(c.kind), id: \.self) { Text(lang.s("layout.width.\($0)")).tag($0) }
+        }
+        if caps.heights.count > 1 {
+            pick("layout.height", binding(c.height) { v, doc in try doc.resize(componentID, height: v) }) {
+                ForEach(caps.heights, id: \.self) { Text(lang.s("layout.height." + $0.rawValue)).tag($0) }
+            }
+        }
+        if caps.styles.count > 1 {
+            pick("layout.style", binding(c.style) { v, doc in try doc.resize(componentID, style: v) }) {
+                ForEach(caps.styles, id: \.self) { Text(lang.s("layout.style." + $0.rawValue)).tag($0) }
+            }
+        }
+        if caps.hasIcon {
+            pick("layout.icon", binding(c.iconSize) { v, doc in try doc.resize(componentID, iconSize: v) }) {
+                ForEach(IconSize.allCases, id: \.self) { Text(lang.s("layout.icon." + $0.rawValue)).tag($0) }
+            }
+        }
+        Toggle(isOn: binding(c.newline) { v, doc in try doc.resize(componentID, newline: v) }) {
+            SandyRow(title: lang.s("layout.newline"))
+        }
+    }
+
+    /// What it is on the row, and the choices behind its end.
+    private func pick<Value: Hashable, Choices: View>(_ title: String, _ value: Binding<Value>,
+                                                      @ViewBuilder choices: @escaping () -> Choices) -> some View {
+        SandyRow(title: lang.s(title)) {
+            Picker(lang.s(title), selection: value, content: choices).labelsHidden()
+        }
+    }
+
+    @ViewBuilder
+    private func actions(_ c: LayoutComponent) -> some View {
+        Button {
+            editor.edit { _ = try $0.duplicate(componentID) }
+            dismiss()
+        } label: { SandyRow(icon: "plus.square.on.square", title: lang.s("layout.duplicate")) }
+        Button { editor.edit { try $0.setHidden(componentID, !c.hidden) } } label: {
+            SandyRow(icon: c.hidden ? "eye" : "eye.slash", title: lang.s(c.hidden ? "layout.unhide" : "layout.hide"))
+        }
+        if !otherPages.isEmpty {
+            Menu {
+                ForEach(otherPages) { page in
+                    Button(pageTitle(page)) {
+                        editor.edit { try $0.move(componentID, to: page.id) }
+                        dismiss()
+                    }
+                }
+            } label: { SandyRow(icon: "arrow.turn.up.forward", title: lang.s("layout.moveTo")) }
+        }
+        Button {
+            editor.remove(componentID)
+            dismiss()
+        } label: { SandyRow(icon: "minus.circle", title: lang.s("layout.remove")) }
+    }
+
     private func saveLabel() {
         guard let c = component, (c.config["label"] ?? "") != label.trimmingCharacters(in: .whitespaces) else { return }
         editor.edit { try $0.configure(componentID, "label", label.trimmingCharacters(in: .whitespaces)) }
@@ -209,11 +210,11 @@ struct ComponentSettingsSheet: View {
         page.kind == .custom ? page.title : lang.s("layout.page." + page.id)
     }
 
-    /// A control bound to one value of the component: a change is one undoable edit.
     private var title: String {
         component.map { LayoutText.title($0, lang: lang, devices: devices, doc: editor.draft) } ?? ""
     }
 
+    /// A control bound to one value of the component: a change is one undoable edit.
     private func binding<V: Equatable>(_ value: V,
                                        _ apply: @escaping (V, inout LayoutDocument) throws -> Void) -> Binding<V> {
         Binding(get: { value }, set: { new in
@@ -237,19 +238,22 @@ struct PagesSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section(lang.s("layout.pages.new")) {
+            SandyList {
+                SandySection(lang.s("layout.pages.new")) {
                     HStack {
                         TextField(lang.s("layout.pages.name"), text: $newTitle)
+                            .sandyField()
                             .onSubmit(create)
                         Button(lang.s("layout.pages.create"), action: create)
+                            .buttonStyle(.sandy(.link, wide: false))
                             .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
                 if !pages.isEmpty {
-                    Section(lang.s("layout.pages.mine")) {
+                    SandySection(lang.s("layout.pages.mine")) {
                         ForEach(pages) { page in
-                            Label(page.title, systemImage: page.icon.isEmpty ? "square.grid.2x2" : page.icon)
+                            SandyRow(icon: page.icon.isEmpty ? "square.grid.2x2" : page.icon, title: page.title)
+                                .cardRow(first: page.id == pages.first?.id, last: page.id == pages.last?.id)
                                 .swipeActions(edge: .leading) {
                                     Button(lang.s("layout.pages.rename")) {
                                         renameTo = page.title
@@ -268,12 +272,12 @@ struct PagesSheet: View {
                         }
                     }
                 }
-                Section {
-                    Button(lang.s("layout.resetPage"), role: .destructive) {
+                VStack(spacing: 0) {
+                    Button(lang.s("layout.resetPage")) {
                         editor.edit { try $0.resetPage(editor.pageID) }
                         dismiss()
                     }
-                    Button(lang.s("layout.resetAll"), role: .destructive) {
+                    Button(lang.s("layout.resetAll")) {
                         editor.edit { doc in
                             let rev = doc.rev
                             doc = .initial
@@ -282,6 +286,8 @@ struct PagesSheet: View {
                         dismiss()
                     }
                 }
+                .buttonStyle(.sandyLink)
+                .padding(.top, Theme.Spacing.lg)
             }
             .environment(\.editMode, .constant(.active))
             .navigationTitle(lang.s("layout.pages"))

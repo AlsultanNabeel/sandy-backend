@@ -58,9 +58,11 @@ final class LifeSearchTests: XCTestCase {
         first.cancel()
         await store.search(api: api, "مو", lists: ["shopping"])
         XCTAssertEqual(store.found.reminders.map(\.id), ["r1"])
-        let asked = StubNetwork.requests.count
+        // The log alone is asked for each word, on the server.
+        func asked() -> Int { StubNetwork.requests.filter { !($0.url?.query ?? "").contains("q=") }.count }
+        let before = asked()
         await store.search(api: api, "موعد", lists: ["shopping"])
-        XCTAssertEqual(StubNetwork.requests.count, asked, "a whole answer is asked for once")
+        XCTAssertEqual(asked(), before, "a whole answer is asked for once")
     }
 
     @MainActor

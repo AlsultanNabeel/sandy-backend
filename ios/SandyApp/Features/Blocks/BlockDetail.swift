@@ -133,12 +133,13 @@ struct BlockAddSheet<Card: View>: View {
 
     var body: some View {
         ScrollView {
-            card().padding(Theme.Spacing.lg)
+            card()
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Theme.Colors.card.ignoresSafeArea())
+        .sheetLook()
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }
 
@@ -146,23 +147,26 @@ struct BlockAddSheet<Card: View>: View {
 enum TimeWords {
     @MainActor
     static func text(_ date: Date, now: Date = Date(), lang: LanguageManager = .shared) -> String {
-        let cal = Calendar.current
         let clock = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(AppLocale.current))
-        let day: String
-        if cal.isDate(date, inSameDayAs: now) {
-            day = lang.s("blocks.detail.today")
-        } else if let next = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: next) {
-            day = lang.s("blocks.detail.tomorrow")
-        } else if let last = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: last) {
-            day = lang.s("blocks.detail.yesterday")
-        } else if abs(date.timeIntervalSince(now)) < 6 * 86_400 {
-            day = date.formatted(Date.FormatStyle().weekday(.wide).locale(AppLocale.current))
-        } else {
-            day = date.formatted(Date.FormatStyle().day().month(.abbreviated).locale(AppLocale.current))
-        }
-        let at = day + " " + clock
+        let at = day(date, now: now, lang: lang) + " " + clock
         guard let away = away(date, now: now, lang: lang) else { return at }
         return at + lang.s("common.listSeparator") + away
+    }
+
+    /// «اليوم», «بكرا», the weekday inside the week, else the date.
+    @MainActor
+    static func day(_ date: Date, now: Date = Date(), lang: LanguageManager = .shared) -> String {
+        let cal = Calendar.current
+        if cal.isDate(date, inSameDayAs: now) {
+            return lang.s("blocks.detail.today")
+        } else if let next = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: next) {
+            return lang.s("blocks.detail.tomorrow")
+        } else if let last = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: last) {
+            return lang.s("blocks.detail.yesterday")
+        } else if abs(date.timeIntervalSince(now)) < 6 * 86_400 {
+            return date.formatted(Date.FormatStyle().weekday(.wide).locale(AppLocale.current))
+        }
+        return date.formatted(Date.FormatStyle().day().month(.abbreviated).locale(AppLocale.current))
     }
 
     /// «بعد ٢٣ دقيقة» / «من ساعتين» / «هلأ»; nil past a week, where the date says enough.
@@ -180,21 +184,19 @@ enum TimeWords {
     }
 }
 
-struct PressScale: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(Animation.spring(response: 0.2, dampingFraction: 0.7).reduced, value: configuration.isPressed)
-    }
-}
-
-/// Words for the chat's field, put there by «احكيلها» on a detail card; or a conversation to open,
-/// from a result on Today that came from it.
+/// What the chat is opened with from elsewhere: words for its field («احكيلها» on a detail card), a
+/// line that goes at once (the ask bar on Today), or a conversation to open (a result on Today).
 @MainActor
 final class ChatPrefill: ObservableObject {
     static let shared = ChatPrefill()
     @Published var text: String?
+    @Published var line: String?
     @Published var conversation: String?
+
+    func say(_ words: String) {
+        line = words
+        DeepLinkRouter.shared.ask(.chat)
+    }
 
     func open(_ words: String) {
         text = words

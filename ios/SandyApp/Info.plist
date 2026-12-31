@@ -36,9 +36,19 @@
 	<!-- The live voice call shows on the Lock Screen and in the Dynamic Island. -->
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>UIAppFonts</key>
+	<array>
+		<string>ReadexPro-Regular.ttf</string>
+		<string>ReadexPro-Medium.ttf</string>
+		<string>ReadexPro-SemiBold.ttf</string>
+		<string>ReadexPro-Bold.ttf</string>
+	</array>
+	<!-- Her own bars and buttons, not the system's glass. -->
+	<key>UIDesignRequiresCompatibility</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict>
-		<!-- Dark (#020508) to avoid a white flash; LaunchHandoff in App/SandyApp.swift takes over the mark. -->
+		<!-- Dark (her home, #020A1B) to avoid a white flash; LaunchHandoff in App/SandyApp.swift takes over the mark. -->
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 		<key>UIImageName</key>

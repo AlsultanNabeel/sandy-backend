@@ -7,7 +7,7 @@ struct ChatPartsView: View {
     let parts: [ChatPart]
     /// The words shown above: a comparison's summary they already say is not said twice.
     var text = ""
-    /// Off inside another card: a comparison draws without its own.
+    /// Off inside another card: a comparison is drawn there, not opened on its own screen.
     var framed = true
     /// Off while a reply is coming: a button would send under it.
     var enabled = true
@@ -23,8 +23,15 @@ struct ChatPartsView: View {
                 case .chart(let chart): PartChart(chart: chart)
                 case .link(let url, let title, let site): PartLink(url: url, title: title, site: site)
                 case .compare(let compare):
-                    CompareCard(compare: compare,
-                                showsSummary: !text.contains(compare.summary ?? "\u{0}"), framed: framed)
+                    if framed {
+                        NavigationLink { ComparePage(compare: compare) } label: {
+                            Label(LanguageManager.shared.s("chat.part.openCompare"), systemImage: "chevron.forward")
+                                .chip()
+                        }
+                        .buttonStyle(PressScale())
+                    } else {
+                        CompareCard(compare: compare, showsSummary: !text.contains(compare.summary ?? "\u{0}"))
+                    }
                 case .undo, .send, .connect: EmptyView()
                 }
             }
@@ -35,44 +42,33 @@ struct ChatPartsView: View {
     }
 }
 
-/// A note in the colour of its tone: blue to know, amber to watch, green for done.
+/// A note of its tone: to know, to watch (the only amber one), done.
 private struct PartCallout: View {
     @EnvironmentObject var lang: LanguageManager
     let tone: ChatPart.Tone
     let text: String
 
-    private var color: Color {
-        switch tone {
-        case .info: return Theme.Colors.accent
-        case .warn: return Theme.Colors.warn
-        case .done: return Theme.Colors.success
-        }
-    }
-
     private var icon: String {
         switch tone {
-        case .info: return "info.circle.fill"
-        case .warn: return "exclamationmark.triangle.fill"
-        case .done: return "checkmark.circle.fill"
+        case .info: return "info.circle"
+        case .warn: return "exclamationmark.triangle"
+        case .done: return "checkmark.circle"
         }
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
             Image(systemName: icon)
-                .foregroundColor(color)
-                .accessibilityHidden(true)
+                .symbol(Theme.Icon.md)
+                .foregroundColor(tone == .warn ? Theme.Colors.warning : Theme.Colors.ice)
             Text(verbatim: text)
-                .font(Theme.Typography.body)
-                .foregroundColor(Theme.Colors.primaryText)
+                .foregroundColor(Theme.Colors.text)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(Theme.Spacing.md)
-        .background(color.opacity(0.12), in: shape)
-        .overlay(shape.stroke(color.opacity(0.35), lineWidth: 1))
+        .cardSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(lang.s("chat.part." + tone.rawValue) + lang.s("common.listSeparator") + text)
     }
@@ -88,37 +84,35 @@ private struct PartChart: View {
 
     var body: some View {
         let order = chart.points.map(\.label).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(alignment: .firstTextBaseline) {
                 Text(verbatim: chart.title)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
+                    .font(Theme.Typography.strong)
+                    .foregroundColor(Theme.Colors.text)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Theme.Spacing.sm)
                 if let unit = chart.unit {
                     Text(verbatim: unit)
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                        .font(Theme.Typography.quiet)
+                        .foregroundColor(Theme.Colors.quiet)
                 }
             }
             Chart(Array(chart.points.enumerated()), id: \.offset) { _, point in
                 if chart.kind == .line {
                     LineMark(x: .value(chart.title, point.label), y: .value(chart.unit ?? chart.title, point.value))
-                        .foregroundStyle(Theme.Colors.accent)
+                        .foregroundStyle(Theme.Colors.light)
                     PointMark(x: .value(chart.title, point.label), y: .value(chart.unit ?? chart.title, point.value))
-                        .foregroundStyle(Theme.Colors.accent)
+                        .foregroundStyle(Theme.Colors.light)
                 } else {
                     BarMark(x: .value(chart.title, point.label), y: .value(chart.unit ?? chart.title, point.value))
-                        .foregroundStyle(Theme.Colors.accent)
+                        .foregroundStyle(Theme.Colors.light)
                 }
             }
             .chartXScale(domain: lang.lang.layoutDirection == .rightToLeft ? order.reversed() : order)
             .frame(height: height)
         }
         .padding(Theme.Spacing.md)
-        .background(Theme.Colors.card, in: shape)
-        .overlay(shape.stroke(Theme.Colors.hairline, lineWidth: 1))
+        .cardSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(format: lang.s("chat.part.chart"), chart.title))
         .accessibilityValue(chart.points.map { "\($0.label) \(BoardsStore.number($0.value, unit: chart.unit))" }
@@ -126,7 +120,7 @@ private struct PartChart: View {
     }
 }
 
-/// A link from the reply as a card: its title, else its site, else its host; it opens in the
+/// A link from the reply: its title, else its site, else its host; it opens in the
 /// browser, https only.
 private struct PartLink: View {
     @EnvironmentObject var lang: LanguageManager
@@ -138,42 +132,20 @@ private struct PartLink: View {
     private var host: String { site ?? url.host ?? url.absoluteString }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
         let name = title ?? host
         Button {
             if url.scheme?.lowercased() == "https" { openURL(url) }
         } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "safari")
-                    .foregroundColor(Theme.Colors.accent)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: name)
-                        .font(Theme.Typography.callout.weight(.semibold))
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                    if title != nil {
-                        Text(verbatim: host)
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.tertiaryText)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
+            SandyRow(icon: "safari", title: name, detail: title == nil ? nil : host) {
                 Image(systemName: "arrow.up.forward")
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.tertiaryText)
+                    .symbol(Theme.Icon.sm)
+                    .foregroundColor(Theme.Colors.quiet)
                     .flipsForRightToLeftLayoutDirection(true)
-                    .accessibilityHidden(true)
             }
-            .padding(Theme.Spacing.md)
-            .frame(minHeight: 44)
-            .background(Theme.Colors.card, in: shape)
-            .overlay(shape.stroke(Theme.Colors.hairline, lineWidth: 1))
-            .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.rowAction)
+        .padding(.horizontal, Theme.Spacing.md)
+        .cardSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(format: lang.s("chat.part.link"), name))
         .accessibilityHint(lang.s("chat.part.linkHint"))
@@ -202,7 +174,7 @@ private struct PartActions: View {
     private var buttons: some View {
         ForEach(Array(actions.enumerated()), id: \.offset) { index, part in
             Button { onAction(part) } label: { label(part) }
-                .buttonStyle(PartButtonStyle(prominent: index == firstAnswer))
+                .buttonStyle(.sandy(index == firstAnswer ? .main : .second, wide: false))
                 .disabled(!enabled)
         }
     }
@@ -219,25 +191,5 @@ private struct PartActions: View {
         case .callout, .chart, .link, .compare:
             EmptyView()
         }
-    }
-}
-
-/// A pill at least 44 points high.
-private struct PartButtonStyle: ButtonStyle {
-    let prominent: Bool
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.Typography.button)
-            .foregroundColor(prominent ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.sm)
-            .frame(minHeight: 44)
-            .background(prominent ? Theme.Colors.accent : Theme.Colors.surface, in: Capsule())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
-            .contentShape(Capsule())
     }
 }

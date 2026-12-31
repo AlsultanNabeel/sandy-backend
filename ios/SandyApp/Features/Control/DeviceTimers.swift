@@ -25,7 +25,7 @@ struct DeviceTimer: Identifiable, Equatable {
     }
 }
 
-/// The timers as rows: the device by its name, what it will do and when, and a cancel button.
+/// The timers as a card's rows: the device by its name, what it will do and when, and a cancel button.
 struct DeviceTimersSection: View {
     @EnvironmentObject var lang: LanguageManager
     let timers: [DeviceTimer]
@@ -33,37 +33,13 @@ struct DeviceTimersSection: View {
     let cancel: (DeviceTimer) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(timers.enumerated()), id: \.element.id) { index, timer in
-                if index > 0 {
-                    Rectangle().fill(Theme.Colors.hairline).frame(height: 1).padding(.leading, 44)
-                }
-                row(timer)
+        ForEach(timers) { timer in
+            SandyRow(icon: "timer", title: label(timer.device), detail: what(timer) + " · " + when(timer.at)) {
+                Button(lang.s("control.timers.cancel")) { cancel(timer) }
+                    .buttonStyle(.sandy(.link, wide: false))
+                    .padding(.trailing, -Theme.Spacing.md)
             }
         }
-    }
-
-    private func row(_ timer: DeviceTimer) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "timer")
-                .foregroundColor(Theme.Colors.accent)
-                .frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label(timer.device))
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Text(what(timer) + " · " + when(timer.at))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-            }
-            Spacer(minLength: 0)
-            Button(lang.s("control.timers.cancel")) { cancel(timer) }
-                .font(Theme.Typography.callout)
-                .frame(minHeight: 44)
-        }
-        .padding(.vertical, Theme.Spacing.xs)
-        .accessibilityElement(children: .combine)
     }
 
     private func label(_ name: String) -> String {

@@ -66,12 +66,6 @@ inline float3 aura(constant SandyUniforms &u, float2 p, float near) {
     return k * (0.60 * exp(-near * 30) + 0.20 * max(exp(-near * 8) - 0.20, 0.0)) * u.headSize.w;
 }
 
-/// A pale sign goes blue on a light screen, or it could not be seen there.
-inline float3 onLight(float4 sign) {
-    float pale = min(sign.r, min(sign.g, sign.b)) / max(sign.a, 0.01);
-    return mix(float3(1), float3(0.16, 0.50, 0.98), ramp(0.48, 0.75, pale));
-}
-
 /// The door opens at the left edge of the picture. `x` and `y` are in the picture, 0 in its middle.
 inline float3 doorLight(float2 at, float open) {
     float e = at.x + 0.5 - 0.085 * open;
@@ -136,10 +130,9 @@ fragment float4 sandyFragment(SandyPixel in [[stage_in]], constant SandyUniforms
     float4 hat = hatColour(u, p, soft);
     c = float4(c.rgb * (1 - hat.a) + hat.rgb, c.a * (1 - hat.a) + hat.a);
     float4 sign = signColour(u, p, lips, soft, body.a);
-    if (u.cheek.w < -0.5) sign.rgb *= onLight(sign);
     c = float4(min(c.rgb * (1 - sign.a) + sign.rgb, 1.0), c.a * (1 - sign.a) + sign.a);
-    // Over her home the light is added to the picture. Over the app's screen, light or dark, it is a
-    // veil of its own colour.
+    // Over her home the light is added to the picture. Over the app's screen it is a veil of
+    // its own colour.
     if (u.cheek.w < 0.5) c.a = max(c.a, max(c.r, max(c.g, c.b)));
     return c;
 }

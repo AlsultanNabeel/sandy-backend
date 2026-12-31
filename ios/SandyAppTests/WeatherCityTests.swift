@@ -45,7 +45,7 @@ final class WeatherCityTests: XCTestCase {
         XCTAssertEqual(WeatherSky.text("Partly cloudy", in: .ar), "غيوم متفرقة")
         XCTAssertEqual(WeatherSky.text("Patchy rain nearby", in: .ar), "مطر")
         XCTAssertEqual(WeatherSky.text("Partly cloudy", in: .en), "Partly cloudy")
-        XCTAssertEqual(WeatherSky.symbol(for: "Partly cloudy"), "cloud.sun.fill")
+        XCTAssertEqual(WeatherSky.symbol(for: "Partly cloudy"), "cloud.sun")
         for sky in WeatherSky.allCases {
             XCTAssertFalse(translate(.ar, "weather.sky.\(sky.rawValue)").contains("weather."), sky.rawValue)
         }

@@ -16,7 +16,7 @@ private struct Shimmer: ViewModifier {
             .overlay {
                 if !reduceMotion {
                     GeometryReader { geo in
-                        LinearGradient(colors: [.clear, Theme.Colors.shine.opacity(0.35), .clear],
+                        LinearGradient(colors: [.clear, Theme.Colors.rim.opacity(0.25), .clear],
                                        startPoint: .leading, endPoint: .trailing)
                             .frame(width: geo.size.width * 0.6)
                             .offset(x: phase * geo.size.width * 1.6)
@@ -41,30 +41,30 @@ extension View {
 
 /// One grey shape with the shine.
 struct SkeletonBlock: View {
-    var cornerRadius: CGFloat = Theme.Radius.control
+    var cornerRadius: CGFloat = Theme.Corner.card
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Theme.Colors.surface)
+            .fill(Theme.Colors.surface2)
             .shimmering()
             .accessibilityHidden(true)
     }
 }
 
-/// A row about to be filled: a round mark and two lines, inside a card like the real one.
+/// A row about to be filled: a round mark and two lines, where the real one's stand.
 struct SkeletonRow: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
-            Circle().fill(Theme.Colors.surface).frame(width: Theme.Icon.lg, height: Theme.Icon.lg)
+            Circle().fill(Theme.Colors.surface2).frame(width: Theme.Icon.lg, height: Theme.Icon.lg)
             VStack(alignment: .leading, spacing: 6) {
-                RoundedRectangle(cornerRadius: 4).fill(Theme.Colors.surface).frame(height: 12)
-                RoundedRectangle(cornerRadius: 4).fill(Theme.Colors.surface)
+                RoundedRectangle(cornerRadius: Theme.Corner.small).fill(Theme.Colors.surface2).frame(height: 12)
+                RoundedRectangle(cornerRadius: Theme.Corner.small).fill(Theme.Colors.surface2)
                     .frame(width: 110, height: 10)
             }
             Spacer(minLength: 0)
         }
         .shimmering()
-        .sandyCard()
+        .frame(minHeight: 44)
         .accessibilityHidden(true)
     }
 }
@@ -88,7 +88,7 @@ struct SkeletonList: View {
 /// Three soft dots that take turns, for a short wait inside a button or a chip.
 struct LoadingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var color: Color = Theme.Colors.accent
+    var color: Color = Theme.Colors.ice
     @State private var on = false
 
     var body: some View {
@@ -134,8 +134,8 @@ struct SandyWaiting: View {
         layout {
             if showsFace { SandyAvatar(size: size, mood: "thinking") }
             Text(line)
-                .font(compact ? Theme.Typography.caption : Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
+                .font(compact ? Theme.Typography.quiet : Theme.Typography.body)
+                .foregroundColor(Theme.Colors.quiet)
                 .multilineTextAlignment(compact ? .leading : .center)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)

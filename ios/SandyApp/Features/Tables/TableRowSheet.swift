@@ -28,7 +28,7 @@ struct TableRowSheet: View {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
             ForEach(table.fields) { f in
-                SheetSection(title: f.name + (f.unit.map { " (\($0))" } ?? "")) { editor(f) }
+                SandyGroup(title: f.name + (f.unit.map { " (\($0))" } ?? "")) { editor(f) }
             }
         }
     }
@@ -37,27 +37,24 @@ struct TableRowSheet: View {
     private func editor(_ f: TableField) -> some View {
         switch f.type {
         case "number":
-            TextField(f.name, text: binding(f.id)).keyboardType(.decimalPad).sheetField()
+            TextField(f.name, text: binding(f.id)).keyboardType(.decimalPad).sandyField()
         case "date":
             HStack(spacing: Theme.Spacing.sm) {
                 if let day = draft.days[f.id] {
                     DatePicker(f.name, selection: Binding(get: { day }, set: { draft.days[f.id] = $0 }),
                                displayedComponents: .date)
                         .labelsHidden()
-                        .tint(Theme.Colors.accent)
+                        .tint(Theme.Colors.body)
                     Button { draft.days[f.id] = nil } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(Theme.Colors.tertiaryText)
+                        Image(systemName: "xmark.circle")
+                            .foregroundColor(Theme.Colors.quiet)
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(PressScale())
                     .accessibilityLabel(lang.s("tables.noDate"))
                 } else {
                     Button { draft.days[f.id] = Date() } label: {
-                        Label(lang.s("tables.setDate"), systemImage: "calendar")
-                            .font(Theme.Typography.callout)
-                            .foregroundColor(Theme.Colors.primaryText)
-                            .frame(minHeight: 44)
+                        Label(lang.s("tables.setDate"), systemImage: "calendar").chip()
                     }
                     .buttonStyle(PressScale())
                 }
@@ -71,12 +68,7 @@ struct TableRowSheet: View {
                         Haptics.play(.selection)
                         draft.texts[f.id] = on ? "" : option
                     } label: {
-                        Text(option)
-                            .font(Theme.Typography.callout)
-                            .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .frame(minHeight: 44)
-                            .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface))
+                        Text(option).chip(on)
                     }
                     .buttonStyle(PressScale())
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -90,9 +82,9 @@ struct TableRowSheet: View {
                         draft.stars[f.id] = n
                     } label: {
                         Image(systemName: n <= (draft.stars[f.id] ?? 0) ? "star.fill" : "star")
-                            .scaledFont(22)
+                            .symbol(22)
                             .foregroundColor(n <= (draft.stars[f.id] ?? 0)
-                                             ? Theme.Kinds.shopping : Theme.Colors.tertiaryText)
+                                             ? Theme.Colors.ice : Theme.Colors.quiet)
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(PressScale())
@@ -101,7 +93,7 @@ struct TableRowSheet: View {
                 }
             }
         default:
-            TextField(f.name, text: binding(f.id), axis: .vertical).lineLimit(1...4).sheetField()
+            TextField(f.name, text: binding(f.id), axis: .vertical).lineLimit(1...4).sandyField()
         }
     }
 
@@ -214,45 +206,35 @@ struct TableSchemaSheet: View {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
-            SheetSection(title: lang.s("tables.name")) {
+            SandyGroup(title: lang.s("tables.name")) {
                 TextField(lang.s("tables.name"), text: $name)
-                    .font(Theme.Typography.title)
-                    .sheetField()
+                    .font(Theme.Typography.heading)
+                    .sandyField()
             }
-            SheetSection(title: lang.s("tables.fields")) {
+            SandyGroup(title: lang.s("tables.fields")) {
                 ForEach($fields) { $f in fieldRow($f) }
                 Button {
                     Haptics.play(.selection)
-                    withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.85).reduced) {
+                    withAnimation(Animation.sandy.reduced) {
                         fields.append(Draft(fieldID: nil, name: "", type: "text", options: ""))
                     }
                 } label: {
-                    Label(lang.s("tables.addField"), systemImage: "plus")
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .padding(.horizontal, Theme.Spacing.md)
-                        .frame(minHeight: 44)
-                        .background(Capsule().fill(Theme.Colors.surface))
+                    Label(lang.s("tables.addField"), systemImage: "plus").chip()
                 }
                 .buttonStyle(PressScale())
             }
             if let table {
-                Button {
+                Button(lang.s("tables.deleteTable")) {
                     // At once, with «تراجع» on the bar (`TablesStore.drop`).
                     store.drop(table, api: state.api)
                     dismiss()
-                } label: {
-                    Label(lang.s("tables.deleteTable"), systemImage: "trash")
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.danger)
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(PressScale())
+                .buttonStyle(.sandyLink)
             }
         }
         .onAppear(perform: fill)
         // Its values go with it, and one step back may not bring the field: asked first.
-        .bubble(item: $dropping) { f, close in
+        .smallSheet(item: $dropping) { f, close in
             ConfirmCard(title: lang.s("tables.dropFieldAsk"), note: f.name.isEmpty ? nil : f.name,
                         action: lang.s("common.delete"), dismiss: close) {
                 Task { await drop(f) }
@@ -266,26 +248,26 @@ struct TableSchemaSheet: View {
                 TextField(lang.s("tables.fieldName"), text: f.name)
                 if f.wrappedValue.fieldID != nil {
                     Text(lang.s("tables.type.\(f.wrappedValue.type)"))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.tertiaryText)
+                        .font(Theme.Typography.quiet)
+                        .foregroundColor(Theme.Colors.quiet)
                 }
                 Button {
                     let draft = f.wrappedValue
                     if draft.fieldID == nil {
-                        withAnimation(Animation.spring(response: 0.35, dampingFraction: 0.85).reduced) {
+                        withAnimation(Animation.sandy.reduced) {
                             fields.removeAll { $0.id == draft.id }
                         }
                     } else { dropping = draft }
                 } label: {
                     Image(systemName: "minus.circle")
-                        .scaledFont(Theme.Icon.md)
-                        .foregroundColor(Theme.Colors.danger)
+                        .symbol(Theme.Icon.md)
+                        .foregroundColor(Theme.Colors.ice)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(lang.s("common.delete"))
             }
-            .sheetField()
+            .sandyField()
             if f.wrappedValue.fieldID == nil {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.Spacing.xs) {
@@ -293,11 +275,7 @@ struct TableSchemaSheet: View {
                             let on = f.wrappedValue.type == type
                             Button { f.wrappedValue.type = type } label: {
                                 Text(lang.s("tables.type.\(type)"))
-                                    .font(Theme.Typography.caption.weight(.semibold))
-                                    .foregroundColor(on ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-                                    .padding(.horizontal, Theme.Spacing.md)
-                                    .frame(minHeight: 44)
-                                    .background(Capsule().fill(on ? Theme.Colors.accent : Theme.Colors.surface))
+                                    .chip(on)
                             }
                             .buttonStyle(PressScale())
                             .accessibilityAddTraits(on ? .isSelected : [])
@@ -305,7 +283,7 @@ struct TableSchemaSheet: View {
                     }
                 }
                 if f.wrappedValue.type == "choice" {
-                    TextField(lang.s("tables.options"), text: f.options).sheetField()
+                    TextField(lang.s("tables.options"), text: f.options).sandyField()
                 }
             }
         }

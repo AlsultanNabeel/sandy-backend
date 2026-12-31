@@ -7,19 +7,18 @@ struct TracesView: View {
     @StateObject private var store = OwnerStore()
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             } else if store.traces.isEmpty && !store.loading {
-                Text(lang.s("developer.tracesEmpty")).foregroundColor(Theme.Colors.secondaryText)
+                Text(lang.s("developer.tracesEmpty")).foregroundColor(Theme.Colors.quiet)
             }
-            ForEach(store.traces) { trace in
-                NavigationLink { TraceDetailView(id: trace.id) } label: { TraceRow(trace: trace) }
+            CardRows(store.traces, icons: false) { trace in
+                SandyListLink { TraceDetailView(id: trace.id) } label: { TraceRow(trace: trace) }
             }
         }
-        .overlay { if store.loading && store.traces.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.traces.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("developer.traces"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await store.loadTraces(api: state.api) }
         .pullToRefresh { await store.loadTraces(api: state.api) }
     }
@@ -33,24 +32,25 @@ private struct TraceRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(lang.s("developer.\(trace.source)"))
-                    .font(Theme.Typography.headline)
+                    .font(Theme.Typography.strong)
                 if trace.error != nil {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                    Image(systemName: "exclamationmark.triangle").foregroundColor(Theme.Colors.warning)
                 }
                 Spacer()
-                Text(TraceFormat.usd(trace.costUsd)).font(Theme.Typography.caption)
+                Text(TraceFormat.usd(trace.costUsd)).font(Theme.Typography.quiet)
             }
             Text(trace.tools.map(\.name).joined(separator: " · "))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(Theme.Colors.quiet)
             HStack {
                 Text(TraceFormat.when(trace))
                 Spacer()
                 Text(TraceFormat.ms(trace.msTotal))
             }
-            .font(Theme.Typography.caption)
-            .foregroundColor(Theme.Colors.tertiaryText)
+            .font(Theme.Typography.quiet)
+            .foregroundColor(Theme.Colors.quiet)
         }
+        .padding(.vertical, Theme.Spacing.sm)
     }
 }
 
@@ -63,35 +63,38 @@ struct TraceDetailView: View {
     let id: String
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
             if let t = store.opened {
-                Section {
-                    LabeledContent(lang.s("developer.\(t.source)"), value: t.routedBy)
-                    LabeledContent(TraceFormat.when(t), value: TraceFormat.ms(t.msTotal))
-                    LabeledContent(lang.s("developer.total"), value: TraceFormat.usd(t.costUsd))
-                    Text(TraceFormat.tokens(t.tokensIn, t.tokensOut, lang))
-                    if let error = t.error { LabeledContent(lang.s("developer.error"), value: error) }
+                SandyCard(icons: false) {
+                    SandyRow(title: lang.s("developer.\(t.source)"), value: t.routedBy)
+                    SandyRow(title: TraceFormat.when(t), value: TraceFormat.ms(t.msTotal))
+                    SandyRow(title: lang.s("developer.total"),
+                             detail: TraceFormat.tokens(t.tokensIn, t.tokensOut, lang),
+                             value: TraceFormat.usd(t.costUsd))
+                    if let error = t.error {
+                        SandyRow(title: lang.s("developer.error"), detail: error, warns: true)
+                    }
                 }
                 Section {
                     if t.request == nil && t.reply == nil {
-                        Text(lang.s("developer.noWords")).foregroundColor(Theme.Colors.secondaryText)
+                        Text(lang.s("developer.noWords")).foregroundColor(Theme.Colors.quiet)
                     }
                     if let request = t.request { words("developer.request", request) }
                     if let reply = t.reply { words("developer.reply", reply) }
                 }
                 if !t.tools.isEmpty {
-                    Section(lang.s("developer.tools")) {
+                    SandySection(lang.s("developer.tools")) {
                         ForEach(Array(t.tools.enumerated()), id: \.offset) { _, tool in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Image(systemName: tool.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                        .foregroundColor(tool.ok ? .green : .orange)
-                                    Text(tool.name).font(Theme.Typography.headline)
+                                    Image(systemName: tool.ok ? "checkmark" : "xmark")
+                                        .foregroundColor(tool.ok ? Theme.Colors.ice : Theme.Colors.warning)
+                                    Text(tool.name).font(Theme.Typography.strong)
                                     Spacer()
-                                    Text(TraceFormat.ms(tool.ms)).font(Theme.Typography.caption)
+                                    Text(TraceFormat.ms(tool.ms)).font(Theme.Typography.quiet)
                                 }
                                 if let args = tool.args { code("developer.args", args) }
                                 if let result = tool.result { code("developer.result", result) }
@@ -100,45 +103,45 @@ struct TraceDetailView: View {
                     }
                 }
                 if !t.skills.isEmpty {
-                    Section(lang.s("developer.skills")) {
+                    SandySection(lang.s("developer.skills")) {
                         ForEach(Array(t.skills.enumerated()), id: \.offset) { _, skill in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(skill.name ?? skill.skillId).font(Theme.Typography.headline)
+                                Text(skill.name ?? skill.skillId).font(Theme.Typography.strong)
                                 Text(String(format: lang.s("developer.skillLine"), "\(skill.version)",
                                             skill.status, skill.via, "\(skill.blocked)"))
-                                    .font(Theme.Typography.caption)
+                                    .font(Theme.Typography.quiet)
                             }
                         }
                     }
                 }
                 if !t.modelCalls.isEmpty {
-                    Section(lang.s("developer.modelCalls")) {
+                    SandySection(lang.s("developer.modelCalls")) {
                         ForEach(Array(t.modelCalls.enumerated()), id: \.offset) { _, call in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(call.provider) · \(call.model)").font(Theme.Typography.headline)
+                                Text("\(call.provider) · \(call.model)").font(Theme.Typography.strong)
                                 Text(TraceFormat.tokens(call.tokensIn, call.tokensOut, lang))
-                                    .font(Theme.Typography.caption)
+                                    .font(Theme.Typography.quiet)
                             }
                         }
                     }
                 }
             }
         }
-        .overlay { if store.loading && store.opened == nil { ProgressView() } }
+        .overlay { if store.loading && store.opened == nil { LoadingDots() } }
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.open(id, api: state.api) }
     }
 
     private func words(_ key: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(lang.s(key)).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+            Text(lang.s(key)).font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
             Text(text).textSelection(.enabled)
         }
     }
 
     private func code(_ key: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(lang.s(key)).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+            Text(lang.s(key)).font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
             Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 .environment(\.layoutDirection, .leftToRight)
         }

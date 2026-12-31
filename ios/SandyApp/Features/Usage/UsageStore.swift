@@ -66,7 +66,7 @@ enum UsageFormat {
     }
 
     static func color(_ state: String) -> Color {
-        state == "near" || state == "over" ? Theme.Colors.warn : Theme.Colors.accent
+        state == "near" || state == "over" ? Theme.Colors.warning : Theme.Colors.ice
     }
 
     static func icon(_ kind: String) -> String {

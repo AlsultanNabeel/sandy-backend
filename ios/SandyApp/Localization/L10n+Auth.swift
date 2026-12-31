@@ -16,7 +16,7 @@ enum L10nAuth {
             // بيوجّه التطبيق كله، وبياناته معه، ع خادم مش إلنا.
             "appleFailed":  .text("فشل تسجيل الدخول بآبل"),
             "google":       .text("الدخول بجوجل"),
-            "orEmail":      .text("أو بالإيميل"),
+            "byEmail":      .text("بالإيميل"),
             "email":        .text("الإيميل"),
             "password":     .text("كلمة السر"),
             "signIn":       .text("دخول"),
@@ -28,7 +28,7 @@ enum L10nAuth {
             "tagline":      .text("Your personal secretary"),
             "appleFailed":  .text("Sign in with Apple failed"),
             "google":       .text("Sign in with Google"),
-            "orEmail":      .text("or with email"),
+            "byEmail":      .text("With email"),
             "email":        .text("Email"),
             "password":     .text("Password"),
             "signIn":       .text("Sign in"),

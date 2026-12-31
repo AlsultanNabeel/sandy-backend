@@ -27,86 +27,44 @@ struct NodePairSheet: View {
     @State private var hint = ""
 
     private var trimmedCode: String { code.trimmingCharacters(in: .whitespaces) }
-    private var digits: String { Digits.latin(presence).filter(\.isASCII).filter(\.isNumber) }
     private var labelToSend: String? {
         let t = label.trimmingCharacters(in: .whitespaces)
         return t.isEmpty ? nil : t
     }
 
     var body: some View {
-        SandySheet(title: lang.s("control.node.pairTitle"), detents: [.large]) {
+        SandySheet(title: lang.s("control.node.pairTitle"),
+                   action: SheetAction(title: lang.s(askingPresence ? "control.node.presenceSubmit"
+                                                                    : "control.node.pairSubmit"),
+                                       enabled: askingPresence ? presence.count == CodeField.length
+                                                               : !trimmedCode.isEmpty,
+                                       busy: saving) { askingPresence ? confirm() : pair() },
+                   detents: [.large]) {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    SandyAvatar(size: 36, mood: "curious")
-                    Text(lang.s(askingPresence ? "control.node.presenceHeader"
-                                               : "control.node.pairHeader"))
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Spacer(minLength: 0)
-                }
+                Text(lang.s(askingPresence ? "control.node.presenceHeader" : "control.node.pairHeader"))
+                    .foregroundColor(Theme.Colors.text)
 
                 if askingPresence {
-                    fieldCard(title: lang.s("control.node.presenceField")) {
-                        TextField("000000", text: $presence)
-                            .scaledFont(28, weight: .bold, design: .rounded, relativeTo: .title1)
-                            .keyboardType(.numberPad)
-                            .textContentType(.oneTimeCode)
-                            .multilineTextAlignment(.center)
-                            .onChange(of: presence) { _, v in
-                                // ستّ أرقام بالكتير — الزايد بينقص بدل ما يوصل الخادم.
-                                // An Arabic keyboard's digits are the same digits.
-                                let d = Digits.latin(v).filter { $0.isASCII && $0.isNumber }
-                                if d.count > 6 || d != v { presence = String(d.prefix(6)) }
-                            }
+                    SandyGroup(title: lang.s("control.node.presenceField"), note: hint.isEmpty ? nil : hint) {
+                        CodeField(label: lang.s("control.node.presenceField"), code: $presence)
                     }
-                    if !hint.isEmpty {
-                        Text(hint)
-                            .font(Theme.Typography.callout)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                    }
+                    Button(lang.s("control.node.presenceResend")) { pair() }
+                        .buttonStyle(.sandyLink)
+                        .disabled(saving)
                 } else {
                     fieldCard(title: lang.s("control.node.code")) {
                         TextField(lang.s("control.node.codePlaceholder"), text: $code)
-                            .font(Theme.Typography.body)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.characters)
                     }
-
                     fieldCard(title: lang.s("control.node.labelField")) {
                         TextField(lang.s("control.node.labelPlaceholder"), text: $label)
-                            .font(Theme.Typography.body)
                     }
                 }
 
                 if !notice.isEmpty {
                     SandyNotice(notice, kind: .gentleWarning)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-
-                if askingPresence {
-                    SandyButton(title: lang.s("control.node.presenceSubmit"),
-                                systemImage: "checkmark.seal",
-                                isLoading: saving,
-                                fillWidth: true) {
-                        confirm()
-                    }
-                    .disabled(digits.count != 6)
-                    .opacity(digits.count != 6 ? 0.6 : 1)
-
-                    Button(lang.s("control.node.presenceResend")) { pair() }
-                        .font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.accent)
-                        .disabled(saving)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    SandyButton(title: lang.s("control.node.pairSubmit"),
-                                systemImage: "antenna.radiowaves.left.and.right",
-                                isLoading: saving,
-                                fillWidth: true) {
-                        pair()
-                    }
-                    .disabled(trimmedCode.isEmpty)
-                    .opacity(trimmedCode.isEmpty ? 0.6 : 1)
                 }
             }
             .animation(Animation.easeInOut(duration: 0.25).reduced, value: notice)
@@ -148,12 +106,12 @@ struct NodePairSheet: View {
     }
 
     private func confirm() {
-        guard digits.count == 6 else { return }
+        guard presence.count == CodeField.length else { return }
         saving = true
         notice = ""
         Task {
             do {
-                try await onConfirm(trimmedCode, digits, labelToSend)
+                try await onConfirm(trimmedCode, presence, labelToSend)
                 dismiss()
             } catch {
                 if !error.isCancellation { notice = message(for: error) }
@@ -180,6 +138,6 @@ struct NodePairSheet: View {
     @ViewBuilder
     private func fieldCard<Content: View>(title: String,
                                           @ViewBuilder content: @escaping () -> Content) -> some View {
-        SheetSection(title: title) { content().sheetField() }
+        SandyGroup(title: title) { content().sandyField() }
     }
 }

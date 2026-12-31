@@ -11,8 +11,6 @@ struct CustomPageView: View {
     @ObservedObject private var model: PageModel
     @StateObject private var editor: PageEditor
     @StateObject private var devices = DevicesStore()
-    @State private var openDevice: DeviceItem?
-    @State private var editingDevice: DeviceItem?
 
     init(pageID: String) {
         self.pageID = pageID
@@ -21,17 +19,18 @@ struct CustomPageView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                if model.page.components.isEmpty && !editor.isEditing {
-                    LivelyEmptyState(line: lang.s("layout.emptyPage"))
+        DevicePage(devices: devices) { open, edit in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    if model.page.components.isEmpty && !editor.isEditing {
+                        EmptyStage(line: lang.s("layout.emptyPage"))
+                    }
+                    PageCanvas(model: model, editor: editor, devices: devices, family: "",
+                               part: { _ in EmptyView() }, openDevice: open, editDevice: edit)
                 }
-                PageCanvas(model: model, editor: editor, devices: devices, family: "",
-                           part: { _ in EmptyView() },
-                           openDevice: { openDevice = $0 }, editDevice: { editingDevice = $0 })
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.bottom, Theme.Spacing.xl)
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.xl)
         }
         .background(SandyBackground())
         .navigationTitle(model.page.title)
@@ -42,17 +41,5 @@ struct CustomPageView: View {
         }
         // Deleted (here, by talk or on another phone): nothing left to show.
         .onChange(of: LayoutStore.shared.doc.page(pageID) == nil) { _, gone in if gone { dismiss() } }
-        .sheet(item: $openDevice) { device in
-            DeviceDetailSheet(name: device.name, store: devices, edit: { editingDevice = $0 })
-                .environmentObject(state)
-                .environmentObject(lang)
-        }
-        .sheet(item: $editingDevice) { device in
-            DeviceSheet(nodes: devices.nodes, existing: device) { draft in
-                try await devices.update(api: state.api, device: device, draft: draft)
-            }
-            .environmentObject(state)
-            .environmentObject(lang)
-        }
     }
 }

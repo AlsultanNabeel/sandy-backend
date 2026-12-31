@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Focus (owner, 14 Dec), opened from Today's «تركيز» button: one screen. This week's focus in a
-/// line on top (sessions under a minute don't count), then the ring with the time and what he is
-/// working on in its middle, the numbers as one line that opens a bubble to change them, and the
-/// one button. No stats tab. Start and end scenes show only with the scenes switch on, as one
-/// line under the numbers. Under the timer, the past sessions by day (owner, 16 Dec).
+/// Focus (owner, 14 Dec), opened from Today's «تركيز» button: her, the time as the screen's one
+/// number, what he is working on, and the one button. The numbers open a sheet to change them. Start
+/// and end scenes show only with the scenes switch on. This week's focus (sessions under a minute
+/// don't count) is on the row of the past sessions (owner, 16 Dec).
 struct FocusView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -15,14 +14,13 @@ struct FocusView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Theme.Spacing.section) {
-                weekLine
+            VStack(spacing: Theme.Spacing.xl) {
                 TimerSection(scenes: state.showsScenes ? robot.scenes : [], ended: { Task { await loadWeek() } })
-                historyRow
+                historyRow.padding(.horizontal, Theme.Spacing.lg)
             }
-            .padding(Theme.Spacing.md)
-            .padding(.bottom, Theme.Spacing.xxl)
+            .padding(.bottom, Theme.Spacing.xl)
         }
+        .scrollBounceBehavior(.basedOnSize)
         .background(SandyBackground())
         .pullToRefresh {
             await loadWeek()
@@ -33,47 +31,19 @@ struct FocusView: View {
         .task(id: state.showsScenes) { if state.showsScenes { await robot.load(api: state.api) } }
     }
 
-    @ViewBuilder
-    private var weekLine: some View {
-        if let week {
-            Text(week.minutes > 0
-                 ? String(format: lang.s("focus.week.line"), AppLocale.minutes(week.minutes))
-                 : lang.s("focus.week.none"))
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentTransition(.numericText())
-                .transition(.opacity)
+    /// The past sessions, on a page of their own with search and grouping.
+    private var historyRow: some View {
+        SandyCard {
+            NavigationLink { FocusHistoryView() } label: {
+                SandyRow(icon: "chart.bar", title: lang.s("focus.history.title"), detail: weekLine)
+            }
+            .buttonStyle(.row)
         }
     }
 
-    /// The past sessions, on a page of their own with search and grouping.
-    private var historyRow: some View {
-        NavigationLink { FocusHistoryView() } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .scaledFont(17, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lang.s("focus.history.title"))
-                        .font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Text(lang.s("focus.history.row"))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                }
-                Spacer()
-                Image(systemName: "chevron.forward")
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-                    .accessibilityHidden(true)
-            }
-            .padding(Theme.Spacing.md)
-            .frame(minHeight: 44)
-            .sandyCard()
-        }
-        .buttonStyle(PressScale())
+    private var weekLine: String? {
+        week.map { $0.minutes > 0 ? String(format: lang.s("focus.week.line"), AppLocale.minutes($0.minutes))
+                                  : lang.s("focus.week.none") }
     }
 
     private func loadWeek() async {
@@ -109,21 +79,25 @@ private struct TimerSection: View {
     @State private var startScene = ""
     @State private var endScene = ""
     @State private var busy = false
-    @State private var editingNumbers: BubbleAsk?
+    @State private var editingNumbers: Ask?
     @FocusState private var typing: Bool
 
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: Theme.Spacing.lg) {
-            if !notice.isEmpty {
-                SandyNotice(notice, kind: .gentleWarning)
+            SandyScene(mood: status.isBreak ? "calm" : status.active ? "focused" : "idle")
+            Group {
+                StageWords(caption: caption, title: clockText(status.active ? left : focusMin * 60), isNumber: true,
+                           line: status.active ? status.label : nil)
+                    .monospacedDigit()
+                if status.active { running } else { setup }
+                if !notice.isEmpty { SandyNotice(notice, kind: .gentleWarning) }
             }
-            ring
-            if status.active { running } else { setup }
+            .padding(.horizontal, Theme.Spacing.lg)
         }
         .frame(maxWidth: .infinity)
-        .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced, value: status.active)
+        .animation(Animation.sandy.reduced, value: status.active)
         .onReceive(tick) { _ in
             now = Date()
             // The phase ended: the server says what comes next.
@@ -137,55 +111,17 @@ private struct TimerSection: View {
         .onReceive(FocusLiveActivity.shared.changed) { _ in
             Task { await refresh() }
         }
-        .bubble(item: $editingNumbers) { _, close in
+        .smallSheet(item: $editingNumbers) { _, close in
             FocusNumbersCard(focusMin: $focusMin, breakMin: $breakMin, cycles: $cycles, dismiss: close)
         }
     }
 
-    /// The ring: the time left (or the session's length before it starts) and what it is for.
-    private var ring: some View {
-        ZStack {
-            Circle()
-                .stroke(Theme.Colors.surface, lineWidth: 12)
-            Circle()
-                .trim(from: 0, to: status.active ? progress : 1)
-                .stroke(status.isBreak ? Theme.Colors.warn : Theme.Colors.accent,
-                        style: StrokeStyle(lineWidth: 12, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .opacity(status.active ? 1 : 0.35)
-                .animation(Animation.linear(duration: 0.5).reduced, value: progress)
-            VStack(spacing: Theme.Spacing.xs) {
-                Text(clockText(status.active ? left : focusMin * 60))
-                    .scaledFont(52, weight: .bold, design: .rounded, relativeTo: .largeTitle)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
-                if status.active {
-                    Text(status.label.isEmpty
-                         ? lang.s(status.isBreak ? "focus.timer.phaseBreak" : "focus.timer.phaseFocus")
-                         : status.label)
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                    if status.isBreak && !status.label.isEmpty {
-                        Text(lang.s("focus.timer.phaseBreak"))
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.warn)
-                    }
-                } else {
-                    TextField(lang.s("focus.timer.label"), text: $label)
-                        .focused($typing)
-                        .font(Theme.Typography.headline)
-                        .multilineTextAlignment(.center)
-                        .submitLabel(.done)
-                        .frame(maxWidth: 180, minHeight: 44)
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.lg)
-        }
-        .frame(width: 260, height: 260)
-        .accessibilityElement(children: .contain)
+    /// What the time over which it stands is: focus, or break, and which round.
+    private var caption: String? {
+        guard status.active else { return nil }
+        return lang.s(status.isBreak ? "focus.timer.phaseBreak" : "focus.timer.phaseFocus") + " · "
+            + String(format: lang.s("focus.line.cycle"), AppLocale.number(status.cycleIdx),
+                     AppLocale.number(status.cycles))
     }
 
     private var numbersLine: String {
@@ -194,27 +130,12 @@ private struct TimerSection: View {
     }
 
     private var setup: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Button {
-                typing = false
-                Haptics.play(.selection)
-                editingNumbers = BubbleAsk(id: "numbers")
-            } label: {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Text(numbersLine)
-                        .font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.primaryText)
-                    Image(systemName: "chevron.down")
-                        .scaledFont(12, weight: .semibold)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                        .accessibilityHidden(true)
-                }
-                .padding(.horizontal, Theme.Spacing.md)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(Theme.Colors.surface))
-            }
-            .buttonStyle(PressScale())
-            .accessibilityHint(lang.s("focus.numbers.hint"))
+        VStack(spacing: Theme.Spacing.sm) {
+            TextField(lang.s("focus.timer.label"), text: $label)
+                .focused($typing)
+                .multilineTextAlignment(.center)
+                .submitLabel(.done)
+                .sandyField()
 
             // Only with the scenes switch on (`ScenesAccess`); off, the session has none.
             if !scenes.isEmpty {
@@ -224,53 +145,26 @@ private struct TimerSection: View {
                 }
             }
 
-            Button { Task { await start() } } label: {
-                Group {
-                    if busy { LoadingDots(color: Theme.Colors.onAccent) } else {
-                        Label(lang.s("focus.timer.start"), systemImage: "play.fill")
-                    }
-                }
-                .font(Theme.Typography.button)
-                .foregroundColor(Theme.Colors.onAccent)
-                .frame(maxWidth: 260, minHeight: 52)
-                .background(Capsule().fill(Theme.Colors.accent))
+            SandyButton(title: lang.s("focus.timer.start"), isLoading: busy) { Task { await start() } }
+            Button(numbersLine) {
+                typing = false
+                Haptics.play(.selection)
+                editingNumbers = Ask(id: "numbers")
             }
-            .buttonStyle(PressScale())
-            .disabled(busy)
+            .buttonStyle(.sandyLink)
+            .accessibilityHint(lang.s("focus.numbers.hint"))
         }
     }
 
     private var running: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Text(String(format: lang.s("focus.line.cycle"), AppLocale.number(status.cycleIdx),
-                        AppLocale.number(status.cycles)))
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .contentTransition(.numericText())
-            HStack(spacing: Theme.Spacing.sm) {
-                Button { Task { await stop(cancel: false) } } label: {
-                    Group {
-                        if busy { LoadingDots(color: Theme.Colors.onAccent) } else {
-                            Label(lang.s("focus.timer.finish"), systemImage: "checkmark")
-                        }
-                    }
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(Capsule().fill(Theme.Colors.accent))
-                }
-                .buttonStyle(PressScale())
-                Button { Task { await stop(cancel: true) } } label: {
-                    Text(lang.s("focus.timer.cancel"))
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Capsule().fill(Theme.Colors.surface))
-                }
-                .buttonStyle(PressScale())
-            }
-            .disabled(busy)
-            .frame(maxWidth: 340)
+        VStack(spacing: Theme.Spacing.sm) {
+            FillLine(share: 1 - progress)
+                .animation(Animation.linear(duration: 0.5).reduced, value: progress)
+                .padding(.bottom, Theme.Spacing.sm)
+            SandyButton(title: lang.s("focus.timer.finish"), isLoading: busy) { Task { await stop(cancel: false) } }
+            Button(lang.s("focus.timer.cancel")) { Task { await stop(cancel: true) } }
+                .buttonStyle(.sandyLink)
+                .disabled(busy)
         }
     }
 
@@ -281,21 +175,17 @@ private struct TimerSection: View {
                 ForEach(scenes) { sc in Text(sc.label).tag(sc.name) }
             }
         } label: {
-            Text(scenes.first { $0.name == value.wrappedValue }?.label ?? title)
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .padding(.horizontal, Theme.Spacing.md)
-                .frame(minHeight: 44)
-                .background(Capsule().stroke(Theme.Colors.hairline))
+            Text(scenes.first { $0.name == value.wrappedValue }?.label ?? title).chip()
         }
     }
 
     /// Seconds left in this phase, from its end.
     private var left: Int { clock.remaining(at: now) }
 
-    private var progress: CGFloat {
+    /// How much of this phase is left, 0...1.
+    private var progress: Double {
         guard status.totalSec > 0 else { return 0 }
-        return CGFloat(left) / CGFloat(status.totalSec)
+        return Double(left) / Double(status.totalSec)
     }
 
     private func clockText(_ sec: Int) -> String {
@@ -351,7 +241,7 @@ private struct TimerSection: View {
     }
 }
 
-/// The session's numbers in a bubble: minutes of focus, of break, and how many rounds.
+/// The session's numbers in a sheet: minutes of focus, of break, and how many rounds.
 private struct FocusNumbersCard: View {
     @EnvironmentObject var lang: LanguageManager
     @Binding var focusMin: Int
@@ -361,21 +251,11 @@ private struct FocusNumbersCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(lang.s("focus.numbers.title"))
-                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
-                .foregroundColor(Theme.Colors.primaryText)
-                .accessibilityAddTraits(.isHeader)
+            SheetTitle(lang.s("focus.numbers.title"))
             row("focus.numbers.focus", $focusMin, 5...120, step: 5)
             row("focus.numbers.break", $breakMin, 0...30, step: 1)
             row("focus.numbers.cycles", $cycles, 1...8, step: 1)
-            Button(action: dismiss) {
-                Text(lang.s("common.done"))
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Capsule().fill(Theme.Colors.accent))
-            }
-            .buttonStyle(PressScale())
+            SandyButton(title: lang.s("common.done"), action: dismiss)
         }
     }
 
@@ -383,11 +263,11 @@ private struct FocusNumbersCard: View {
         HStack {
             Text(lang.s(key))
                 .font(Theme.Typography.body)
-                .foregroundColor(Theme.Colors.primaryText)
+                .foregroundColor(Theme.Colors.text)
             Spacer()
             Text(AppLocale.number(value.wrappedValue))
-                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title3)
-                .foregroundColor(Theme.Colors.primaryText)
+                .font(Theme.Typography.heading)
+                .foregroundColor(Theme.Colors.text)
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .frame(minWidth: 44)

@@ -13,7 +13,7 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0.008, green: 0.020, blue: 0.031, alpha: 1) // #020508
+        view.backgroundColor = UIColor(Theme.Colors.surface1)
 
         let model = ShareModel(context: extensionContext)
         self.model = model
@@ -304,130 +304,116 @@ final class ShareModel: ObservableObject {
 }
 
 
-private enum SharePalette {
-    static let background = Color(red: 0.008, green: 0.020, blue: 0.031)   // #020508
-    static let card = Color(red: 0.039, green: 0.078, blue: 0.133)         // ~#0A1422
-    static let accent = Color(red: 0.0, green: 0.831, blue: 1.0)           // #00D4FF
-    static let onAccent = Color(red: 0.008, green: 0.071, blue: 0.110)
-    static let text = Color(red: 0.941, green: 0.980, blue: 1.0)
-    static let secondary = Color(red: 0.616, green: 0.698, blue: 0.776)
-    static let warning = Color(red: 1.0, green: 0.741, blue: 0.349)
-}
-
 struct ShareSheetView: View {
     @ObservedObject var model: ShareModel
 
-    private var ar: Bool { ShareText.isArabic }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 24) {
             header
             if model.loadingInput {
-                ProgressView().tint(SharePalette.accent).frame(maxWidth: .infinity)
+                ProgressView().tint(Theme.Colors.ice).frame(maxWidth: .infinity)
             } else if !model.hasContent {
                 Text(ShareText.t("ما لقيت شي أشاركه.", "Nothing to share here."))
-                    .foregroundStyle(SharePalette.secondary)
+                    .foregroundStyle(Theme.Colors.quiet)
             } else {
                 preview
                 actions
             }
             if let error = model.error {
                 Text(error)
-                    .font(.callout)
-                    .foregroundStyle(SharePalette.warning)
+                    .font(Theme.Typography.quiet)
+                    .foregroundStyle(Theme.Colors.warning)
             }
             if let result = model.result {
                 ScrollView {
                     Text(result)
-                        .font(.body)
-                        .foregroundStyle(SharePalette.text)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(12)
-                .background(SharePalette.card, in: RoundedRectangle(cornerRadius: 14))
             }
             Spacer(minLength: 0)
         }
-        .padding(20)
+        .font(Theme.Typography.body)
+        .foregroundStyle(Theme.Colors.text)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(SharePalette.background.ignoresSafeArea())
-        .environment(\.layoutDirection, ar ? .rightToLeft : .leftToRight)
+        .background(Theme.Colors.surface1.ignoresSafeArea())
+        .environment(\.layoutDirection, ShareText.isArabic ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
     }
 
     private var header: some View {
-        HStack {
-            Image(systemName: "sparkles").foregroundStyle(SharePalette.accent)
+        HStack(spacing: 12) {
+            SandyMark(width: 36)
             Text(ShareText.t("شارك مع ساندي", "Share with Sandy"))
-                .font(.headline)
-                .foregroundStyle(SharePalette.text)
+                .font(Theme.Typography.heading)
+                .foregroundStyle(Theme.Colors.eye)
             Spacer()
             Button(ShareText.t("تم", "Done")) { model.close() }
-                .foregroundStyle(SharePalette.accent)
+                .font(Theme.Typography.label)
+                .foregroundStyle(Theme.Colors.ice)
+                .frame(minHeight: 44)
         }
     }
 
-    @ViewBuilder
     private var preview: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 16) {
             if let data = model.imageData, let image = UIImage(data: data) {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
                     .frame(width: 64, height: 64)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.tile, style: .continuous))
+            } else {
+                Image(systemName: model.file != nil ? "doc.text" : model.url != nil ? "link" : "text.alignleft")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Theme.Colors.ice)
+                    .frame(width: 56, height: 56)
+                    .background(RoundedRectangle(cornerRadius: Theme.Corner.tile, style: .continuous)
+                        .fill(Theme.Colors.surface2))
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                if let file = model.file {
-                    Label(file.name, systemImage: "doc.text").lineLimit(2).foregroundStyle(SharePalette.text)
-                }
-                if let t = model.text, !t.isEmpty {
-                    Text(t).lineLimit(3).foregroundStyle(SharePalette.text)
-                }
+                if let file = model.file { Text(file.name).lineLimit(2) }
+                if let t = model.text, !t.isEmpty { Text(t).lineLimit(3) }
                 if let u = model.url {
-                    Text(u.absoluteString).lineLimit(1).font(.footnote)
-                        .foregroundStyle(SharePalette.accent)
+                    Text(u.absoluteString).lineLimit(1)
+                        .font(Theme.Typography.quiet)
+                        .foregroundStyle(Theme.Colors.quiet)
                         .environment(\.layoutDirection, .leftToRight)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
-        .background(SharePalette.card, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private var actions: some View {
-        VStack(spacing: 10) {
-            actionButton(.summarize, icon: "text.alignleft", title: ShareText.t("لخّصلي", "Summarize"))
+        VStack(spacing: 8) {
+            actionButton(.summarize, title: ShareText.t("لخّصلي", "Summarize"))
+            actionButton(.task, title: ShareText.t("حوّله لمهمة", "Make it a task"))
             if model.offered.contains(.save) {
-                actionButton(.save, icon: "tray.and.arrow.down.fill", title: ShareText.t("احفظه", "Save it"))
+                actionButton(.save, title: ShareText.t("احفظه", "Save it"))
             }
-            actionButton(.task, icon: "checklist", title: ShareText.t("حوّله لمهمة", "Make it a task"))
         }
     }
 
-    private func actionButton(_ action: ShareAction, icon: String, title: String) -> some View {
-        let primary = action == .summarize
-        return Button {
+    private func actionButton(_ action: ShareAction, title: String) -> some View {
+        Button {
             Task { await model.run(action) }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 if model.busy == action {
-                    ProgressView().tint(primary ? SharePalette.onAccent : SharePalette.accent)
-                } else {
-                    Image(systemName: model.done.contains(action) ? "checkmark" : icon)
+                    ProgressView().tint(Theme.Colors.eye)
+                } else if model.done.contains(action) {
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold))
                 }
-                Text(title).fontWeight(.semibold)
-                Spacer()
+                Text(title).font(Theme.Typography.strong)
             }
-            .padding(.horizontal, 16)
-            .frame(height: 50)
-            .foregroundStyle(primary ? SharePalette.onAccent : SharePalette.accent)
-            .background(primary ? SharePalette.accent : SharePalette.card,
-                        in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14)
-                .stroke(SharePalette.accent.opacity(primary ? 0 : 0.35), lineWidth: 1))
+            .foregroundStyle(Theme.Colors.eye)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(RoundedRectangle(cornerRadius: Theme.Corner.round, style: .continuous)
+                .fill(action == .summarize ? AnyShapeStyle(Theme.Colors.bodyFill)
+                                           : AnyShapeStyle(Theme.Colors.surface2)))
         }
         .buttonStyle(.plain)
         .disabled(model.busy != nil || model.done.contains(action))

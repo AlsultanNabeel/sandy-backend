@@ -7,10 +7,8 @@ struct ChangePasswordRow: View {
     @State private var done = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("auth.password"))
-            SandyButton(title: lang.s("password.change"), systemImage: "key", style: .secondary,
-                        fillWidth: true) { done = false; open = true }
+        PageGroup(title: lang.s("auth.password")) {
+            SandyButton(title: lang.s("password.change"), weight: .second) { done = false; open = true }
             if done { SandyNotice(lang.s("password.change.done")) }
         }
         .sheet(isPresented: $open) { ChangePasswordSheet { done = true } }
@@ -35,18 +33,18 @@ private struct ChangePasswordSheet: View {
         SandySheet(title: lang.s("password.change"),
                    action: SheetAction(title: lang.s("common.save"), enabled: ready, busy: busy, run: save)) {
             if !notice.isEmpty { SandyNotice(notice, kind: .gentleWarning) }
-            SheetSection(title: lang.s("password.current"), note: lang.s("password.current.note")) {
+            SandyGroup(title: lang.s("password.current"), note: lang.s("password.current.note")) {
                 SecureField(lang.s("password.current"), text: $current)
                     .textContentType(.password)
-                    .sheetField()
+                    .sandyField()
             }
-            SheetSection(title: lang.s("password.new"),
+            SandyGroup(title: lang.s("password.new"),
                          note: lang.s("password.new.note") + " " + lang.s("password.change.note")) {
                 SecureField(lang.s("password.new"), text: $password)
                     .textContentType(.newPassword)
                     .submitLabel(.done)
                     .onSubmit(save)
-                    .sheetField()
+                    .sandyField()
             }
         }
     }

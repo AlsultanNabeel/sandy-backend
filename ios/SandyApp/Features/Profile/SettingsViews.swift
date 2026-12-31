@@ -109,35 +109,39 @@ struct NotificationSettingsView: View {
     @State private var end = EditTimes.clock(NotificationPrefs.current.quietEnd) ?? EditTimes.next(hour: 7)
 
     var body: some View {
-        Form {
+        SandyList {
             PermissionCard(kind: .notifications)
-                .listRowBackground(Color.clear)
-            Section {
-                Toggle(lang.s("settings.reminders"), isOn: $prefs.reminders)
-                Toggle(lang.s("settings.daily"), isOn: $prefs.daily)
-                Toggle(lang.s("settings.proactive"), isOn: $prefs.proactive)
-                Toggle(lang.s("settings.question"), isOn: $prefs.question)
-            } footer: {
-                Text(lang.s("settings.kindsNote"))
+            CardGroup(title: "", note: lang.s("settings.kindsNote"), icons: false) {
+                toggle("settings.reminders", $prefs.reminders)
+                toggle("settings.daily", $prefs.daily)
+                toggle("settings.proactive", $prefs.proactive)
+                toggle("settings.question", $prefs.question)
             }
-            Section {
-                Toggle(lang.s("settings.quiet"), isOn: $quiet.animation(Animation.default.reduced))
+            CardGroup(title: "", note: lang.s("settings.quietNote"), icons: false) {
+                toggle("settings.quiet", $quiet.animation(Animation.default.reduced))
                 if quiet {
-                    DatePicker(lang.s("settings.quietFrom"), selection: $start, displayedComponents: .hourAndMinute)
-                    DatePicker(lang.s("settings.quietTo"), selection: $end, displayedComponents: .hourAndMinute)
+                    clock("settings.quietFrom", $start)
+                    clock("settings.quietTo", $end)
                 }
-            } footer: {
-                Text(lang.s("settings.quietNote"))
             }
+            .padding(.top, Theme.Spacing.md)
         }
-        .scrollContentBackground(.hidden)
-        .background(SandyBackground())
         .navigationTitle(lang.s("settings.notifications"))
         .task { await load() }
         .onChange(of: prefs) { apply() }
         .onChange(of: quiet) { apply() }
         .onChange(of: start) { apply() }
         .onChange(of: end) { apply() }
+    }
+
+    private func toggle(_ title: String, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) { SandyRow(title: lang.s(title)) }
+    }
+
+    private func clock(_ title: String, _ time: Binding<Date>) -> some View {
+        SandyRow(title: lang.s(title)) {
+            DatePicker(lang.s(title), selection: time, displayedComponents: .hourAndMinute).labelsHidden()
+        }
     }
 
     /// The server's copy wins on open (another phone may have changed it), unless a change
@@ -174,33 +178,26 @@ struct SupportView: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        Form {
-            Section {
-                TextField(lang.s("settings.feedbackPlaceholder"), text: $text, axis: .vertical)
-                    .lineLimit(4...10)
-                Button {
-                    send()
-                } label: {
-                    if sending { LoadingDots() } else { Text(lang.s("settings.feedbackSend")) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                PageGroup(title: lang.s("settings.feedbackTitle"), note: lang.s("settings.feedbackNote")) {
+                    TextField(lang.s("settings.feedbackPlaceholder"), text: $text, axis: .vertical)
+                        .lineLimit(4...10)
+                        .sandyField()
                 }
-                .disabled(trimmed.isEmpty || sending)
-            } header: {
-                Text(lang.s("settings.feedbackTitle"))
-            } footer: {
-                Text(sent ? lang.s("settings.feedbackThanks")
-                     : failed.isEmpty ? lang.s("settings.feedbackNote") : failed)
-                    .foregroundColor(sent ? Theme.Colors.success : failed.isEmpty ? Theme.Colors.secondaryText
-                                                                               : Theme.Colors.warn)
-            }
-            if let mail = mailURL {
-                Section {
-                    Link(destination: mail) {
-                        Label(lang.s("settings.emailUs"), systemImage: "envelope")
+                if sent { SandyNotice(lang.s("settings.feedbackThanks")) }
+                if !failed.isEmpty { SandyNotice(failed, kind: .gentleWarning) }
+                VStack(spacing: Theme.Spacing.xs) {
+                    SandyButton(title: lang.s("settings.feedbackSend"), isLoading: sending, action: send)
+                        .disabled(trimmed.isEmpty)
+                    if let mail = mailURL {
+                        Link(lang.s("settings.emailUs"), destination: mail).buttonStyle(.sandyLink)
                     }
                 }
             }
+            .padding(Theme.Spacing.lg)
         }
-        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .background(SandyBackground())
         .navigationTitle(lang.s("settings.support"))
     }

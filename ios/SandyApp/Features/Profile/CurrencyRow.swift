@@ -29,35 +29,33 @@ struct CurrencyRow: View {
     }
 
     var body: some View {
-        let chosen = life.stats.currency ?? ""
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: "banknote")
-                    .scaledFont(Theme.Icon.md, weight: .semibold)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .frame(width: 28)
-                    .accessibilityHidden(true)
-                Text(lang.s("settings.currency"))
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                Spacer(minLength: 0)
-                Picker(lang.s("settings.currency"), selection: Binding(
-                    get: { chosen }, set: { life.setCurrency(api: state.api, $0) })) {
-                    Text(Self.name("")).tag("")
-                    ForEach(Self.choices(with: chosen), id: \.self) { Text(Self.name($0)).tag($0) }
-                }
-                .labelsHidden()
-                .tint(Theme.Colors.accent)
-            }
-            .frame(minHeight: 50)
-            Text(lang.s("settings.currencyNote"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.tertiaryText)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 44)
-                .padding(.bottom, Theme.Spacing.sm)
+        NavigationLink { CurrencyPage() } label: {
+            SandyRow(icon: "banknote", title: lang.s("settings.currency"), value: Self.name(life.stats.currency ?? ""))
         }
+        .buttonStyle(.row)
         .task { await life.load(api: state.api) }
+    }
+}
+
+/// Every currency, the chosen one ticked.
+private struct CurrencyPage: View {
+    @EnvironmentObject var state: AppState
+    @EnvironmentObject var lang: LanguageManager
+    @ObservedObject private var life = LifeStatsStore.shared
+
+    var body: some View {
+        let chosen = life.stats.currency ?? ""
+        SandyList {
+            QuietNote(lang.s("settings.currencyNote"))
+            SandyCard(icons: false) {
+                ForEach([""] + CurrencyRow.choices(with: chosen), id: \.self) { code in
+                    PickRow(title: CurrencyRow.name(code), picked: code == chosen) {
+                        life.setCurrency(api: state.api, code)
+                    }
+                }
+            }
+        }
+        .navigationTitle(lang.s("settings.currency"))
     }
 }
 
@@ -75,6 +73,5 @@ struct CurrencyMenu: View {
             ForEach(CurrencyRow.choices(with: chosen), id: \.self) { Text(CurrencyRow.name($0)).tag($0) }
         }
         .labelsHidden()
-        .tint(Theme.Colors.accent)
     }
 }

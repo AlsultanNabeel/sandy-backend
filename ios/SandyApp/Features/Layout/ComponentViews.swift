@@ -4,7 +4,7 @@ import SwiftUI
 /// whether he can see it, its icon and the screen it opens.
 enum LayoutCatalog {
     /// A feature whose switch is off for him is neither shown nor offered; Home and the robot
-    /// only once he has devices or a robot (what «اليوم» last read, `TodayView.reload`).
+    /// only once he has devices or a robot (what «اليوم» last read, `DayStore.reload`).
     @MainActor
     static func available(_ feature: String, _ state: AppState) -> Bool {
         switch feature {
@@ -26,7 +26,7 @@ enum LayoutCatalog {
     static func icon(_ feature: String) -> String { icons[feature] ?? "square.grid.2x2" }
 
     private static let icons: [String: String] = [
-        "focus": "target", "focus_history": "chart.bar", "home": "house", "robot": "face.smiling",
+        "focus": "target", "focus_history": "chart.bar", "home": "house", "robot": RowIcon.her,
         "weather": "cloud.sun", "photos": "photo.on.rectangle", "reminders": "bell", "expenses": "creditcard",
         "tasks": "checklist", "people": "person.2", "skills": "book.pages", "rules": "text.badge.checkmark",
         "suggestions": "lightbulb", "idle": "sparkles", "browser": "safari", "listen": "ear",
@@ -135,47 +135,47 @@ struct ShortcutFace: View {
     var body: some View {
         switch style {
         case .icon:
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .scaledFont(glyph, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
+            VStack(spacing: Theme.Spacing.xs) {
+                symbol
                     .frame(width: glyph * 2.4, height: glyph * 2.4)
-                    .background(Circle().fill(Theme.Colors.card))
-                name(12, weight: .medium)
+                    .background(Circle().fill(Theme.Colors.surface2))
+                name(Theme.Typography.quiet)
             }
             .frame(maxWidth: .infinity, minHeight: minHeight)
-        case .card, .row:
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: icon)
-                    .scaledFont(glyph, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                name(style == .card ? 16 : 14)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.forward")
-                    .scaledFont(12, weight: .semibold)
-                    .foregroundColor(Theme.Colors.tertiaryText)
-            }
-            .padding(.horizontal, Theme.Spacing.md)
-            .frame(maxWidth: .infinity, minHeight: style == .row ? min(minHeight, 52) : minHeight)
-            .background(RoundedRectangle(cornerRadius: style == .row ? Theme.Radius.control : Theme.Radius.card,
-                                         style: .continuous).fill(Theme.Colors.card))
+        case .card:
+            wide.padding(.horizontal, Theme.Spacing.md)
+                .frame(maxWidth: .infinity, minHeight: minHeight)
+                .cardSurface()
+        case .row:
+            wide.frame(maxWidth: .infinity, minHeight: min(minHeight, 52)).contentShape(Rectangle())
         case .tile:
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .scaledFont(glyph, weight: .semibold)
-                    .foregroundColor(Theme.Colors.accent)
-                name(14)
+            VStack(spacing: Theme.Spacing.xs) {
+                symbol
+                name(Theme.Typography.label)
             }
+            .padding(Theme.Spacing.sm)
             .frame(maxWidth: .infinity, minHeight: minHeight)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .fill(Theme.Colors.card))
+            .cardSurface()
         }
     }
 
-    private func name(_ size: CGFloat, weight: Font.Weight = .semibold) -> some View {
+    private var wide: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            symbol
+            name(Theme.Typography.body)
+            Spacer(minLength: 0)
+            RowArrow()
+        }
+    }
+
+    private var symbol: some View {
+        RowIcon(name: icon, size: glyph).foregroundColor(Theme.Colors.ice)
+    }
+
+    private func name(_ font: Font) -> some View {
         Text(title)
-            .scaledFont(size, weight: weight, design: .rounded)
-            .foregroundColor(Theme.Colors.primaryText)
+            .font(font)
+            .foregroundColor(Theme.Colors.text)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
     }

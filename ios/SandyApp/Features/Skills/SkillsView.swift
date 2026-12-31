@@ -9,55 +9,42 @@ struct SkillsView: View {
     @StateObject private var store = SkillsStore()
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
-            Section {
-                if store.skills.isEmpty && !store.loading {
-                    Text(lang.s("skills.empty"))
-                        .font(Theme.Typography.body)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-                ForEach(store.skills) { skill in
-                    NavigationLink {
-                        SkillDetailView(skillId: skill.id, store: store)
-                    } label: {
-                        row(skill)
-                    }
+            if store.skills.isEmpty && !store.loading {
+                EmptyStage(line: lang.s("skills.empty"))
+            }
+            CardRows(store.skills) { skill in
+                SandyListLink {
+                    SkillDetailView(skillId: skill.id, store: store)
+                } label: {
+                    row(skill)
                 }
             }
-            Section {
-                Toggle(lang.s("skills.auto"), isOn: Binding(
+            CardGroup(title: "", note: lang.s("skills.autoNote"), icons: false) {
+                Toggle(isOn: Binding(
                     get: { store.auto },
-                    set: { on in Task { await store.setAuto(on, api: state.api) } }))
-            } footer: {
-                Text(lang.s("skills.autoNote"))
+                    set: { on in Task { await store.setAuto(on, api: state.api) } })) {
+                    SandyRow(title: lang.s("skills.auto"))
+                }
             }
+            .padding(.top, Theme.Spacing.md)
         }
-        .overlay { if store.loading && store.skills.isEmpty { ProgressView() } }
+        .overlay { if store.loading && store.skills.isEmpty { LoadingDots() } }
         .navigationTitle(lang.s("skills.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
         .modifier(SkillsFollow(store: store))
     }
 
     private func row(_ skill: Skill) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(skill.name).font(Theme.Typography.headline).lineLimit(1)
-            if !skill.description.isEmpty {
-                Text(skill.description)
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .lineLimit(2)
-            }
-            Text(SkillFormat.state(skill, lang))
-                .font(Theme.Typography.caption)
-                .foregroundColor(skill.status == Skill.active ? Theme.Colors.secondaryText
-                                                               : Theme.Colors.tertiaryText)
-        }
-        .accessibilityElement(children: .combine)
+        SandyRow(icon: "book", title: skill.name,
+                 detail: [skill.description, SkillFormat.state(skill, lang)].filter { !$0.isEmpty }
+                     .joined(separator: "\n"),
+                 dimmed: skill.status != Skill.active)
+            .accessibilityElement(children: .combine)
     }
 }
 

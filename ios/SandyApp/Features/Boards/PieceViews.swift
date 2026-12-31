@@ -16,7 +16,7 @@ struct PieceView: View {
 
     var body: some View {
         if let error = piece.error {
-            card { PieceTitle(piece.title); Text(verbatim: error.message).foregroundColor(Theme.Colors.secondaryText) }
+            card { PieceTitle(piece.title); Text(verbatim: error.message).foregroundColor(Theme.Colors.quiet) }
                 .opacity(0.8)
         } else {
             switch piece.type {
@@ -29,7 +29,7 @@ struct PieceView: View {
             case .rating: card { RatingPiece(piece: piece) }
             case .button: ButtonPiece(piece: piece, canPress: canPress, pressing: pressing) { press(nil) }
             case .unknown:
-                card { Text(verbatim: lang.s("boards.updatePiece")).foregroundColor(Theme.Colors.secondaryText) }
+                card { Text(verbatim: lang.s("boards.updatePiece")).foregroundColor(Theme.Colors.quiet) }
             }
         }
     }
@@ -39,7 +39,7 @@ struct PieceView: View {
             .font(Theme.Typography.body)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.Spacing.md)
-            .cardSurface(cornerRadius: Theme.Radius.card)
+            .cardSurface()
     }
 }
 
@@ -55,8 +55,8 @@ private struct PieceTitle: View {
     var body: some View {
         if let text, !text.isEmpty {
             Text(verbatim: text)
-                .font(Theme.Typography.callout.weight(.semibold))
-                .foregroundColor(tone == "warning" ? Theme.Colors.warn : Theme.Colors.secondaryText)
+                .font(Theme.Typography.strong)
+                .foregroundColor(tone == "warning" ? Theme.Colors.warning : Theme.Colors.quiet)
                 .accessibilityAddTraits(.isHeader)
         }
     }
@@ -67,8 +67,8 @@ private struct HeadingPiece: View {
 
     var body: some View {
         Text(verbatim: piece.text ?? "")
-            .font(piece.level == 2 ? Theme.Typography.headline : Theme.Typography.title)
-            .foregroundColor(Theme.Colors.primaryText)
+            .font(piece.level == 2 ? Theme.Typography.strong : Theme.Typography.heading)
+            .foregroundColor(Theme.Colors.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, Theme.Spacing.sm)
             .accessibilityAddTraits(.isHeader)
@@ -82,10 +82,10 @@ private struct TextPiece: View {
     var body: some View {
         PieceTitle(piece.title)
         Text(verbatim: piece.data?.text ?? piece.text ?? "")
-            .foregroundColor(Theme.Colors.primaryText)
+            .foregroundColor(Theme.Colors.text)
             .fixedSize(horizontal: false, vertical: true)
         if let at = BoardTime.shown(piece.data?.at) {
-            Text(verbatim: at).font(Theme.Typography.caption).foregroundColor(Theme.Colors.tertiaryText)
+            Text(verbatim: at).font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
         }
     }
 }
@@ -97,9 +97,9 @@ private struct StatPiece: View {
         let data = piece.data
         PieceTitle(piece.title)
         Text(verbatim: BoardsStore.number(data?.value, unit: data?.unit ?? piece.unit))
-            .font(Theme.Typography.largeTitle)
+            .font(Theme.Typography.title)
             .monospacedDigit()
-            .foregroundColor(data?.alert == true ? Theme.Colors.warn : Theme.Colors.primaryText)
+            .foregroundColor(data?.alert == true ? Theme.Colors.warning : Theme.Colors.eye)
     }
 }
 
@@ -142,7 +142,7 @@ private struct BoardTablePiece: View {
     private var content: some View {
         PieceTitle(piece.title)
         if rows.isEmpty {
-            Text(verbatim: piece.empty ?? lang.s("boards.emptyList")).foregroundColor(Theme.Colors.secondaryText)
+            Text(verbatim: piece.empty ?? lang.s("boards.emptyList")).foregroundColor(Theme.Colors.quiet)
         } else {
             TableGrid(table: table, rows: rows, sortField: sortField, sortDown: sortDown, hasMore: false,
                       sort: { id in
@@ -152,12 +152,12 @@ private struct BoardTablePiece: View {
                 .padding(.horizontal, -Theme.Spacing.md)
         }
         if let why = piece.data?.button?.why, piece.rowButton != nil {
-            Text(verbatim: why).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+            Text(verbatim: why).font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
         }
         if let more = piece.data?.more, more > 0, state.showsTables, let name = piece.source?.table {
             NavigationLink { BoardTableOpen(name: name) } label: {
                 Text(verbatim: String(format: lang.s("boards.moreRows"), AppLocale.number(more)))
-                    .font(Theme.Typography.caption.weight(.semibold))
+                    .font(Theme.Typography.label)
             }
             .accessibilityHint(lang.s("boards.openTable"))
         }
@@ -179,7 +179,7 @@ private struct BoardTableOpen: View {
             if let t = store.tables.first(where: { $0.name == name }) {
                 TableView(store: store, tableID: t.id)
             } else if store.loading || !asked {
-                ProgressView()
+                LoadingDots()
             } else {
                 // The table was renamed or dropped, or the list did not come.
                 SandyNotice(store.notice.isEmpty ? lang.s("boards.tableGone") : store.notice,
@@ -201,27 +201,27 @@ private struct ListPiece: View {
         let items = piece.data?.items ?? []
         PieceTitle(piece.title, tone: piece.tone)
         if items.isEmpty {
-            Text(verbatim: piece.empty ?? lang.s("boards.emptyList")).foregroundColor(Theme.Colors.secondaryText)
+            Text(verbatim: piece.empty ?? lang.s("boards.emptyList")).foregroundColor(Theme.Colors.quiet)
         }
         ForEach(Array(items.enumerated()), id: \.offset) { _, item in
             VStack(alignment: .leading, spacing: 2) {
                 if let url = BoardTime.web(item.url) {
                     Link(destination: url) { Text(verbatim: item.title).multilineTextAlignment(.leading) }
                 } else {
-                    Text(verbatim: item.title).foregroundColor(Theme.Colors.primaryText)
+                    Text(verbatim: item.title).foregroundColor(Theme.Colors.text)
                 }
                 let under = [item.detail.map { BoardsStore.axisLabel($0, type: "date") }, BoardTime.shown(item.at)]
                     .compactMap { $0 }.filter { !$0.isEmpty }
                 if !under.isEmpty {
                     Text(verbatim: under.joined(separator: " · "))
-                        .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+                        .font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
                 }
             }
             .accessibilityElement(children: .combine)
         }
         if let more = piece.data?.more, more > 0 {
             Text(verbatim: String(format: lang.s("boards.moreRows"), AppLocale.number(more)))
-                .font(Theme.Typography.caption).foregroundColor(Theme.Colors.tertiaryText)
+                .font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
         }
     }
 }
@@ -241,17 +241,17 @@ private struct ChartPiece: View {
         let order = labels.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         PieceTitle(piece.title)
         if points.isEmpty {
-            Text(verbatim: piece.empty ?? lang.s("boards.emptyList")).foregroundColor(Theme.Colors.secondaryText)
+            Text(verbatim: piece.empty ?? lang.s("boards.emptyList")).foregroundColor(Theme.Colors.quiet)
         } else {
             Chart(Array(zip(labels, points).enumerated()), id: \.offset) { _, pair in
                 if (data?.style ?? piece.style) == "line" {
                     LineMark(x: .value(xName, pair.0), y: .value(yName, pair.1.y))
-                        .foregroundStyle(Theme.Colors.accent)
+                        .foregroundStyle(Theme.Colors.light)
                     PointMark(x: .value(xName, pair.0), y: .value(yName, pair.1.y))
-                        .foregroundStyle(Theme.Colors.accent)
+                        .foregroundStyle(Theme.Colors.light)
                 } else {
                     BarMark(x: .value(xName, pair.0), y: .value(yName, pair.1.y))
-                        .foregroundStyle(Theme.Colors.accent.gradient)
+                        .foregroundStyle(Theme.Colors.light)
                 }
             }
             .chartXScale(domain: lang.lang.layoutDirection == .rightToLeft ? order.reversed() : order)
@@ -280,12 +280,12 @@ private struct RatingPiece: View {
                       : value >= Double(i) + 0.25 ? "star.leadinghalf.filled" : "star")
             }
         }
-        .foregroundColor(Theme.Colors.accent)
+        .foregroundColor(Theme.Colors.ice)
         .accessibilityHidden(true)
         Text(verbatim: String(format: lang.s("boards.ratingOf"), BoardsStore.number(data?.value, unit: nil),
                               AppLocale.number(most))
              + (data?.count.map { " · " + lang.n("boards.ratings", $0) } ?? ""))
-            .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+            .font(Theme.Typography.quiet).foregroundColor(Theme.Colors.quiet)
     }
 }
 
@@ -299,27 +299,11 @@ private struct ButtonPiece: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Group {
-                if piece.style == "prominent" {
-                    Button(action: press) { label }.buttonStyle(.borderedProminent)
-                } else {
-                    Button(action: press) { label }.buttonStyle(.bordered)
-                }
-            }
-            .disabled(!enabled)
-            if let why = piece.data?.why {
-                Text(verbatim: why).font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
-            }
+            SandyButton(title: piece.label ?? "", weight: piece.style == "prominent" ? .main : .second,
+                        isLoading: pressing, action: press)
+                .disabled(!enabled)
+            if let why = piece.data?.why { QuietNote(why) }
         }
-    }
-
-    private var label: some View {
-        HStack {
-            if pressing { ProgressView() }
-            Text(verbatim: piece.label ?? "")
-        }
-        .font(Theme.Typography.button)
-        .frame(maxWidth: .infinity)
     }
 }
 

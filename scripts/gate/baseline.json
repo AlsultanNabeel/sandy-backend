@@ -4,15 +4,8 @@
   "cloud/app/brain/tools_browser.py": 18,
   "firmware/brain-core/main/sandy_spktest.c": 8,
   "firmware/brain-core/main/sandy_voice.c": 8,
-  "ios/SandyApp/DesignSystem/BubbleCard.swift": 8,
   "ios/SandyApp/Features/Boards/BoardView.swift": 8,
-  "ios/SandyApp/Features/Hub/WaitingSection.swift": 8,
-  "ios/SandyApp/Features/Layout/CustomPageView.swift": 9,
-  "ios/SandyApp/Features/Life/LifeView.swift": 9,
-  "ios/SandyApp/Features/Profile/ProfileView.swift": 9,
-  "ios/SandyApp/Features/Sandy/RobotKeySection.swift": 9,
-  "ios/SandyApp/Features/Tasks/ScheduledTasksView.swift": 8,
-  "ios/SandyApp/Features/Today/TodayView.swift": 9
+  "ios/SandyApp/Features/Tasks/ScheduledTasksView.swift": 8
  },
  "queries": [
   "cloud/app/features/account_delete.py sandy_board_presses.delete_many($or:chat_id,$or:user_id)",

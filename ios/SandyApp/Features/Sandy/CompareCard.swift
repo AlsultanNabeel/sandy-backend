@@ -1,149 +1,76 @@
 import SwiftUI
 
-/// A comparison as a comparison (`compare` part): its title and one-line summary, the items as
-/// columns and a row per criterion, the best cell of a row marked, and the sources as small chips
-/// that open. Three or four items scroll sideways with the criteria held at the leading side;
-/// VoiceOver reads it row by row. The same card under a reply, in the conversation's history and
-/// on a result opened from Today.
+/// A comparison as a comparison (`compare` part): the items as columns, a line per criterion with its
+/// name over the values and the best one bright, and the sources to open. With a very large text the
+/// values of a criterion stand under each other instead. VoiceOver reads it line by line.
 struct CompareCard: View {
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.layoutDirection) private var layoutDirection
     let compare: ChatCompare
-    /// Off when the reply's own words already say it.
+    /// Off when the words over it already say it.
     var showsSummary = true
-    /// Off inside another card (a result opened from Today): one card level, never two.
-    var framed = true
-
-    private var labelWidth: CGFloat { typeSize.isAccessibilitySize ? 130 : 96 }
-    private var cellWidth: CGFloat { typeSize.isAccessibilitySize ? 170 : 116 }
-    /// Two items share the width; more scroll.
-    private var scrolls: Bool { compare.items.count > 2 || typeSize.isAccessibilitySize }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(verbatim: compare.title)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                if showsSummary, let summary = compare.summary {
-                    Text(verbatim: summary)
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .lineLimit(2)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                labels
-                if scrolls {
-                    // A sideways scroll laid out left to right in both languages, the columns turned
-                    // round in Arabic and the start at the right: an Arabic scroll view drew its
-                    // columns shifted and clipped (14 Dec).
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        columns(reversed: layoutDirection == .rightToLeft)
-                            .environment(\.layoutDirection, .leftToRight)
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            if showsSummary, let summary = compare.summary { QuietNote(summary) }
+            VStack(spacing: Theme.Spacing.md) {
+                if !typeSize.isAccessibilitySize {
+                    columns { index in
+                        Text(verbatim: compare.items[index])
+                            .font(Theme.Typography.strong)
+                            .foregroundColor(Theme.Colors.eye)
                     }
-                    .environment(\.layoutDirection, .leftToRight)
-                    .defaultScrollAnchor(layoutDirection == .rightToLeft ? .trailing : .leading)
-                } else {
-                    columns(reversed: false)
+                    .accessibilityElement(children: .combine)
                 }
+                ForEach(Array(compare.rows.enumerated()), id: \.offset) { _, row in line(row) }
             }
             if !compare.sources.isEmpty { sources }
         }
-        .padding(framed ? Theme.Spacing.md : 0)
-        .background(framed ? Theme.Colors.card : .clear, in: shape)
-        .overlay(shape.stroke(framed ? Theme.Colors.hairline : .clear, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(format: lang.s("chat.part.compare"), compare.title))
     }
 
-    private static let rowHeight: CGFloat = 44
-
-    /// The criteria, held at the leading side while the values scroll.
-    private var labels: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(width: labelWidth, height: Self.rowHeight)
-            ForEach(Array(compare.rows.enumerated()), id: \.offset) { _, row in
-                Text(verbatim: row.label)
-                    .font(Theme.Typography.caption.weight(.semibold))
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: labelWidth, height: Self.rowHeight, alignment: .leading)
-                    .overlay(alignment: .top) { Rectangle().fill(Theme.Colors.hairline).frame(height: 1) }
+    private func columns<Cell: View>(@ViewBuilder _ cell: @escaping (Int) -> Cell) -> some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+            ForEach(compare.items.indices, id: \.self) { index in
+                cell(index)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity)
             }
         }
-        .accessibilityHidden(true)
     }
 
-    /// `reversed`: drawn left to right for an Arabic reader, so the first item comes last.
-    private func columns(reversed: Bool) -> some View {
-        let order = reversed ? Array(compare.items.indices.reversed()) : Array(compare.items.indices)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(order, id: \.self) { index in
-                    let item = compare.items[index]
-                    cell(reversed) {
-                        Text(verbatim: item)
-                            .font(Theme.Typography.callout.weight(.semibold))
-                            .foregroundColor(Theme.Colors.primaryText)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.8)
-                    }
+    private func line(_ row: ChatCompare.Row) -> some View {
+        VStack(spacing: Theme.Spacing.xs) {
+            Text(verbatim: row.label)
+                .font(Theme.Typography.quiet)
+                .foregroundColor(Theme.Colors.quiet)
+            if typeSize.isAccessibilitySize {
+                ForEach(compare.items.indices, id: \.self) { index in
+                    value(row, index, named: compare.items[index] + ": ")
                 }
+            } else {
+                columns { value(row, $0) }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(compare.items.joined(separator: lang.s("common.listSeparator")))
-            ForEach(Array(compare.rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 0) {
-                    ForEach(order, id: \.self) { index in
-                        cell(reversed) { valueText(row.values[index], best: row.best == index) }
-                    }
-                }
-                .overlay(alignment: .top) { Rectangle().fill(Theme.Colors.hairline).frame(height: 1) }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(rowSpoken(row))
-            }
+            Rectangle().fill(Theme.Colors.line).frame(height: 1).padding(.top, Theme.Spacing.sm)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken(row))
     }
 
-    @ViewBuilder
-    private func cell<C: View>(_ reversed: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
-        if scrolls {
-            // In the turned-round scroll a cell is Arabic again inside, its words from the right.
-            content()
-                .environment(\.layoutDirection, reversed ? .rightToLeft : .leftToRight)
-                .frame(width: cellWidth, height: Self.rowHeight, alignment: reversed ? .trailing : .leading)
-        } else {
-            content().frame(maxWidth: .infinity, minHeight: Self.rowHeight, maxHeight: Self.rowHeight,
-                            alignment: .leading)
-        }
-    }
-
-    private func valueText(_ value: String, best: Bool) -> some View {
-        HStack(spacing: 4) {
-            if best {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.caption)
-                    .foregroundColor(Theme.Colors.success)
-            }
-            Text(verbatim: value.isEmpty ? "–" : value)
-                .font(Theme.Typography.body.weight(best ? .semibold : .regular))
-                .foregroundColor(best ? Theme.Colors.success : Theme.Colors.primaryText)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-        }
-        .padding(.trailing, Theme.Spacing.sm)
+    private func value(_ row: ChatCompare.Row, _ index: Int, named: String = "") -> some View {
+        let best = row.best == index
+        let value = row.values.indices.contains(index) ? row.values[index] : ""
+        return Text(verbatim: named + (value.isEmpty ? "–" : value))
+            .font(best ? Theme.Typography.strong : Theme.Typography.body)
+            .foregroundColor(best ? Theme.Colors.eye : Theme.Colors.quiet)
     }
 
     /// «السعر: iPhone 16 799$، Galaxy S24 859$، الأحسن iPhone 16».
-    private func rowSpoken(_ row: ChatCompare.Row) -> String {
+    private func spoken(_ row: ChatCompare.Row) -> String {
         let sep = lang.s("common.listSeparator")
         var parts = zip(compare.items, row.values).map { "\($0) \($1)" }
         if let best = row.best, compare.items.indices.contains(best) {
@@ -153,26 +80,29 @@ struct CompareCard: View {
     }
 
     private var sources: some View {
-        ChipWrap(spacing: Theme.Spacing.xs) {
-            ForEach(compare.sources, id: \.url) { source in
-                Button { openURL(source.url) } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "link").font(.caption2)
-                        Text(verbatim: source.site ?? source.url.host ?? source.url.absoluteString)
-                            .lineLimit(1)
-                    }
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-                    .padding(.horizontal, Theme.Spacing.sm)
-                    .frame(minHeight: 32)
-                    .background(Capsule().fill(Theme.Colors.surface))
-                    .contentShape(Rectangle().inset(by: -6))
+        SandyGroup(title: lang.s("chat.part.sources")) {
+            SandyCard {
+                ForEach(compare.sources, id: \.url) { source in
+                    let site = source.site ?? source.url.host ?? source.url.absoluteString
+                    Button { openURL(source.url) } label: { SandyRow(icon: "link", title: site) }
+                        .buttonStyle(.row)
+                        .accessibilityLabel(String(format: lang.s("chat.part.link"), site))
+                        .accessibilityAddTraits(.isLink)
                 }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(String(format: lang.s("chat.part.link"),
-                                           source.site ?? source.url.host ?? ""))
-                .accessibilityAddTraits(.isLink)
             }
         }
+    }
+}
+
+/// The comparison on a screen of its own, opened from under the reply.
+struct ComparePage: View {
+    let compare: ChatCompare
+
+    var body: some View {
+        ScrollView {
+            CompareCard(compare: compare).padding(Theme.Spacing.lg)
+        }
+        .background(SandyBackground())
+        .navigationTitle(compare.title)
     }
 }

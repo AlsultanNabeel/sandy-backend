@@ -2,16 +2,8 @@ import SwiftUI
 
 // MARK: - صف الرسالة (فقاعة)
 
-/// Layout constants shared by the chat rows and input bar.
-enum ChatMetrics {
-    /// Round buttons in the input bar (live call, send).
-    static let control: CGFloat = 40
-    static let avatar: CGFloat = 28
-    /// Minimum empty space beside a bubble, so it never spans the full width.
-    static let bubbleGutter: CGFloat = 40
-}
-
-/// One bubble. Equatable on its inputs so SwiftUI skips unchanged rows while a
+/// One line of the talk: his in a bubble, hers as words on the screen with her face beside them.
+/// Equatable on its inputs so SwiftUI skips unchanged rows while a
 /// reply streams into the last one.
 struct ChatBubbleRow: View, Equatable {
     let isUser: Bool
@@ -24,53 +16,43 @@ struct ChatBubbleRow: View, Equatable {
     var boards: [ChatBoardLink] = []
     /// Background work the reply started: a card for each under it.
     var jobs: [String] = []
-    /// The last line: her face moves there only, not beside every reply above it.
-    var newest = false
+    /// How her face is beside her newest line; beside the older ones it stands still.
+    var mood: String?
+
+    /// What her face takes at the start of a line: what belongs to the line starts after it.
+    static let beside: CGFloat = 32 + Theme.Spacing.gap
 
     var body: some View {
-        if isUser {
-            HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
-                Spacer(minLength: ChatMetrics.bubbleGutter)
-                content
-            }
-        } else {
-            // Sandy's reply has no bubble: the whole width, so tables and code have room.
-            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                SandyAvatar(size: ChatMetrics.avatar, moves: newest)
-                content.frame(maxWidth: .infinity, alignment: .leading)
-            }
+        HStack(alignment: .top, spacing: Theme.Spacing.gap) {
+            if !isUser { SandyAvatar(size: 32, mood: mood ?? "idle", moves: mood != nil) }
+            said
         }
     }
 
-    /// Photos and drawn images, then documents, then the words.
-    private var content: some View {
-        VStack(alignment: isUser ? .trailing : .leading, spacing: Theme.Spacing.xs) {
+    private var said: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            // Photos and drawn images, then documents, then the words.
             ForEach(attachments.filter(\.isImage)) { AttachmentPicture(attachment: $0) }
             ForEach(attachments.filter { !$0.isImage }) { AttachmentFileChip(attachment: $0) }
             if !text.isEmpty { bubble }
-            if let liveJob, !isUser {
-                Button {
-                    DeepLinkRouter.shared.ask(.browserLive(liveJob))
-                } label: {
-                    Label(LanguageManager.shared.s("chat.watchFill"), systemImage: "eye")
-                        .font(Theme.Typography.caption.weight(.semibold))
-                }
-                .buttonStyle(.bordered)
-            }
-            if !isUser { ForEach(jobs, id: \.self) { JobCard(id: $0) } }
             if !isUser {
+                if let liveJob {
+                    way(on: "chat.watchFill", "eye") { DeepLinkRouter.shared.ask(.browserLive(liveJob)) }
+                }
+                ForEach(jobs, id: \.self) { JobCard(id: $0) }
                 ForEach(boards, id: \.id) { page in
-                    Button {
-                        DeepLinkRouter.shared.ask(.board(page.id))
-                    } label: {
-                        Label(LanguageManager.shared.s("chat.openPage"), systemImage: "rectangle.grid.1x2")
-                            .font(Theme.Typography.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityHint(page.title)
+                    way(on: "chat.openPage", "rectangle.grid.1x2") { DeepLinkRouter.shared.ask(.board(page.id)) }
+                        .accessibilityHint(page.title)
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, isUser ? Theme.Spacing.xxl : 0)
+    }
+
+    private func way(on title: String, _ icon: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Label(LanguageManager.shared.s(title), systemImage: icon).chip() }
+            .buttonStyle(PressScale())
     }
 
     @ViewBuilder
@@ -82,35 +64,22 @@ struct ChatBubbleRow: View, Equatable {
     /// «Sandy's browser», a source).
     private var reply: some View {
         MarkdownText(text: text)
-            .padding(.top, 2)
+            .padding(.top, 3)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(LanguageManager.shared.s("a11y.fromSandy"))
             .accessibilityHint(LanguageManager.shared.s("a11y.messageHint"))
     }
 
     private var userBubble: some View {
-        Text(AttributedString(text))
-            .font(Theme.Typography.body)
-            .foregroundColor(Theme.Colors.primaryText)
+        let shape = RoundedRectangle(cornerRadius: Theme.Corner.card, style: .continuous)
+        return Text(AttributedString(text))
+            .foregroundColor(Theme.Colors.eye)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(Theme.Spacing.md)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
-                .fill(Theme.Colors.surface))
-            .overlay {
-                if failed {
-                    RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous)
-                        .stroke(Theme.Colors.warn, lineWidth: 1.5)
-                }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if failed {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundColor(Theme.Colors.warn)
-                        .offset(x: -6, y: 6)
-                        .accessibilityHidden(true)
-                }
-            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.gap)
+            .background(shape.fill(Theme.Colors.surface2))
+            .overlay { if failed { shape.strokeBorder(Theme.Colors.warning, lineWidth: 1.5) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(LanguageManager.shared.s("a11y.fromYou")
                                 + LanguageManager.shared.s("common.listSeparator") + text)
@@ -132,7 +101,8 @@ struct SelectTextSheet: View {
     var body: some View {
         SandySheet(title: lang.s("chat.selectText"), scrolls: false) {
             SelectableText(text: text)
-                .padding(Theme.Spacing.md)
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.md)
         }
     }
 }
@@ -146,9 +116,10 @@ private struct SelectableText: UIViewRepresentable {
         view.isEditable = false
         view.isSelectable = true
         view.backgroundColor = .clear
-        view.font = UIFont.preferredFont(forTextStyle: .body)
+        view.font = NavigationLook.uiFont(17, .regular, .body)
         view.adjustsFontForContentSizeCategory = true
-        view.textColor = UIColor(Theme.Colors.primaryText)
+        view.textColor = UIColor(Theme.Colors.text)
+        view.tintColor = UIColor(Theme.Colors.light)
         return view
     }
 
@@ -157,38 +128,32 @@ private struct SelectableText: UIViewRepresentable {
     }
 }
 
+/// While she works on it: what she is doing in words, or her short lines when it takes long.
 struct TypingIndicator: View {
     @EnvironmentObject var lang: LanguageManager
-    /// What she is doing, shown beside the dots while a tool runs.
+    /// What she is doing while a tool runs.
     var activity = ""
     /// A long wait: after a few seconds her short lines take the dots' place.
     @State private var long = false
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
-            SandyAvatar(size: ChatMetrics.avatar, mood: "thinking")
-            HStack(spacing: 5) {
+        HStack(alignment: .top, spacing: Theme.Spacing.gap) {
+            SandyAvatar(size: 32, mood: "thinking")
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 if !activity.isEmpty {
-                    LoadingDots()
                     Text(activity)
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .padding(.leading, 4)
-                        .transition(.opacity)
+                        .foregroundColor(Theme.Colors.quiet)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
                         .accessibilityAddTraits(.updatesFrequently)
-                } else if long {
-                    SandyWaiting(compact: true, showsFace: false)
-                } else {
-                    LoadingDots()
                 }
+                if activity.isEmpty && long { SandyWaiting(compact: true, showsFace: false) } else { LoadingDots() }
             }
-            .animation(Animation.easeInOut(duration: 0.25).reduced, value: activity)
-            .animation(Animation.easeInOut(duration: 0.25).reduced, value: long)
-            .padding(.vertical, Theme.Spacing.md)
-            .padding(.horizontal, Theme.Spacing.md)
-            .cardSurface(cornerRadius: Theme.Radius.bubble)
-            Spacer(minLength: ChatMetrics.bubbleGutter)
+            .frame(minHeight: 32)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Animation.sandy.reduced, value: activity)
+        .animation(Animation.sandy.reduced, value: long)
         .task {
             try? await Task.sleep(for: .seconds(3))
             long = true

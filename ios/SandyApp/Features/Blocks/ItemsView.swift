@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - A list
 
-/// One list, one screen: the line to add on top, the open ones, and the done ones folded
-/// under «خلصوا ٣» with «فضّي». Habits have no done half: they are kept per day.
+/// One list, one screen: the open ones, the done ones folded under «خلصوا ٣» with «فضّي», and the
+/// line to add on top. Habits have no done half: they are kept per day.
 struct ItemsView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var lang: LanguageManager
@@ -15,6 +15,7 @@ struct ItemsView: View {
     @State private var editing: ListItem?
     @State private var addingFull = false
     @State private var ticking: Set<String> = []
+    @FocusState private var typing: Bool
     private let kind: BlockKind
 
     init(kind: BlockKind) {
@@ -26,37 +27,33 @@ struct ItemsView: View {
     private var isHabits: Bool { open.isHabits }
 
     var body: some View {
-        List {
-            if !isHabits { addBar.blockRow() }
-            BlockNotices(store: open).blockRow()
+        SandyList {
+            if !isHabits { addBar.padding(.bottom, Theme.Spacing.sm) }
+            BlockNotices(store: open)
             if isHabits {
                 HabitProgressLine(habits: open)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .blockRow()
                     .task { await LifeStatsStore.shared.load(api: state.api) }
             }
             if open.items.isEmpty && open.loading && !open.hasSnapshot {
                 // First open, nothing on the phone yet: the rows' shapes until they come.
-                SkeletonList().blockRow()
+                SkeletonList()
             } else if open.items.isEmpty && !open.loading {
                 if closed.items.isEmpty {
-                    LivelyEmptyState(line: lang.s("blocks.emptyList")).blockRow()
+                    EmptyStage(line: lang.s("blocks.emptyList"))
                 } else {
-                    Text(lang.s("blocks.allDone"))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                        .blockRow()
+                    QuietNote(lang.s("blocks.allDone"))
                 }
             }
-            ForEach(open.ordered) { item in
+            CardRows(open.ordered) { item in
                 itemRow(item, in: open)
-                    .blockRow()
                     .transition(.asymmetric(insertion: .opacity,
                                             removal: .move(edge: .leading).combined(with: .opacity)))
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button(role: .destructive) { open.delete(api: state.api, item) } label: {
                             Label(lang.s("blocks.delete"), systemImage: "trash")
                         }
+                        .tint(Theme.Colors.deep)
                         if isHabits {
                             Button { open.setArchived(api: state.api, item, true) } label: {
                                 Label(lang.s("blocks.archive"), systemImage: "archivebox")
@@ -65,36 +62,37 @@ struct ItemsView: View {
                     }
             }
             if !open.archived.isEmpty {
-                archivedFold.blockRow()
-                if showDone { ForEach(open.archived) { archivedRow($0).blockRow() } }
+                archivedFold
+                if showDone { CardRows(open.archived, icons: false) { archivedRow($0) } }
             }
             if !isHabits && !closed.items.isEmpty {
-                doneFold.blockRow()
+                doneFold
                 if showDone {
-                    ForEach(closed.items) { item in
+                    CardRows(closed.items) { item in
                         itemRow(item, in: closed)
-                            .blockRow()
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) { closed.delete(api: state.api, item) } label: {
                                     Label(lang.s("blocks.delete"), systemImage: "trash")
                                 }
+                                .tint(Theme.Colors.deep)
                             }
                     }
                 }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .animation(Animation.spring(response: 0.45, dampingFraction: 0.85).reduced,
+        .scrollDismissesKeyboard(.interactively)
+        .animation(Animation.sandy.reduced,
                    value: open.ordered.map(\.id) + (showDone ? closed.items.map(\.id) : [String(closed.items.count)]))
         .navigationTitle(title)
-        .bubble(item: $editing) { item, close in
+        .smallSheet(item: $editing) { item, close in
             let store = item.done ? closed : open
             let notes = ListItem.listsWithNotes.contains(item.list)
             BlockDetailCard(subject: .item(item, isHabit: isHabits, hasNotes: notes), title: title,
                             save: { store.update(api: state.api, item,
                                                  $0.itemDraft(isHabit: isHabits, hasNotes: notes)) },
-                            delete: { store.delete(api: state.api, item) }, dismiss: close)
+                            delete: { store.delete(api: state.api, item) },
+                            finish: isHabits || item.done ? nil : { store.toggle(api: state.api, item) },
+                            dismiss: close)
         }
         .sheet(isPresented: $addingFull) {
             let notes = ListItem.listsWithNotes.contains(open.list)
@@ -136,14 +134,14 @@ struct ItemsView: View {
         } label: {
             HStack(spacing: Theme.Spacing.xs) {
                 Image(systemName: "chevron.forward")
-                    .scaledFont(13, weight: .semibold)
+                    .symbol(13)
                     .rotationEffect(.degrees(showDone ? 90 : 0))
                     .accessibilityHidden(true)
                 Text(String(format: lang.s(key), AppLocale.number(count)))
-                    .font(Theme.Typography.subheadline.weight(.semibold))
+                    .font(Theme.Typography.label)
                     .contentTransition(.numericText(value: Double(count)))
             }
-            .foregroundColor(Theme.Colors.secondaryText)
+            .foregroundColor(Theme.Colors.quiet)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -158,18 +156,10 @@ struct ItemsView: View {
     }
 
     private func archivedRow(_ item: ListItem) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Text(item.text)
-                .font(Theme.Typography.body)
-                .foregroundColor(Theme.Colors.secondaryText)
-            Spacer(minLength: 0)
+        SandyRow(title: item.text, dimmed: true) {
             Button(lang.s("blocks.unarchive")) { open.setArchived(api: state.api, item, false) }
-                .font(Theme.Typography.subheadline)
-                .foregroundColor(Theme.Colors.accent)
-                .frame(minHeight: 44)
-                .buttonStyle(PressScale())
+                .buttonStyle(.sandy(.link, wide: false))
         }
-        .blockCard()
     }
 
     /// «خلصوا ٣»: tap to unfold; «فضّي» clears them off the list (kept with their dates).
@@ -181,71 +171,35 @@ struct ItemsView: View {
                 Haptics.play(.selection)
                 Task { await closed.hideDone(api: state.api) }
             }
-            .font(Theme.Typography.subheadline)
-            .foregroundColor(Theme.Colors.accent)
-            .frame(minHeight: 44)
-            .buttonStyle(PressScale())
+            .buttonStyle(.sandy(.link, wide: false))
         }
         .padding(.top, Theme.Spacing.sm)
     }
 
     private func itemRow(_ item: ListItem, in store: ItemsStore) -> some View {
         let checked = store.isHabits ? store.checkedToday[item.id] != nil : item.done
-        let struck = item.done || ticking.contains(item.id)
-        return HStack(spacing: Theme.Spacing.sm) {
-            TickCircle(checked: checked, color: Theme.Kinds.color(kind.name),
+        return TickRow(text: item.text, details: details(item, in: store), checked: checked, struck: item.done,
                        ticking: Binding(get: { ticking.contains(item.id) },
-                                        set: { if $0 { ticking.insert(item.id) } else { ticking.remove(item.id) } })) {
-                store.toggle(api: state.api, item)
+                                        set: { if $0 { ticking.insert(item.id) } else { ticking.remove(item.id) } }),
+                       tick: { store.toggle(api: state.api, item) }, open: { editing = item }, end: {
+            if let qty = item.quantity {
+                RowValue(text: [AppLocale.number(qty), item.unit].compactMap { $0 }.joined(separator: " "))
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.text)
-                    .font(Theme.Typography.body)
-                    .foregroundColor(checked || struck ? Theme.Colors.secondaryText : Theme.Colors.primaryText)
-                    .strikethrough(struck, color: Theme.Colors.tertiaryText)
-                if let qty = item.quantity {
-                    Label(String(format: lang.s("blocks.quantity"),
-                                 [AppLocale.number(qty), item.unit].compactMap { $0 }.joined(separator: " ")),
-                          systemImage: "number")
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-                if item.done, let at = BlockDate.text(item.doneAt) {
-                    Label(String(format: lang.s("blocks.doneOn"), at), systemImage: "checkmark")
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-                if let due = BlockDate.text(item.due) {
-                    Label(due, systemImage: item.repeatRule == nil ? "clock" : "repeat")
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-                if let notes = item.notesShown {
-                    Text(notes)
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                        .lineLimit(2)
-                }
-                if store.isHabits, let plan = HabitPlan.text(item, lang: lang) {
-                    Label(plan, systemImage: "calendar")
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
-                }
-            }
-            Spacer(minLength: 0)
-            if item.priority == "high" {
-                Image(systemName: "flag.fill").foregroundColor(Theme.Colors.warn)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { editing = item }
-        .opacity(store.isHabits && checked ? 0.6 : 1)
-        .blockCard()
+            RowMarks(important: item.priority == "high")
+        })
         .rowAccessibility(label: A11yText.item(item),
                           value: lang.s(store.isHabits ? (checked ? "a11y.keptToday" : "a11y.notKeptToday")
                                                        : (checked ? "a11y.done" : "a11y.notDone")),
                           hint: lang.s("a11y.rowHint"), open: { editing = item },
                           actions: actions(item, in: store, checked: checked))
+    }
+
+    /// What there is to say under a row: when it was done or is due, his note, a habit's days.
+    private func details(_ item: ListItem, in store: ItemsStore) -> [AttributedString] {
+        let done = item.done ? BlockDate.text(item.doneAt).map { String(format: lang.s("blocks.doneOn"), $0) } : nil
+        let plan = store.isHabits ? HabitPlan.text(item, lang: lang) : nil
+        return [done.map { AttributedString($0) }, BlockDate.text(item.due).map { AttributedString($0) },
+                item.notesShown, plan.map { AttributedString($0) }].compactMap { $0 }
     }
 
     private func actions(_ item: ListItem, in store: ItemsStore,
@@ -260,40 +214,28 @@ struct ItemsView: View {
         return all
     }
 
-    /// The line to add, on top: typed and sent, the row shows at once with «تراجع».
+    /// The line to add: typed and sent, the row shows at once with «تراجع».
     private var addBar: some View {
         HStack(spacing: Theme.Spacing.xs) {
             TextField(lang.s("blocks.addPlaceholder"), text: $draft)
-                .font(Theme.Typography.body)
+                .focused($typing)
                 .submitLabel(.done)
                 .onSubmit(submit)
-                .padding(.horizontal, Theme.Spacing.md)
                 .frame(minHeight: 44)
+                .accessibilityIdentifier("add")
             if draft.trimmingCharacters(in: .whitespaces).isEmpty {
                 // The full card: a time and a flag along with the text.
                 Button { addingFull = true } label: {
-                    Image(systemName: "calendar.badge.plus")
-                        .scaledFont(Theme.Icon.md)
-                        .foregroundColor(Theme.Colors.accent)
-                        .frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "calendar.badge.plus").bareButton()
                 }
-                .buttonStyle(PressScale())
                 .accessibilityLabel(lang.s("blocks.addWithTime"))
             } else {
-                Button(action: submit) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .scaledFont(Theme.Icon.lg)
-                        .foregroundColor(Theme.Colors.accent)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(lang.s("a11y.add"))
+                Button(action: submit) { Image(systemName: "plus").roundButton(true) }
+                    .accessibilityLabel(lang.s("a11y.add"))
             }
         }
-        .padding(.trailing, Theme.Spacing.xs)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-            .fill(Theme.Colors.card))
-        .animation(Animation.spring(response: 0.3).reduced, value: draft.isEmpty)
+        .buttonStyle(PressScale())
+        .writingField(typing)
     }
 
     private func submit() {

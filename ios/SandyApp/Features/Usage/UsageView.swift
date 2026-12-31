@@ -8,57 +8,52 @@ struct UsageView: View {
     @StateObject private var store = UsageStore()
 
     var body: some View {
-        List {
+        SandyList {
             if !store.notice.isEmpty {
-                SandyNotice(store.notice, kind: .gentleWarning).listRowBackground(Color.clear)
+                SandyNotice(store.notice, kind: .gentleWarning)
             }
             if let usage = store.usage {
-                Section { summary(usage) } footer: { Text(lang.s("usage.\(usage.state).note")) }
+                summary(usage)
+                QuietNote(lang.s("usage.\(usage.state).note"))
                 if !usage.by.isEmpty {
-                    Section(lang.s("usage.wentOn")) {
+                    CardGroup(title: lang.s("usage.wentOn")) {
                         ForEach(usage.by, id: \.self) { part in
-                            HStack {
-                                Label(lang.s("usage.kind.\(part.kind)"), systemImage: UsageFormat.icon(part.kind))
-                                Spacer()
-                                Text(UsageFormat.percent(part.share))
-                                    .foregroundColor(Theme.Colors.secondaryText)
-                                    .monospacedDigit()
+                            VStack(spacing: 0) {
+                                SandyRow(icon: UsageFormat.icon(part.kind), title: lang.s("usage.kind.\(part.kind)"),
+                                         value: UsageFormat.percent(part.share))
+                                FillLine(share: part.share)
+                                    .padding(.leading, SandyCardLine.icon + Theme.Spacing.gap)
+                                    .padding(.bottom, Theme.Spacing.md)
                             }
-                            .font(Theme.Typography.body)
                             .accessibilityElement(children: .combine)
                         }
                     }
+                    .padding(.top, Theme.Spacing.lg)
                 }
             }
         }
-        .overlay { if store.loading && store.usage == nil { ProgressView() } }
+        .overlay { if store.loading && store.usage == nil { LoadingDots() } }
         .navigationTitle(lang.s("usage.title"))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await store.load(api: state.api) }
         .pullToRefresh { await store.load(api: state.api) }
     }
 
     private func summary(_ usage: Usage) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text(usage.share.map { String(format: lang.s("usage.used"), UsageFormat.percent($0)) }
+                 ?? lang.s("usage.noLimit"))
+                .font(Theme.Typography.heading)
+                .foregroundColor(Theme.Colors.eye)
             if let share = usage.share {
-                Text(String(format: lang.s("usage.used"), UsageFormat.percent(share)))
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
-                ProgressView(value: share)
-                    .tint(UsageFormat.color(usage.state))
-                    .accessibilityHidden(true)
-            } else {
-                Text(lang.s("usage.noLimit"))
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.primaryText)
+                FillLine(share: share, warns: usage.state == "over").accessibilityHidden(true)
             }
             if usage.share != nil, let day = usage.renewsDate {
-                Text(String(format: lang.s("usage.renews"), UsageFormat.day(day)))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                QuietNote(String(format: lang.s("usage.renews"), UsageFormat.day(day)))
             }
         }
-        .padding(.vertical, Theme.Spacing.xs)
+        .padding(Theme.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
         .accessibilityElement(children: .combine)
     }
 }

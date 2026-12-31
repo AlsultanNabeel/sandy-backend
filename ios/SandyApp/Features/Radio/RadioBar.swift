@@ -17,30 +17,13 @@ struct RadioBar: View {
     @State private var busy = false
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .foregroundColor(Theme.Colors.onFill)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(radio.station?.name ?? "")
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.onFill)
-                    .lineLimit(1)
-                if let stopAt = radio.stopAt {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        Text(Self.sleepLine(until: stopAt, now: context.date))
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.onFill.opacity(0.85))
-                    }
-                }
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            PlayingBar(icon: "dot.radiowaves.left.and.right", title: radio.station?.name ?? "",
+                       line: radio.stopAt.map { Self.sleepLine(until: $0, now: context.date) }) {
+                button("forward", key: "radio.next", action: "next")
+                button("stop", key: "radio.stop", action: "stop")
             }
-            Spacer(minLength: 0)
-            button("forward.fill", key: "radio.next", action: "next")
-            button("stop.fill", key: "radio.stop", action: "stop")
         }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, 8)
-        .background(Capsule().fill(Theme.Colors.accent.opacity(0.92)))
-        .padding(.horizontal, Theme.Spacing.lg)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -51,12 +34,7 @@ struct RadioBar: View {
     }
 
     private func button(_ icon: String, key: String, action: String) -> some View {
-        Button { press(action) } label: {
-            Image(systemName: icon)
-                .foregroundColor(Theme.Colors.onFill)
-                .padding(8)
-                .background(Circle().fill(Theme.Colors.onFill.opacity(0.18)))
-        }
+        Button { press(action) } label: { Image(systemName: icon).roundButton() }
         .disabled(busy)
         .accessibilityLabel(lang.s(key))
     }

@@ -1,23 +1,27 @@
 import SwiftUI
 
-/// His pages in «حياتي», under his tables: a card each (its icon and title). There is no card for
-/// a new one: a page is made by talking to Sandy.
-struct BoardsCards: View {
+/// His pages, under his tables: a row each. There is none for a new one: a page is made by talking
+/// to Sandy.
+struct BoardRows: View {
     @EnvironmentObject var lang: LanguageManager
     @ObservedObject var store: BoardsStore
 
     var body: some View {
-        ForEach(store.boards) { b in
-            NavigationLink { BoardView(boardID: b.id) } label: {
-                TableCard(icon: b.icon ?? "rectangle.grid.1x2", title: b.title,
-                          detail: lang.n("boards.pieces", b.pieces))
+        if !store.boards.isEmpty {
+            SandyCard {
+                ForEach(store.boards) { b in
+                    NavigationLink { BoardView(boardID: b.id) } label: {
+                        SandyRow(icon: b.icon ?? "rectangle.grid.1x2", title: b.title,
+                                 value: lang.n("boards.pieces", b.pieces))
+                    }
+                    .buttonStyle(.row)
+                }
             }
-            .buttonStyle(.plain)
         }
     }
 }
 
-/// Reads his pages for `BoardsCards`, on the screen that shows them: with no page yet the cards
+/// Reads his pages for `BoardRows`, on the screen that shows them: with no page yet the rows
 /// are nothing at all, and a load hung on them never ran.
 struct BoardsFollow: ViewModifier {
     @EnvironmentObject var state: AppState
@@ -51,7 +55,7 @@ struct BoardView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var store = BoardsStore()
     let boardID: String
-    @State private var renaming: BubbleAsk?
+    @State private var renaming: Ask?
     @State private var arranging = false
     @State private var versions = false
 
@@ -59,23 +63,23 @@ struct BoardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 if !store.notice.isEmpty {
-                    Text(verbatim: store.notice).font(Theme.Typography.callout)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    QuietNote(store.notice)
                 }
                 if store.offline {
                     Label(lang.s("boards.offline"), systemImage: "wifi.slash")
-                        .font(Theme.Typography.caption).foregroundColor(Theme.Colors.warn)
+                        .font(Theme.Typography.quiet).foregroundColor(Theme.Colors.warning)
                 }
                 if let board = store.board {
                     BoardPieces(board: board, canPress: !store.offline, pressing: store.pressing) { piece, row in
                         Task { await store.press(piece: piece, row: row, api: state.api) }
                     }
                 } else if store.loading {
-                    ProgressView().frame(maxWidth: .infinity)
+                    LoadingDots().frame(maxWidth: .infinity)
                 }
             }
-            .padding()
+            .padding(Theme.Spacing.lg)
         }
+        .background(SandyBackground())
         .navigationTitle(store.board?.title ?? "")
         .toolbar { ToolbarItem(placement: .navigationBarTrailing) { menu } }
         .task { await store.open(boardID, api: state.api) }
@@ -87,7 +91,7 @@ struct BoardView: View {
             Button(lang.s("boards.yes")) { answer(true) }
             Button(lang.s("boards.no"), role: .cancel) { answer(false) }
         }
-        .bubble(item: $renaming) { _, close in
+        .smallSheet(item: $renaming) { _, close in
             RenameCard(heading: lang.s("boards.rename"), placeholder: lang.s("boards.name"),
                        current: store.board?.title ?? "", dismiss: close) { name in
                 Task { await store.change(BoardChange(title: name), api: state.api) }
@@ -112,7 +116,7 @@ struct BoardView: View {
 
     private var menu: some View {
         Menu {
-            Button { renaming = BubbleAsk(id: boardID) } label: {
+            Button { renaming = Ask(id: boardID) } label: {
                 Label(lang.s("boards.rename"), systemImage: "pencil")
             }
             Button { arranging = true } label: { Label(lang.s("boards.arrange"), systemImage: "arrow.up.arrow.down") }
@@ -126,7 +130,7 @@ struct BoardView: View {
                 Label(lang.s("boards.delete"), systemImage: "trash")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis").cornerButton()
         }
         .disabled(store.board == nil || store.offline)
         .accessibilityLabel(lang.s("boards.options"))
@@ -144,10 +148,10 @@ struct BoardPieces: View {
     var body: some View {
         if (board.schema ?? SandyBoard.knownSchema) > SandyBoard.knownSchema {
             Text(verbatim: lang.s("boards.updatePage"))
-                .foregroundColor(Theme.Colors.secondaryText)
+                .foregroundColor(Theme.Colors.quiet)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Theme.Spacing.md)
-                .cardSurface(cornerRadius: Theme.Radius.card)
+                .cardSurface()
         } else {
             ForEach(board.pieces) { piece in
                 PieceView(piece: piece, canPress: canPress, pressing: pressing.contains(piece.id)) { row in
@@ -202,14 +206,16 @@ private struct BoardArrangeSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            SandyList {
                 Section {
                     ForEach(pieces) { p in
                         Text(verbatim: BoardArrangeSheet.name(p, lang))
+                            .cardRow(first: p.id == pieces.first?.id, last: p.id == pieces.last?.id, icons: false)
                     }
                     .onMove { pieces.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { pieces.remove(atOffsets: $0) }
-                } footer: { Text(lang.s("boards.arrangeHint")) }
+                }
+                QuietNote(lang.s("boards.arrangeHint"))
             }
             .environment(\.editMode, .constant(.active))
             .navigationTitle(lang.s("boards.arrange"))
@@ -251,16 +257,14 @@ private struct BoardVersionsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(kept) { v in
-                NavigationLink {
-                    BoardVersionView(store: store, boardID: boardID, version: v.version,
-                                     current: v.version == store.board?.version) { dismiss() }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(String(format: lang.s("boards.version"), AppLocale.number(v.version)))
-                            .font(Theme.Typography.callout.weight(.semibold))
-                        Text(verbatim: [reason(v), BoardTime.shown(v.at)].compactMap { $0 }.joined(separator: " · "))
-                            .font(Theme.Typography.caption).foregroundColor(Theme.Colors.secondaryText)
+            SandyList {
+                CardRows(kept, icons: false) { v in
+                    SandyListLink {
+                        BoardVersionView(store: store, boardID: boardID, version: v.version,
+                                         current: v.version == store.board?.version) { dismiss() }
+                    } label: {
+                        SandyRow(title: String(format: lang.s("boards.version"), AppLocale.number(v.version)),
+                                 detail: [reason(v), BoardTime.shown(v.at)].compactMap { $0 }.joined(separator: " · "))
                     }
                 }
             }
@@ -304,20 +308,19 @@ private struct BoardVersionView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 if current {
-                    Text(lang.s("boards.current"))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.secondaryText)
+                    QuietNote(lang.s("boards.current"))
                 }
                 if let board {
                     BoardPieces(board: board, canPress: false)
                 } else if failed {
                     SandyNotice(lang.s("boards.loadFailed"), kind: .gentleWarning)
                 } else {
-                    ProgressView()
+                    LoadingDots().frame(maxWidth: .infinity)
                 }
             }
-            .padding()
+            .padding(Theme.Spacing.lg)
         }
+        .background(SandyBackground())
         .navigationTitle(String(format: lang.s("boards.version"), AppLocale.number(version)))
         .toolbar {
             if !current {

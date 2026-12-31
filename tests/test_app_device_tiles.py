@@ -19,7 +19,7 @@ def _tile() -> str:
 
 def test_a_remote_tile_shows_every_learned_button():
     tile = _tile()
-    quick = tile[tile.index("private var quickControls"):]
+    quick = tile[tile.index("private var buttons: some View"):]
     ir = quick[quick.index('case "ir":'):quick.index("default:")]
     assert "Self.orderedButtons(device.irButtonNames)" in ir
     assert "ForEach(buttons" in ir
@@ -37,14 +37,14 @@ def test_a_tile_with_more_than_two_buttons_takes_the_whole_row():
     assert "isWide(device)" in rows
     rows_view = VIEW[VIEW.index("struct DeviceTileRows: View {"):]
     assert "ForEach(DeviceTile.rows(devices))" in rows_view
-    rooms = SCREEN[SCREEN.index("private var roomDevices"):SCREEN.index("private var teachCard")]
+    rooms = SCREEN[SCREEN.index("private func roomDevices("):SCREEN.index("private var teachCard")]
     assert "DeviceTileRows(devices: room.devices" in rooms
     assert "LazyVGrid(columns: columns" not in VIEW, "the room is still a plain two-column grid"
 
 
 def test_an_enum_device_shows_its_choices_and_commands_on_the_tile():
     tile = _tile()
-    quick = tile[tile.index("private var quickControls"):]
+    quick = tile[tile.index("private var buttons: some View"):]
     assert "enumControls" in quick[quick.index('case "enum"'):quick.index('case "ir":')]
     body = tile[tile.index("private var enumControls"):tile.index("static func orderedButtons(")]
     assert "ForEach(device.choiceValues" in body and "ForEach(device.momentaryValues" in body

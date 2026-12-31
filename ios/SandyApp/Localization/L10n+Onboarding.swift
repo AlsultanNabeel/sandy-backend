@@ -30,7 +30,6 @@ enum L10nOnboarding {
             "featRobotBody":     .text("وصّل روبوت ساندي وخلّيني معك بالبيت كمان."),
 
             // صفحة ٣ — اسمك واهتماماتك
-            "title":             .text("خلّينا نتعرّف"),
             "nameLabel":         .text("شو تحب ساندي تناديك؟"),
             "namePlaceholder":   .text("اسمك المفضّل"),
             "interestsLabel":    .text("شو بيهمّك؟"),
@@ -50,8 +49,6 @@ enum L10nOnboarding {
             "allow":             .text("اسمح"),
             "notNow":            .text("مش هلّق"),
             "granted":           .text("مفعّل"),
-            "denied":            .text("مقفول"),
-            "later":             .text("لاحقًا"),
             "openSettings":      .text("الإعدادات"),
         ],
         en: [
@@ -76,7 +73,6 @@ enum L10nOnboarding {
             "featRobotBody":     .text("Pair the Sandy robot and I'm with you at home too."),
 
             // Page 3 — your name and interests
-            "title":             .text("Let's get acquainted"),
             "nameLabel":         .text("What would you like Sandy to call you?"),
             "namePlaceholder":   .text("Your preferred name"),
             "interestsLabel":    .text("What are you into?"),
@@ -96,8 +92,6 @@ enum L10nOnboarding {
             "allow":             .text("Allow"),
             "notNow":            .text("Not now"),
             "granted":           .text("Enabled"),
-            "denied":            .text("Off"),
-            "later":             .text("Later"),
             "openSettings":      .text("Settings"),
         ]
     )

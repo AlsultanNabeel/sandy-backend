@@ -25,7 +25,7 @@ struct AccountView: View {
     /// His account opens with a password, so there is one to change.
     @State private var hasPassword = false
     /// "delete" or "reset", asked in a bubble.
-    @State private var asking: BubbleAsk?
+    @State private var asking: Ask?
     @State private var sellNode: NodeItem?
     /// الكود اللي بدّه خطوة الرمز ع شاشتها (إثبات الحضور)، وهل الشيت مفتوح.
     @State private var presenceCode = ""
@@ -33,7 +33,7 @@ struct AccountView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 pairSection
                 if !nodes.isEmpty { robotsSection }
                 if hasPassword { ChangePasswordRow() }
@@ -41,9 +41,10 @@ struct AccountView: View {
                 dangerSection
                 if !notice.isEmpty { SandyNotice(notice, kind: .gentleWarning) }
             }
-            .padding(Theme.Spacing.md)
+            .padding(Theme.Spacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(SandyBackground())
         .navigationTitle(lang.s("account.title"))
         .task { await reload() }
     }
@@ -51,19 +52,15 @@ struct AccountView: View {
     // ── ربط روبوت ────────────────────────────────────────────────────────────
 
     private var pairSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("account.pair"))
-            Text(lang.s("account.pair.hint"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
+        PageGroup(title: lang.s("account.pair")) {
+            QuietNote(lang.s("account.pair.hint"))
 
             TextField(lang.s("account.pair.code"), text: $code)
-                .textFieldStyle(.roundedBorder)
+                .sandyField()
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
-            SandyButton(title: lang.s("account.pair.button"),
-                        systemImage: "link", isLoading: busy, fillWidth: true) {
+            SandyButton(title: lang.s("account.pair.button"), isLoading: busy) {
                 Task { await pair() }
             }
             .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty || busy)
@@ -73,30 +70,16 @@ struct AccountView: View {
     // ── روبوتاتك ─────────────────────────────────────────────────────────────
 
     private var robotsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("account.robots"))
+        CardGroup(title: lang.s("account.robots")) {
             ForEach(nodes, id: \.nodeId) { n in
-                HStack(spacing: Theme.Spacing.md) {
-                    Image(systemName: n.online ? "wifi" : "wifi.slash")
-                        .foregroundColor(n.online ? Theme.Colors.success
-                                                  : Theme.Colors.tertiaryText)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(n.label.isEmpty ? n.nodeId : n.label)
-                            .font(Theme.Typography.headline)
-                        Text(n.nodeId)
-                            .font(Theme.Typography.caption.monospacedDigit())
-                            .foregroundColor(Theme.Colors.tertiaryText)
-                    }
-                    Spacer(minLength: 0)
-                    Button(lang.s("account.sell")) { sellNode = n }
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.warn)
+                SandyRow(icon: n.online ? "wifi" : "wifi.slash", title: n.label.isEmpty ? n.nodeId : n.label,
+                         detail: n.nodeId) {
+                    Button(lang.s("account.sell")) { sellNode = n }.buttonStyle(.sandy(.link, wide: false))
                 }
-                .sandyCard()
             }
         }
         // تأكيد لأنّ الفعل ما إله رجعة من التطبيق: بعده بدك تكون ماسك اللوح.
-        .bubble(item: $sellNode) { n, close in
+        .smallSheet(item: $sellNode) { n, close in
             ConfirmCard(title: lang.s("account.sell.confirm"), note: lang.s("account.sell.warn"),
                         action: lang.s("account.sell"), dismiss: close) {
                 Task { await unpair(n) }
@@ -108,13 +91,9 @@ struct AccountView: View {
 
     /// A lost phone, or one he gave away: its session ends without deleting the account.
     private var devicesSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("account.others"))
-            Text(lang.s("account.others.warn"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-            SandyButton(title: lang.s("account.others.button"), systemImage: "iphone.slash",
-                        style: .secondary, isLoading: endingOthers, fillWidth: true) {
+        PageGroup(title: lang.s("account.others")) {
+            QuietNote(lang.s("account.others.warn"))
+            SandyButton(title: lang.s("account.others.button"), weight: .second, isLoading: endingOthers) {
                 Task { await signOutOthers() }
             }
             .disabled(endingOthers)
@@ -124,31 +103,21 @@ struct AccountView: View {
     // ── حذف الحساب ───────────────────────────────────────────────────────────
 
     private var dangerSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeader(title: lang.s("account.danger"))
-
+        PageGroup(title: lang.s("account.danger")) {
             // «صفّر» قبل «احذف»، وهاد ترتيب مقصود.
             //
             // أغلب اللي بيوصل لهون بدّه يفضّي مش يمشي. لو الحذف كان الخيار
             // الوحيد، رح يحذف حسابه عشان يمسح محادثة — ويخسر روبوته معها.
-            Text(lang.s("account.reset.warn"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-            SandyButton(title: lang.s("account.reset"),
-                        systemImage: "arrow.counterclockwise",
-                        style: .secondary, fillWidth: true) {
-                asking = BubbleAsk(id: "reset")
+            QuietNote(lang.s("account.reset.warn"))
+            SandyButton(title: lang.s("account.reset"), weight: .second) {
+                asking = Ask(id: "reset")
             }
 
-            Divider().overlay(Theme.Colors.border)
+            Spacer().frame(height: Theme.Spacing.md)
 
-            Text(lang.s("account.delete.warn"))
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.secondaryText)
-            SandyButton(title: lang.s("account.delete"),
-                        systemImage: "trash", style: .secondary, fillWidth: true) {
-                asking = BubbleAsk(id: "delete")
-            }
+            QuietNote(lang.s("account.delete.warn"))
+            Button(lang.s("account.delete")) { asking = Ask(id: "delete") }
+                .buttonStyle(.sandyLink)
         }
         .sheet(isPresented: $askingPresence) {
             NodePairSheet(
@@ -164,7 +133,7 @@ struct AccountView: View {
                 startAtPresence: true)
             .environmentObject(lang)
         }
-        .bubble(item: $asking) { ask, close in
+        .smallSheet(item: $asking) { ask, close in
             let key = ask.id == "delete" ? "account.delete" : "account.reset"
             ConfirmCard(title: lang.s(key + ".confirm"), note: lang.s(key + ".warn"),
                         action: lang.s(key), dismiss: close) {

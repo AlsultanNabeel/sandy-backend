@@ -103,11 +103,13 @@ final class ScreenSnapshots: XCTestCase {
         configure(state)
         let root = view
             .background(SandyBackground())
+            .background(WindowDirection(direction: lang.layoutDirection))
+            .sandyLook()
+            .environment(\.scenePhase, .active)
             .environmentObject(state)
             .environmentObject(LanguageManager.shared)
             .environment(\.layoutDirection, lang.layoutDirection)
             .environment(\.locale, AppLocale.locale(for: lang))
-            .preferredColorScheme(.dark)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 393, height: height)
@@ -123,7 +125,7 @@ final class ScreenSnapshots: XCTestCase {
         window.isHidden = true
     }
 
-    /// The redesigned sheets: a task's edit as a Sandy sheet, the month's spending as a bubble.
+    /// A task's edit, and the month's spending.
     func testSheets() async throws {
         for lang in [AppLang.ar, .en] {
             StubNetwork.install(Self.lifeAnswers)
@@ -133,12 +135,7 @@ final class ScreenSnapshots: XCTestCase {
                                      unseen: 0, delivery: nil)
             try await snap("task-edit", lang, TaskEditSheet(task: task, store: ScheduledTasksStore()))
             await LifeStatsStore.shared.load(api: TestClient.make())
-            try await snap("spending", lang, ScrollView {
-                SpendingCard(dismiss: {})
-                    .padding(Theme.Spacing.lg)
-                    .background(RoundedRectangle(cornerRadius: 28).fill(Theme.Colors.card))
-                    .padding(Theme.Spacing.md)
-            })
+            try await snap("spending", lang, NavigationStack { SpendingPage() })
         }
     }
 
@@ -316,7 +313,7 @@ final class ScreenSnapshots: XCTestCase {
                 state.serverFeatures = ServerFeatures(on: ["people"])
                 state.onboarding.name = ar ? "نبيل" : "Nabeel"
                 state.onboarding.interests = ar ? ["القهوة", "الروبوتات", "الجري"] : ["Coffee", "Robots", "Running"]
-            }, ProfileView())
+            }, NavigationStack { ProfileView() })
             try await snap("settings", lang, height: 1700, NavigationStack { ProfileSettingsView() })
         }
     }

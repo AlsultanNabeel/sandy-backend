@@ -13,10 +13,7 @@ struct PhotoGroupStrip: View {
     let onNew: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(lang.s("photos.groups"))
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.secondaryText)
+        PageGroup(title: lang.s("photos.groups")) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: Theme.Spacing.sm) {
                     newCard
@@ -29,13 +26,13 @@ struct PhotoGroupStrip: View {
     private var newCard: some View {
         Button(action: onNew) {
             VStack(spacing: Theme.Spacing.xs) {
-                RoundedRectangle(cornerRadius: Theme.Radius.control)
-                    .stroke(Theme.Colors.accent.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5]))
+                RoundedRectangle(cornerRadius: Theme.Corner.tile)
+                    .stroke(Theme.Colors.rim.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5]))
                     .frame(width: 84, height: 84)
-                    .overlay(Image(systemName: "plus").foregroundColor(Theme.Colors.accent))
+                    .overlay(Image(systemName: "plus").symbol(Theme.Icon.md).foregroundColor(Theme.Colors.ice))
                 Text(lang.s("photos.groupNew"))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.accentDeep)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.ice)
                     .lineLimit(1)
             }
             .frame(width: 84)
@@ -53,26 +50,26 @@ struct PhotoGroupStrip: View {
                     .frame(width: 84, height: 84)
                     .overlay {
                         if group.cover.isEmpty {
-                            RoundedRectangle(cornerRadius: Theme.Radius.control)
-                                .fill(Theme.Colors.surface)
+                            RoundedRectangle(cornerRadius: Theme.Corner.tile)
+                                .fill(Theme.Colors.surface2)
                                 .overlay(Image(systemName: "square.stack.3d.up")
-                                    .foregroundColor(Theme.Colors.accent.opacity(0.6)))
+                                    .foregroundColor(Theme.Colors.ice.opacity(0.6)))
                         } else {
                             PhotoThumb(photo: AlbumPhoto(id: group.cover, name: "", caption: "",
                                                          tags: [], createdAt: ""),
                                        api: state.api)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control)
-                        .stroke(Theme.Colors.accent, lineWidth: selected ? 3 : 0))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.tile))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Corner.tile)
+                        .stroke(Theme.Colors.rim, lineWidth: selected ? 3 : 0))
                 Text(group.title)
-                    .font(Theme.Typography.caption.weight(.semibold))
-                    .foregroundColor(Theme.Colors.primaryText)
+                    .font(Theme.Typography.label)
+                    .foregroundColor(Theme.Colors.text)
                     .lineLimit(1)
                 Text(String(format: lang.s("photos.groupCount"), AppLocale.number(group.count)))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.quiet)
             }
             .frame(width: 84)
         }
@@ -96,35 +93,29 @@ struct PhotoGroupHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(group.title)
-                .font(Theme.Typography.headline)
-                .foregroundColor(Theme.Colors.primaryText)
-            if !group.facts.isEmpty {
-                Text(group.facts.joined(separator: lang.s("common.listSeparator")))
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
-            }
+                .font(Theme.Typography.heading)
+                .foregroundColor(Theme.Colors.eye)
+            if !group.facts.isEmpty { QuietNote(group.facts.joined(separator: lang.s("common.listSeparator"))) }
             if !group.people.isEmpty {
                 Label(group.people.joined(separator: lang.s("common.listSeparator")),
                       systemImage: "person.2")
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .font(Theme.Typography.quiet)
+                    .foregroundColor(Theme.Colors.quiet)
             }
             if !group.story.isEmpty {
                 Text(group.story)
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.primaryText)
+                    .foregroundColor(Theme.Colors.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: Theme.Spacing.sm) {
-                SandyButton(title: lang.s("photos.groupEdit"), systemImage: "pencil",
-                            style: .secondary, action: onEdit)
-                SandyButton(title: lang.s("photos.groupDelete"), systemImage: "trash",
-                            style: .secondary) { askingDelete = true }
+                Button(lang.s("photos.groupEdit"), action: onEdit)
+                Button(lang.s("photos.groupDelete")) { askingDelete = true }
             }
         }
+        .buttonStyle(.sandyLink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(Theme.Colors.surface))
+        .cardSurface()
         .confirmationDialog(lang.s("photos.groupDeleteAsk"), isPresented: $askingDelete,
                             titleVisibility: .visible) {
             Button(lang.s("photos.groupDelete"), role: .destructive) {
@@ -169,33 +160,33 @@ struct PhotoGroupSheet: View {
                    detents: [.large]) {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 if let problem { SandyNotice(problem, kind: .gentleWarning) }
-                SheetSection(title: lang.s("photos.groupTitle")) {
-                    TextField(lang.s("photos.groupTitlePlaceholder"), text: $fields.title).sheetField()
+                SandyGroup(title: lang.s("photos.groupTitle")) {
+                    TextField(lang.s("photos.groupTitlePlaceholder"), text: $fields.title).sandyField()
                 }
-                SheetSection(title: lang.s("photos.groupKind")) {
-                    TextField(lang.s("photos.groupKindPlaceholder"), text: $fields.kind).sheetField()
+                SandyGroup(title: lang.s("photos.groupKind")) {
+                    TextField(lang.s("photos.groupKindPlaceholder"), text: $fields.kind).sandyField()
                 }
-                SheetSection(title: lang.s("photos.groupStory")) {
+                SandyGroup(title: lang.s("photos.groupStory")) {
                     TextField(lang.s("photos.groupStoryPlaceholder"), text: $fields.story, axis: .vertical)
                         .lineLimit(3...8)
-                        .sheetField()
+                        .sandyField()
                 }
-                SheetSection(title: lang.s("photos.groupPeople")) {
-                    TextField(lang.s("photos.groupPeoplePlaceholder"), text: $people).sheetField()
+                SandyGroup(title: lang.s("photos.groupPeople")) {
+                    TextField(lang.s("photos.groupPeoplePlaceholder"), text: $people).sandyField()
                 }
-                SheetSection(title: lang.s("photos.groupPlace")) {
-                    TextField(lang.s("photos.groupPlacePlaceholder"), text: $fields.place).sheetField()
+                SandyGroup(title: lang.s("photos.groupPlace")) {
+                    TextField(lang.s("photos.groupPlacePlaceholder"), text: $fields.place).sandyField()
                 }
-                SheetSection(title: lang.s("photos.groupDate")) {
-                    TextField(lang.s("photos.groupDatePlaceholder"), text: $fields.date).sheetField()
+                SandyGroup(title: lang.s("photos.groupDate")) {
+                    TextField(lang.s("photos.groupDatePlaceholder"), text: $fields.date).sandyField()
                 }
-                SheetSection(title: String(format: lang.s("photos.groupPhotos"),
+                SandyGroup(title: String(format: lang.s("photos.groupPhotos"),
                                            AppLocale.number(picked.count))) {
                     LazyVGrid(columns: columns, spacing: Theme.Spacing.xs) {
                         ForEach(album.photos) { photo in tickable(photo) }
                     }
                     if !album.notice.isEmpty { SandyNotice(album.notice, kind: .gentleWarning) }
-                    if album.hasMore { MorePhotos(store: album) } else if album.loading { ProgressView() }
+                    if album.hasMore { MorePhotos(store: album) } else if album.loading { LoadingDots() }
                 }
             }
         }
@@ -221,12 +212,9 @@ struct PhotoGroupSheet: View {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { PhotoThumb(photo: photo, api: state.api) }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Corner.tile))
                 .overlay(alignment: .topTrailing) {
-                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(on ? Theme.Colors.accent : Theme.Colors.onFill)
-                        .background(Circle().fill(Color.black.opacity(on ? 0 : 0.25)))
-                        .padding(4)
+                    TickMark(on: on).padding(4)
                 }
                 .opacity(on ? 1 : 0.75)
         }

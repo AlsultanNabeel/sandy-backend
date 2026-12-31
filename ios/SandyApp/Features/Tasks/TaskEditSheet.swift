@@ -26,67 +26,51 @@ struct TaskEditSheet: View {
             if !store.notice.isEmpty {
                 SandyNotice(store.notice, kind: .gentleWarning)
             }
-            SheetSection(title: lang.s("tasks.name")) {
-                TextField(lang.s("tasks.name"), text: $name).sheetField()
+            SandyGroup(title: lang.s("tasks.name")) {
+                TextField(lang.s("tasks.name"), text: $name).sandyField()
             }
-            SheetSection(title: lang.s("tasks.instructions")) {
+            SandyGroup(title: lang.s("tasks.instructions")) {
                 TextField(lang.s("tasks.instructions"), text: $words, axis: .vertical)
                     .lineLimit(2...6)
-                    .sheetField()
+                    .sandyField()
             }
-            SheetSection(title: lang.s("tasks.often")) {
+            SandyGroup(title: lang.s("tasks.often")) {
                 Stepper(value: $often, in: 1...(inHours ? 168 : 59 * 60)) {
                     Text(often.formatted(.number.locale(AppLocale.current)))
-                        .font(Theme.Typography.headline.monospacedDigit())
+                        .font(Theme.Typography.strong.monospacedDigit())
                         .contentTransition(.numericText(value: Double(often)))
                 }
-                .sheetField()
-                Picker(lang.s("tasks.often"), selection: $inHours) {
-                    Text(lang.s("tasks.oftenMinutes")).tag(false)
-                    Text(lang.s("tasks.oftenHours")).tag(true)
-                }
-                .pickerStyle(.segmented)
+                .sandyField()
+                SandySegments(options: [(false, lang.s("tasks.oftenMinutes")), (true, lang.s("tasks.oftenHours"))],
+                              picked: $inHours)
             }
-            SheetSection(title: lang.s("tasks.language")) {
-                Picker(lang.s("tasks.language"), selection: $language) {
-                    Text(lang.s("tasks.langAr")).tag("ar")
-                    Text(lang.s("tasks.langEn")).tag("en")
-                }
-                .pickerStyle(.segmented)
+            SandyGroup(title: lang.s("tasks.language")) {
+                SandySegments(options: [("ar", lang.s("tasks.langAr")), ("en", lang.s("tasks.langEn"))],
+                              picked: $language)
             }
-            SheetSection(title: lang.s("tasks.how")) {
-                VStack(spacing: Theme.Spacing.xs) {
+            SandyGroup(title: lang.s("tasks.how")) {
+                VStack(spacing: Theme.Spacing.sm) {
                     choice(TaskDelivery.instant, "tasks.howInstant")
                     choice(TaskDelivery.daily, "tasks.howDaily")
                     choice(TaskDelivery.every, "tasks.howEvery")
                 }
                 if mode == TaskDelivery.daily {
                     DatePicker(lang.s("tasks.at"), selection: $at, displayedComponents: .hourAndMinute)
-                        .sheetField()
+                        .sandyField()
                 }
                 if mode == TaskDelivery.every {
                     Stepper(value: $hours, in: 1...168) {
                         LabeledContent(lang.s("tasks.hours"), value: hours.formatted(.number.locale(AppLocale.current)))
                     }
-                    .sheetField()
+                    .sandyField()
                 }
             }
             if let preview {
                 confirm(preview)
                     .transition(.scale(scale: 0.95).combined(with: .opacity))
             } else {
-                Button(action: review) {
-                    Group {
-                        if busy { LoadingDots() } else { Text(lang.s("tasks.review")) }
-                    }
-                    .font(Theme.Typography.button)
-                    .foregroundColor(Theme.Colors.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(Capsule().fill(Theme.Colors.accent))
-                    .opacity(change.isEmpty ? 0.4 : 1)
-                }
-                .buttonStyle(PressScale())
-                .disabled(busy || change.isEmpty)
+                SandyButton(title: lang.s("tasks.review"), isLoading: busy, action: review)
+                    .disabled(change.isEmpty)
             }
         }
         .animation(Animation.spring(response: 0.35).reduced, value: preview == nil)
@@ -96,44 +80,22 @@ struct TaskEditSheet: View {
         .onAppear(perform: fill)
     }
 
-    /// One way of telling: a row with its check, the picked one marked.
+    /// One way of telling.
     private func choice(_ value: String, _ key: String) -> some View {
-        Button {
-            Haptics.play(.selection)
-            mode = value
-        } label: {
-            HStack {
-                Text(lang.s(key))
-                    .foregroundColor(Theme.Colors.primaryText)
-                Spacer(minLength: 0)
-                if mode == value {
-                    Image(systemName: "checkmark").foregroundColor(Theme.Colors.accent)
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
-            .sheetField()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScale())
-        .accessibilityAddTraits(mode == value ? [.isSelected] : [])
+        PickRow(title: lang.s(key), picked: mode == value) { mode = value }
     }
 
     /// Sandy's question about the change, as she asks it by talk, with «احفظ» under it.
     private func confirm(_ preview: TaskPreview) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                SandyAvatar(size: 32, mood: "curious")
-                Text(String(format: lang.s("tasks.reviewAsk"), preview.summary))
-                    .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            BubbleActions(title: lang.s("tasks.save"), busy: busy,
+            Text(String(format: lang.s("tasks.reviewAsk"), preview.summary))
+                .foregroundColor(Theme.Colors.text)
+                .fixedSize(horizontal: false, vertical: true)
+            SheetActions(title: lang.s("tasks.save"), busy: busy,
                           cancel: { self.preview = nil }, run: save)
         }
         .padding(Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-            .fill(Theme.Colors.surface))
+        .cardSurface(fill: Theme.Colors.surface2)
     }
 
     /// What differs from the task as it is: only that is sent.

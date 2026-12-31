@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// «بانتظارك» on Today: the hub's content where he looks every day. A held question is answered
-/// right on its card (a yes that takes something away asks once more, in a bubble); what came in
+/// right on its card (a yes that takes something away asks once more); what came in
 /// opens in its own shape, its comparison and links as the chat draws them, and opening it is
 /// seeing it; a draft or a suggestion is acted on in place. Nothing here when nothing waits.
 struct WaitingSection: View {
@@ -20,38 +20,32 @@ struct WaitingSection: View {
     var body: some View {
         Group {
             if !store.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    header
+                VStack(alignment: .leading, spacing: Theme.Spacing.gap) {
+                    GroupHead(title: lang.s("hub.title"),
+                              value: store.all.count > 1 ? AppLocale.number(store.all.count) : nil)
                     ForEach(shown, id: \.key) { item in
                         row(item)
                             .transition(.asymmetric(insertion: .opacity,
                                                     removal: .move(edge: .leading).combined(with: .opacity)))
                     }
                     if hidden > 0 {
-                        Button {
-                            withAnimation(Animation.spring(response: 0.4,
-                                                           dampingFraction: 0.85).reduced) { showAll = true }
-                        } label: {
-                            Text(String(format: lang.s("hub.more"), AppLocale.number(hidden)))
-                                .font(Theme.Typography.callout)
-                                .foregroundColor(Theme.Colors.accent)
-                                .frame(minHeight: 44)
+                        Button(String(format: lang.s("hub.more"), AppLocale.number(hidden))) {
+                            withAnimation(Animation.sandy.reduced) { showAll = true }
                         }
-                        .buttonStyle(PressScale())
+                        .buttonStyle(.sandyLink)
                     }
                 }
-                .animation(Animation.spring(response: 0.4, dampingFraction: 0.85).reduced, value: store.all.map(\.key))
+                .animation(Animation.sandy.reduced, value: store.all.map(\.key))
             }
         }
-        .bubble(item: $opened) { open, close in
+        .smallSheet(item: $opened) { open, close in
             HubResultCard(item: open.item, dismiss: close)
-                .onDisappear {
-                    withAnimation(Animation.spring(response: 0.4,
-                                                   dampingFraction: 0.85).reduced) { store.drop(open.item) }
-                }
+                .onDisappear { withAnimation(Animation.sandy.reduced) { store.drop(open.item) } }
         }
-        .bubble(item: $asking) { ask, close in
-            HubConfirmCard(item: ask.item, action: ask.action, dismiss: close) {
+        .smallSheet(item: $asking) { ask, close in
+            // A yes that takes something away, a delete: the thing said, then the two answers.
+            ConfirmCard(title: lang.s("hub.confirm"), note: ask.item.line.isEmpty ? ask.item.title : ask.item.line,
+                        action: lang.s("hub.action." + ask.action), dismiss: close) {
                 Task { await act(ask.item, ask.action) }
             }
         }
@@ -60,73 +54,35 @@ struct WaitingSection: View {
     private var shown: [HubItem] { showAll ? store.all : Array(store.all.prefix(Self.glance)) }
     private var hidden: Int { store.all.count - shown.count }
 
-    private var header: some View {
-        HStack {
-            Text(lang.s("hub.title"))
-            Spacer()
-            Text(AppLocale.number(store.all.count)).contentTransition(.numericText())
-        }
-        .scaledFont(13, weight: .semibold, design: .rounded)
-        .foregroundColor(Theme.Colors.tertiaryText)
-        .textCase(.uppercase)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
     private func row(_ item: HubItem) -> some View {
         let opens = HubItemStyle.opens(item)
+        let buttons = item.actions.filter { $0 != "open" && $0 != "seen" }
         return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                KindIcon(symbol: HubItemStyle.icon(item), color: HubItemStyle.color(item), size: 34)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: item.title)
-                        .font(Theme.Typography.body.weight(.semibold))
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !item.parts.shownText(item.line).isEmpty {
-                        Text(verbatim: item.parts.shownText(item.line))
-                            .font(Theme.Typography.subheadline)
-                            .foregroundColor(Theme.Colors.secondaryText)
-                            .lineLimit(2)
+            SandyRow(icon: HubItemStyle.icon(item), title: item.title, detail: item.parts.shownText(item.line)) {
+                if opens { RowArrow() }
+            }
+            if item.expires != nil {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    if let left = HubStore.timeLeft(item, now: context.date, lang: lang) {
+                        QuietNote(left).contentTransition(.numericText())
                     }
-                    if item.expires != nil {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            if let left = HubStore.timeLeft(item, now: context.date, lang: lang) {
-                                Text(left)
-                                    .font(Theme.Typography.caption)
-                                    .foregroundColor(Theme.Colors.tertiaryText)
-                                    .contentTransition(.numericText())
-                            }
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-                if opens {
-                    Image(systemName: "chevron.forward")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                        .flipsForRightToLeftLayoutDirection(true)
-                        .padding(.top, 10)
-                        .accessibilityHidden(true)
                 }
             }
-            let buttons = item.actions.filter { $0 != "open" && $0 != "seen" }
             if !buttons.isEmpty {
                 HStack(spacing: Theme.Spacing.sm) {
                     ForEach(buttons, id: \.self) { action in
-                        HubActionButton(title: lang.s("hub.action." + action),
-                                        primary: HubItemStyle.isPrimary(action),
-                                        busy: busy.contains(item.key)) {
-                            tapped(item, action)
-                        }
+                        Button(lang.s("hub.action." + action)) { tapped(item, action) }
+                            .buttonStyle(.sandy(HubItemStyle.isPrimary(action) ? .main : .second))
                     }
                 }
-                .padding(.leading, 34 + Theme.Spacing.md)
+                .disabled(busy.contains(item.key))
             }
         }
-        .padding(Theme.Spacing.md)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.Colors.card))
-        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.top, Theme.Spacing.xs)
+        .padding(.bottom, buttons.isEmpty ? Theme.Spacing.xs : Theme.Spacing.md)
+        .cardSurface()
+        .contentShape(Rectangle())
         .onTapGesture { if opens { open(item) } }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(opens ? .isButton : [])
@@ -171,7 +127,7 @@ struct WaitingSection: View {
     }
 }
 
-/// How a hub item looks: its shape and colour, and whether its card opens.
+/// How a hub item looks, and whether its card opens.
 enum HubItemStyle {
     static func opens(_ item: HubItem) -> Bool { item.actions.contains("open") }
 
@@ -192,36 +148,6 @@ enum HubItemStyle {
         default: return "tray"
         }
     }
-
-    static func color(_ item: HubItem) -> Color {
-        switch item.kind {
-        case "question", "suggestion", "connect", "robot_news": return Theme.Colors.accent
-        case "job", "result": return Theme.Kinds.doing
-        default: return Theme.Kinds.quiet
-        }
-    }
-}
-
-/// A button on a hub card: the answer he is likely to give filled, the other outlined.
-struct HubActionButton: View {
-    let title: String
-    let primary: Bool
-    var busy = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(verbatim: title)
-                .font(Theme.Typography.button)
-                .foregroundColor(primary ? Theme.Colors.onAccent : Theme.Colors.primaryText)
-                .padding(.horizontal, Theme.Spacing.md)
-                .frame(minWidth: 64, minHeight: 44)
-                .background(Capsule().fill(primary ? Theme.Colors.accent : Theme.Colors.surface))
-        }
-        .buttonStyle(PressScale())
-        .disabled(busy)
-        .opacity(busy ? 0.5 : 1)
-    }
 }
 
 /// A result opened: everything it said, its comparison and links, and where to go on with it.
@@ -232,91 +158,35 @@ struct HubResultCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(spacing: Theme.Spacing.sm) {
-                KindIcon(symbol: HubItemStyle.icon(item), color: HubItemStyle.color(item), size: 30)
-                if let at = item.date {
-                    Text(TimeWords.text(at))
-                        .font(Theme.Typography.caption)
-                        .foregroundColor(Theme.Colors.tertiaryText)
-                }
-                Spacer(minLength: 0)
-            }
-            Text(verbatim: item.title)
-                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
-                .foregroundColor(Theme.Colors.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            SheetTitle(item.title)
+            if let at = item.date { QuietNote(TimeWords.text(at)) }
             let words = item.parts.shownText(item.line)
             if !words.isEmpty {
                 Text(verbatim: words)
                     .font(Theme.Typography.body)
-                    .foregroundColor(Theme.Colors.primaryText)
+                    .foregroundColor(Theme.Colors.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !item.parts.isEmpty {
                 ChatPartsView(parts: item.parts, text: words, framed: false, enabled: false) { _ in }
             }
-            HStack(spacing: Theme.Spacing.sm) {
-                if item.kind == "job", let thread = item.thread {
-                    HubActionButton(title: lang.s("hub.inChat"), primary: true) {
-                        dismiss()
-                        ChatPrefill.shared.openConversation(thread)
-                    }
-                } else if item.kind == "result" {
-                    HubActionButton(title: lang.s("hub.openTask"), primary: true) {
-                        dismiss()
-                        DeepLinkRouter.shared.ask(.scheduledTasks)
-                    }
-                }
-                HubActionButton(title: lang.s("common.done"), primary: false, action: dismiss)
+            if item.kind == "job", let thread = item.thread {
+                way(on: "hub.inChat") { ChatPrefill.shared.openConversation(thread) }
+            } else if item.kind == "result" {
+                way(on: "hub.openTask") { DeepLinkRouter.shared.ask(.scheduledTasks) }
             }
+        }
+    }
+
+    private func way(on title: String, _ go: @escaping () -> Void) -> some View {
+        SandyButton(title: lang.s(title)) {
+            dismiss()
+            go()
         }
     }
 }
 
-/// «متأكد؟» for a yes that takes something away, a delete: the thing said, then the two answers.
-struct HubConfirmCard: View {
-    @EnvironmentObject var lang: LanguageManager
-    let item: HubItem
-    let action: String
-    let dismiss: () -> Void
-    let confirm: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(lang.s("hub.confirm"))
-                .scaledFont(22, weight: .bold, design: .rounded, relativeTo: .title2)
-                .foregroundColor(Theme.Colors.primaryText)
-            Text(verbatim: item.line.isEmpty ? item.title : item.line)
-                .font(Theme.Typography.body)
-                .foregroundColor(Theme.Colors.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Theme.Spacing.sm) {
-                Button {
-                    dismiss()
-                    confirm()
-                } label: {
-                    Text(lang.s("hub.action." + action))
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.onFill)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Capsule().fill(Theme.Colors.danger))
-                }
-                .buttonStyle(PressScale())
-                Button(action: dismiss) {
-                    Text(lang.s("common.cancel"))
-                        .font(Theme.Typography.button)
-                        .foregroundColor(Theme.Colors.primaryText)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Capsule().fill(Theme.Colors.surface))
-                }
-                .buttonStyle(PressScale())
-            }
-        }
-    }
-}
-
-/// A result open in its bubble.
+/// A result open on its card.
 struct OpenedHub: Identifiable {
     let item: HubItem
     var id: String { item.key }

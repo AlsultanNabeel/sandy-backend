@@ -7,16 +7,12 @@ struct OfflineBanner: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.xs) {
             Image(systemName: "wifi.slash")
-                .scaledFont(12, weight: .semibold)
+                .symbol(12, weight: .semibold)
                 .accessibilityHidden(true)
             Text(lang.s("common.offlineBanner"))
-                .font(Theme.Typography.caption)
+                .font(Theme.Typography.quiet)
         }
-        .foregroundColor(Theme.Colors.warn)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.xs + 2)
-        .background(Capsule().fill(Theme.Colors.warnSoft))
-        .overlay(Capsule().stroke(Theme.Colors.warn.opacity(0.35), lineWidth: 1))
+        .foregroundColor(Theme.Colors.warning)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .transition(.opacity.combined(with: .move(edge: .top)))

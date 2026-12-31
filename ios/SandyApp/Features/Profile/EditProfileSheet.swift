@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Editing the profile
 
 /// His preferred name and his interests, in a Sandy sheet: the name big, the interests as chips
-/// with a cross each and a field to add one. «احفظ» in the header saves; a failure says so.
+/// with a cross each and a field to add one.
 struct EditProfileSheet: View {
     @EnvironmentObject var lang: LanguageManager
     @Environment(\.dismiss) private var dismiss
@@ -33,13 +33,12 @@ struct EditProfileSheet: View {
                 SandyNotice(errorMessage, kind: .gentleWarning)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            SheetSection(title: lang.s("profile.preferredNameEdit")) {
+            SandyGroup(title: lang.s("profile.preferredNameEdit")) {
                 TextField(lang.s("profile.namePlaceholder"), text: $preferredName)
-                    .font(Theme.Typography.title)
-                    .sheetField()
+                    .sandyField()
                     .disabled(saving)
             }
-            SheetSection(title: lang.s("profile.interests"),
+            SandyGroup(title: lang.s("profile.interests"),
                          note: interests.isEmpty ? lang.s("profile.interestsHint") : nil) {
                 if !interests.isEmpty {
                     ChipWrap(spacing: Theme.Spacing.sm) {
@@ -56,16 +55,13 @@ struct EditProfileSheet: View {
                         .onSubmit { addInterest() }
                         .disabled(saving)
                     Button { addInterest() } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .scaledFont(Theme.Icon.lg)
-                            .foregroundColor(canAdd ? Theme.Colors.accent : Theme.Colors.tertiaryText)
-                            .frame(minWidth: 44, minHeight: 44)
+                        Image(systemName: "plus").roundButton(canAdd)
                     }
                     .buttonStyle(.plain)
                     .disabled(!canAdd || saving)
                     .accessibilityLabel(lang.s("a11y.add"))
                 }
-                .sheetField()
+                .writingField(addFieldFocused)
             }
         }
     }
@@ -77,7 +73,7 @@ struct EditProfileSheet: View {
             return
         }
         Haptics.play(.selection)
-        withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.75).reduced) {
+        withAnimation(Animation.sandy.reduced) {
             interests.append(item)
         }
         newInterest = ""
@@ -85,7 +81,7 @@ struct EditProfileSheet: View {
     }
 
     private func remove(_ item: String) {
-        withAnimation(Animation.spring(response: 0.4, dampingFraction: 0.8).reduced) {
+        withAnimation(Animation.sandy.reduced) {
             interests.removeAll { $0 == item }
         }
     }
@@ -121,12 +117,12 @@ private struct EditableChip: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.xs) {
             Text(text)
-                .font(Theme.Typography.callout)
-                .foregroundColor(Theme.Colors.primaryText)
+                .font(Theme.Typography.label)
+                .foregroundColor(Theme.Colors.text)
             Button(action: onDelete) {
                 Image(systemName: "xmark")
-                    .scaledFont(11, weight: .bold)
-                    .foregroundColor(Theme.Colors.secondaryText)
+                    .symbol(11)
+                    .foregroundColor(Theme.Colors.quiet)
                     .frame(width: 28, height: 44)
                     .contentShape(Rectangle())
             }
@@ -135,6 +131,6 @@ private struct EditableChip: View {
         }
         .padding(.leading, Theme.Spacing.md)
         .padding(.trailing, Theme.Spacing.xs)
-        .background(Capsule().fill(Theme.Colors.surface))
+        .background(Capsule().fill(Theme.Colors.surface2))
     }
 }
